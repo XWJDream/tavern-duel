@@ -54,11 +54,9 @@ func run():
  assert(not Hits.hit_ray(moved_ray, 7, {}, "BattlefieldHitbox").is_empty())
  assert(Hits.hit_ray(moved_ray, 12, {}, "BattlefieldHitbox").is_empty())
  field.active_chain[0].active = false
- Hits.rows.clear()
  assert(Hits.hit_ray(moved_ray, 7, {}, "BattlefieldHitbox").is_empty())
  assert(not Hits.hit_ray(moved_ray, 7, {"BattlefieldHitbox":true}, "BattlefieldHitbox").is_empty())
  field.colliders[0].enabled = false
- Hits.rows.clear()
  assert(Hits.hit_ray(moved_ray, 7, {"BattlefieldHitbox":true}, "BattlefieldHitbox").is_empty())
  Hits.hitbox_profile = asset
  print("PHONE_INPUT_HITBOX_RESOURCE_PASS ", checks, " archived/native ray comparisons, rotated OBBs, layers, active overrides and editable geometry")

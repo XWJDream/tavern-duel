@@ -82,7 +82,6 @@ func setup_spatial(game: Node) -> void:
 	actors.setup(game, Vector2i(int(game.W), int(game.H)))
 	game.native_transmission = transmission
 	transmission.setup(actors_view, actors)
-	world.material = world.material.duplicate()
 	background_copy.visible = true
 	post_spatial.visible = true
 	post_spatial.material = transmission.make_composite_material()

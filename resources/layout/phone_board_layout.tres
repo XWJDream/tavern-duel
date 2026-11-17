@@ -1,4 +1,4 @@
-[gd_resource type="Resource" load_steps=29 format=3]
+[gd_resource type="Resource" load_steps=23 format=3]
 
 [ext_resource type="Script" path="res://scripts/resources/board_layout.gd" id="1"]
 
@@ -12,19 +12,19 @@
 script = ExtResource("2")
 zone_name = &"Zone_Friendly_Play"
 pose = Transform3D(0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, -7.829999998211861, -0.04758995771408081, -5.600000023841858)
-bounds = AABB(-13.350000098347664, -0.5075899660587311, -6.5200000405311584, 11.040000200271606, 0.9200000166893005, 1.840000033378601)
+local_bounds = AABB(-6.0, -0.5, -1.0, 12.0, 1.0, 2.0)
 max_slots = 7
 width_modifiers = PackedFloat64Array(0.25, 0.25, 0.25, 0.25, 0.2199999988079071, 0.1899999976158142, 0.15000000596046448, 0.10000000149011612)
-card_scale = Vector3(1.057999997258186, 1.057999997258186, 1.057999997258186)
+card_scale = Vector3(1.149999976158142, 1.149999976158142, 1.149999976158142)
 
 [sub_resource type="Resource" id="Zone_1"]
 script = ExtResource("2")
 zone_name = &"Zone_Opposing_Play"
 pose = Transform3D(0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, -7.829999998211861, -0.04758995771408081, -3.337172508239746)
-bounds = AABB(-13.350000098347664, -0.5075899660587311, -4.257172524929047, 11.040000200271606, 0.9200000166893005, 1.840000033378601)
+local_bounds = AABB(-6.0, -0.5, -1.0, 12.0, 1.0, 2.0)
 max_slots = 7
 width_modifiers = PackedFloat64Array(0.25, 0.25, 0.25, 0.25, 0.2199999988079071, 0.1899999976158142, 0.15000000596046448, 0.10000000149011612)
-card_scale = Vector3(1.057999997258186, 1.057999997258186, 1.057999997258186)
+card_scale = Vector3(1.149999976158142, 1.149999976158142, 1.149999976158142)
 
 [sub_resource type="Resource" id="Zone_2"]
 script = ExtResource("2")
@@ -56,40 +56,10 @@ script = ExtResource("2")
 zone_name = &"Zone_Opposing_Deck"
 pose = Transform3D(2.75, 0.0, 0.0, 0.0, 2.75, 0.0, 0.0, 0.0, 2.75, -0.3914961814880371, -0.5539035797119141, -2.700118064880371)
 
-[sub_resource type="Resource" id="Zone_8"]
-script = ExtResource("2")
-zone_name = &"Zone_Friendly_Weapon"
-pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -9.799999952316284, 0.12060546875, -8.112070083618164)
-
-[sub_resource type="Resource" id="Zone_9"]
-script = ExtResource("2")
-zone_name = &"Zone_Opposing_Weapon"
-pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -9.789999961853027, 0.07078641653060913, -1.3900001049041748)
-
 [sub_resource type="Resource" id="Zone_10"]
 script = ExtResource("2")
 zone_name = &"EndTurnButton"
-pose = Transform3D(1.2000000476837158, 0.0, 0.0, 0.0, 1.2000000476837158, 0.0, 0.0, 0.0, 1.2000000476837158, -1.0536317825317383, 0.24015170335769653, -4.3593668937683105)
-
-[sub_resource type="Resource" id="Zone_11"]
-script = ExtResource("2")
-zone_name = &"ManaCrystalMgr"
-pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -3.6741020679473877, 0.06766414642333984, -10.031439781188965)
-
-[sub_resource type="Resource" id="Zone_12"]
-script = ExtResource("2")
-zone_name = &"ManaTrayPhone"
-pose = Transform3D(1.0700000524520874, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0700000524520874, -2.9800000190734863, 5.870626926422119, -4.3405280113220215)
-
-[sub_resource type="Resource" id="Zone_13"]
-script = ExtResource("2")
-zone_name = &"ManaTrayShownBone"
-pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -2.9800000190734863, 5.870626926422119, -4.3405280113220215)
-
-[sub_resource type="Resource" id="Zone_14"]
-script = ExtResource("2")
-zone_name = &"ManaTrayHiddenBone"
-pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -1.0, 5.870626926422119, -4.3405280113220215)
+pose = Transform3D(-0.9229999780654907, 0.0, -3.0303247632447965e-07, 0.0, 0.9300000071525574, 0.0, 3.0075157725750876e-07, 0.0, -0.9300000071525574, -1.0536317825317383, 0.24015170335769653, -4.3593668937683105)
 
 [sub_resource type="Resource" id="collider_0_0"]
 script = ExtResource("3")
@@ -162,9 +132,8 @@ hide_ease = "linear21"
 
 [resource]
 script = ExtResource("1")
-zones = Array[Resource]([SubResource("Zone_0"), SubResource("Zone_1"), SubResource("Zone_2"), SubResource("Zone_3"), SubResource("Zone_4"), SubResource("Zone_5"), SubResource("Zone_6"), SubResource("Zone_7"), SubResource("Zone_8"), SubResource("Zone_9"), SubResource("Zone_10"), SubResource("Zone_11"), SubResource("Zone_12"), SubResource("Zone_13"), SubResource("Zone_14")])
+zones = Array[ExtResource("2")]([SubResource("Zone_0"), SubResource("Zone_1"), SubResource("Zone_2"), SubResource("Zone_3"), SubResource("Zone_4"), SubResource("Zone_5"), SubResource("Zone_6"), SubResource("Zone_7"), SubResource("Zone_10")])
 collider_profiles = {"EndTurnButton:-4134783282888560028": [SubResource("collider_0_0"), SubResource("collider_0_1")], "Card_Play_HeroPower:-8408782285185036916": [SubResource("collider_1_0")], "Card_Play_Hero:-2507336562026496370": [SubResource("collider_2_0")], "Card_Play_Ally:7379369862269225637": [SubResource("collider_3_0")]}
 visual_profiles = {"minion_in_play": [SubResource("visual_0_0")], "hero_in_play": [SubResource("visual_1_0")], "hero_power": [SubResource("visual_2_0")]}
-end_turn_pose = Transform3D(-0.9229999780654907, 0.0, -3.0303247632447965e-07, 0.0, 0.9300000071525574, 0.0, 3.0075157725750876e-07, 0.0, -0.9300000071525574, -1.0536317825317383, 0.24015170335769653, -4.3593668937683105)
 end_turn_state_contract = "Awake0x060053c1 false. Reset0x060053c9 true only IsPastBeginPhase && IsLocalSidePlayerTurn, else false. HandleGameStart0x060053dd same enable condition. OnTurnStartManagerFinished0x060053f1 enables; OnEndTurnRequested0x060053f3 disables (except2v2). IsInputBlocked must also gate interaction."
 mana = SubResource("Mana")

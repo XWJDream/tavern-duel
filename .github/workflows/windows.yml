@@ -32,6 +32,8 @@ jobs:
       - name: Prepare production-only staging
         shell: pwsh
         run: |
+          python ci/test_windows_staging.py
+          if ($LASTEXITCODE -ne 0) { throw 'Staging configuration regression failed' }
           python ci/prepare_windows_export.py . build/windows-release
           if ($LASTEXITCODE -ne 0) { throw 'Staging failed' }
       - name: Import and export production main scene

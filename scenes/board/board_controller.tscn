@@ -1,10 +1,6 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=2 format=3]
 
 [ext_resource type="Script" path="res://original_board/scripts/board_probe.gd" id="1"]
-[ext_resource type="PackedScene" path="res://scenes/board/desktop_board.tscn" id="2"]
-[ext_resource type="PackedScene" path="res://scenes/board/phone_board.tscn" id="3"]
 
 [node name="BoardController" type="Node3D"]
 script = ExtResource("1")
-desktop_scene = ExtResource("2")
-phone_scene = ExtResource("3")

@@ -37,9 +37,9 @@ Third-party game artwork/audio retain their respective owners' rights. Keep priv
 
 手机相机以 `camera_profile` 为唯一权威：棋盘渲染与输入投影共享同一个资源，保证宽高比变化、震屏后仍能准确命中。不要单独调整手机棋盘中的 Camera3D 来改变视角。`LayoutAnchors` 中的 Marker2D 用于兼容布局；启用原生手机投影后，应编辑 `phone_board_layout.tres`。
 
-静态棋盘的节点、网格、材质已保存为 `.tscn` / `.tres` / `.res`，运行时直接实例化。布局和输入碰撞参数是类型化的 `Transform3D`、`AABB`、`Vector3` 等 Godot 属性。网格可共享，动态材质按场景实例隔离；运行时不会重新用来源 JSON 覆盖静态节点的编辑。
+静态棋盘的节点、网格、材质已保存为 `.tscn` / `.tres` / `.res`，运行时只加载当前平台的棋盘。默认路径在 BoardController 的 `desktop_scene_path` / `phone_scene_path` 属性中选择；显式设置 PackedScene 覆盖时，会随控制器预载该自定义资源。布局和输入碰撞参数是类型化的 `Transform3D`、`AABB`、`Vector3` 等 Godot 属性。网格可共享，动态材质按场景实例隔离；运行时不会重新用来源 JSON 覆盖静态节点的编辑。
 
-`game.gd` 仍负责现有对局状态、输入协调和部分自定义绘制；规则在 `dual_class_rules.gd`，对局流程在 `classic_match_flow.gd`，表现组合在 `match_presentation.gd`。复杂卡面、多通道材质、粒子和旧动画播放器仍保留来源数据兼容层，尚未全部改成 AnimationPlayer/GPUParticles3D 场景。JSON 本身可以继续用于内容和来源记录；新的静态布局应在场景/资源中编辑。
+`game.gd` 仍负责现有对局状态、输入协调、操作提交和部分自定义绘制；规则在 `dual_class_rules.gd`，对局流程在 `classic_match_flow.gd`，AI 选择在 `scripts/match/opponent_policy.gd`，表现组合在 `match_presentation.gd`。AI 决策只返回指令，提交操作继续使用同一套规则和表现入口。复杂卡面、多通道材质、粒子和旧动画播放器仍保留来源数据兼容层，尚未全部改成 AnimationPlayer/GPUParticles3D 场景。JSON 本身可以继续用于内容和来源记录；新的静态布局应在场景/资源中编辑。
 
 `tools/import_board_scenes.gd`、`tools/migrate_board_layout.py`、`tools/migrate_phone_input_hitboxes.py` 是一次性离线迁移工具，正常开发和运行不需要执行。重新执行会覆盖导入结果，已经人工调整过的场景和资源应先另存；来源 JSON 保留用于等价性回归。
 
@@ -55,3 +55,20 @@ godot --path . --rendering-method gl_compatibility --script res://tests/match_gr
 ```
 
 图形 smoke 可附加 `--phone` 验证手机场景分支；这不能替代 Android 真机测试。
+
+区域布局使用 `pose + local_bounds`：移动或缩放区域会同时改变槽位和命中范围；结束回合按钮也只有一个区域 Transform。资源和子资源的 revision 变化会使布局/输入缓存失效，包括同帧修改数组和字典的情况；空闲刷新复用已生成数据。配置验证会报告非法的槽位数、重复区域、相机裁剪面和宽高比锚点，修复配置后可继续使用。
+
+日常验证统一后台执行，不启动图形 Godot 窗口：
+
+```sh
+python3 ci/run_regression_tests.py /Applications/Godot.app/Contents/MacOS/Godot match_scene_composition_test.gd match_tween_lifecycle_test.gd opponent_policy_test.gd opponent_action_commit_test.gd board_lazy_loading_test.gd layout_resource_revision_test.gd
+python3 ci/test_windows_staging.py
+```
+
+该 runner 直接调用引擎并固定使用 `--headless`，关闭显示与音频，逐项输出 PASS，完整日志写入 `build/`。图形 smoke 是另行显式运行的工具；后台测试不会验证像素、GPU 性能或实际声音。对局只清理自己持有的 Tween，重开/退出不再中断同树其他界面的动画。
+
+本轮资源编辑正确性和生命周期改造已增加到 Android 的后台回归列表。Windows 发布准备会在独立副本中选择 Compatibility 渲染器并只启用发布所需导出插件；开发项目的 Forward+ 配置保持原值。新工作目录构建可用 `--include-untracked`，正式 CI 默认只复制 Git 跟踪文件。
+
+支持运行时编辑会增加少量 revision 检查成本；同进程 A/B 中空闲布局刷新中位数约从 11.1µs 变为 23.7µs，未逐帧重建布局几何。这是局部 CPU 检查结果，不能据此推断整体 FPS 或 Android 真机性能。
+
+已删除 `scripts/` 中十份无调用的历史 `.qa-original` / `.detail-original` / `.s3-original` / `.thread-v1` 备份；旧版本仍可从 Git 历史取回。被来源记录引用的卡面快照及仍被运行时消费的逆向数据继续保留。

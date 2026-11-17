@@ -8,8 +8,12 @@ const CONFIG_PATH='res://original_board/references/minimum_scene_config.json'
 const REFLECTION=Basis(Vector3(1,0,0),Vector3(0,1,0),Vector3(0,0,-1))
 @export var build_on_ready := true
 @export var camera_profile:Resource=preload("res://resources/layout/phone_camera.tres")
-@export var desktop_scene:PackedScene=preload("res://scenes/board/desktop_board.tscn")
-@export var phone_scene:PackedScene=preload("res://scenes/board/phone_board.tscn")
+# Optional scene overrides load eagerly only when explicitly assigned. Default
+# platform paths defer large mesh/texture dependencies until the variant is known.
+@export var desktop_scene:PackedScene
+@export var phone_scene:PackedScene
+@export_file("*.tscn") var desktop_scene_path := "res://scenes/board/desktop_board.tscn"
+@export_file("*.tscn") var phone_scene_path := "res://scenes/board/phone_board.tscn"
 var native_scene:Node3D
 var authored_camera_transform:=Transform3D.IDENTITY
 var authored_camera_fov:=50.0
@@ -46,7 +50,6 @@ var quit_after_frames=0
 var process_count=0
 static func v3(d):return Vector3(d.x,d.y,d.z)
 static func source_vector(d):return REFLECTION*v3(d)
-static func color4(d):return Vector4(d.r,d.g,d.b,d.a)
 static func source_transform(p,q,s):
  var rotation=REFLECTION*Basis(Quaternion(q.x,q.y,q.z,q.w).normalized())*REFLECTION
  return Transform3D(Basis(rotation.x*s.x,rotation.y*s.y,rotation.z*s.z),source_vector(p))
@@ -64,15 +67,21 @@ func build_scene():
  phone_variant=CameraPolicy.is_phone()
  var scene:PackedScene=phone_scene if phone_variant else desktop_scene
  if scene==null:
+  scene=load(phone_scene_path if phone_variant else desktop_scene_path) as PackedScene
+  if phone_variant:phone_scene=scene
+  else:desktop_scene=scene
+ if scene==null:
   audit.errors.append('Missing Godot board scene');return
  native_scene=scene.instantiate()
  add_child(native_scene)
  var definition=native_scene.definition
  if definition==null:
   audit.errors.append('Missing Godot board definition');return
- data=definition.source_data.duplicate(true)
- config=definition.camera_config.duplicate(true)
- audit=definition.import_audit.duplicate(true)
+ # Local-to-scene Resources already own independent nested containers. Keep a
+ # defensive copy for explicitly shared custom definitions only.
+ data=definition.source_data if definition.resource_local_to_scene else definition.source_data.duplicate(true)
+ config=definition.camera_config if definition.resource_local_to_scene else definition.camera_config.duplicate(true)
+ audit=definition.import_audit if definition.resource_local_to_scene else definition.import_audit.duplicate(true)
  audit.board_variant={'phone':phone_variant,'scene_path':scene.resource_path,'data_path':PHONE_DATA_PATH if phone_variant else DATA_PATH,'guid':data.get('guid','9f0d73a0bf8e4c44da32b6e24707678f'),'selection':'Godot PackedScene platform variant','runtime_state':'Editable native scene; source metadata retained for interaction adapters'}
  source_root=native_scene.get_node(native_scene.geometry_path)
  camera_root=native_scene.get_node(native_scene.camera_rig_path)
@@ -96,7 +105,7 @@ func build_scene():
   var material=materials.get(record.source_id)
   if material is ShaderMaterial:
    material_factory.register_lighting_material(material)
-   if record.has('time'):material_factory.animated.append(material)
+ _register_scene_materials(source_root)
  if data.get('runtime_roles',{}).has('drag_plane'):
   var plane:Dictionary=data.runtime_roles.drag_plane
   set_meta('source_drag_plane_id',str(plane.node_id));set_meta('source_drag_plane_mesh_file',str(plane.mesh_file))
@@ -153,12 +162,6 @@ func _setup_phone_interactions():
   if field!='water_particles':controller.audio_enabled=interaction_audio_enabled
   controller.setup(self,entry.get('options',{}))
  audit.board_variant.interactions='Phone data/IDs/colliders; desktop-only controllers are not created'
-func _safe_name(s):return str(s).replace('/','_').replace(':','_').replace('@','_').replace('.','_')
-func _mapped_mask(mask:int)->int:
- var result=0
- for layer in data.layer_map:
-  if mask & (1<<int(layer)):result|=int(data.layer_map[layer])
- return result
 func _bind_scene_nodes(node:Node):
  if node.has_meta('source_transform'):source_nodes[str(node.get_meta('source_id'))]=node
  if node is MeshInstance3D and node.has_meta('source_renderer'):
@@ -169,6 +172,14 @@ func _bind_scene_nodes(node:Node):
    var material=node.get_surface_override_material(index)
    if material!=null:materials[str(source_materials[index])]=material
  for child in node.get_children():_bind_scene_nodes(child)
+func _register_scene_materials(node:Node):
+ # Source IDs identify compatibility records, not material instances. Inspector
+ # Make Unique and material_override may add instances with the same source ID.
+ if node is MeshInstance3D and node.mesh!=null:
+  for index in node.mesh.get_surface_count():
+   var material=node.get_active_material(index)
+   if material is ShaderMaterial:material_factory.register_lighting_material(material)
+ for child in node.get_children():_register_scene_materials(child)
 func refresh_source_camera(canvas:Vector2):
  if not is_instance_valid(camera):return
  # Phone rendering and input projection share one inspector-editable profile.

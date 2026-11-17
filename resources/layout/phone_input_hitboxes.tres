@@ -40,8 +40,8 @@ source_key = &"BattlefieldHitbox:-2208989807214996501"
 hierarchy = PackedStringArray("BattlefieldHitbox", "Colliders", "BoardStandardGame")
 world_pose = Transform3D(31.286109924316406, 0.0, 0.0, 0.0, 0.009999999776482582, 0.0, 0.0, 0.0, 13.0, -7.873823165893555, 0.05421710014343262, -1.0545244216918945)
 layer = 12
-active_chain = Array[Resource]([SubResource("Member_0_0"), SubResource("Member_0_1"), SubResource("Member_0_2")])
-colliders = Array[Resource]([SubResource("Box_0_0")])
+active_chain = Array[ExtResource("3")]([SubResource("Member_0_0"), SubResource("Member_0_1"), SubResource("Member_0_2")])
+colliders = Array[ExtResource("4")]([SubResource("Box_0_0")])
 
 [sub_resource type="Resource" id="Member_1_0"]
 script = ExtResource("3")
@@ -75,8 +75,8 @@ source_key = &"TargettingSlushZoneForPhone:-1721795652154567701"
 hierarchy = PackedStringArray("TargettingSlushZoneForPhone", "Colliders", "BoardStandardGame")
 world_pose = Transform3D(18.095863342285156, 0.0, 0.0, 0.0, 0.009999999776482582, 0.0, 0.0, 0.0, 4.704305171966553, -14.229999542236328, 0.054217010736465454, -9.470000267028809)
 layer = 16
-active_chain = Array[Resource]([SubResource("Member_1_0"), SubResource("Member_1_1"), SubResource("Member_1_2")])
-colliders = Array[Resource]([SubResource("Box_1_0")])
+active_chain = Array[ExtResource("3")]([SubResource("Member_1_0"), SubResource("Member_1_1"), SubResource("Member_1_2")])
+colliders = Array[ExtResource("4")]([SubResource("Box_1_0")])
 
 [sub_resource type="Resource" id="Member_2_0"]
 script = ExtResource("3")
@@ -110,8 +110,8 @@ source_key = &"HeroHitboxForPhone:850005669991076843"
 hierarchy = PackedStringArray("HeroHitboxForPhone", "Colliders", "BoardStandardGame")
 world_pose = Transform3D(2.5, 0.0, 0.0, 0.0, 0.009999999776482582, 0.0, 0.0, 0.0, 3.0, -7.7837910652160645, 0.054217010736465454, -7.892467975616455)
 layer = 12
-active_chain = Array[Resource]([SubResource("Member_2_0"), SubResource("Member_2_1"), SubResource("Member_2_2")])
-colliders = Array[Resource]([SubResource("Box_2_0")])
+active_chain = Array[ExtResource("3")]([SubResource("Member_2_0"), SubResource("Member_2_1"), SubResource("Member_2_2")])
+colliders = Array[ExtResource("4")]([SubResource("Box_2_0")])
 
 [sub_resource type="Resource" id="Member_3_0"]
 script = ExtResource("3")
@@ -145,8 +145,8 @@ source_key = &"PassActionArea:2659665072484570091"
 hierarchy = PackedStringArray("PassActionArea", "Colliders", "BoardStandardGame")
 world_pose = Transform3D(9.510564905537517, -2.4721366601719126, 0.0, 3.0901708252148907, 7.608451924430014, 0.0, 0.0, 0.0, 13.0, 3.240000009536743, 3.4800000190734863, -3.7699999809265137)
 layer = 12
-active_chain = Array[Resource]([SubResource("Member_3_0"), SubResource("Member_3_1"), SubResource("Member_3_2")])
-colliders = Array[Resource]([SubResource("Box_3_0")])
+active_chain = Array[ExtResource("3")]([SubResource("Member_3_0"), SubResource("Member_3_1"), SubResource("Member_3_2")])
+colliders = Array[ExtResource("4")]([SubResource("Box_3_0")])
 
 [sub_resource type="Resource" id="Member_4_0"]
 script = ExtResource("3")
@@ -180,9 +180,9 @@ source_key = &"DeckActionArea:4612698173965456363"
 hierarchy = PackedStringArray("DeckActionArea", "Colliders", "BoardStandardGame")
 world_pose = Transform3D(9.510564905537517, -2.4721366601719126, 0.0, 3.0901708252148907, 7.608451924430014, 0.0, 0.0, 0.0, 13.0, 3.240000009536743, 3.4800000190734863, -3.7699999809265137)
 layer = 12
-active_chain = Array[Resource]([SubResource("Member_4_0"), SubResource("Member_4_1"), SubResource("Member_4_2")])
-colliders = Array[Resource]([SubResource("Box_4_0")])
+active_chain = Array[ExtResource("3")]([SubResource("Member_4_0"), SubResource("Member_4_1"), SubResource("Member_4_2")])
+colliders = Array[ExtResource("4")]([SubResource("Box_4_0")])
 
 [resource]
 script = ExtResource("1")
-regions = Array[Resource]([SubResource("Region_0"), SubResource("Region_1"), SubResource("Region_2"), SubResource("Region_3"), SubResource("Region_4")])
+regions = Array[ExtResource("2")]([SubResource("Region_0"), SubResource("Region_1"), SubResource("Region_2"), SubResource("Region_3"), SubResource("Region_4")])

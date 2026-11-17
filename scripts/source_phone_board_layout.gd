@@ -1,21 +1,12 @@
 extends RefCounted
-## Source-world -> existing logical canvas contract. Never guesses missing anchors.
-## Caller supplies verified source poses/collider geometry; source camera gate stays
-## closed until the complete snapshot and every draw/input consumer are migrated.
+## Native board resources projected onto the logical canvas for existing consumers.
 const DEFAULT_LAYOUT = preload("res://resources/layout/phone_board_layout.tres")
-static var _source_cache: Dictionary = {}
-# Compatibility entry point for mana consumers. Data comes from native Resources.
-static func source_json(path: String, profile: Resource = DEFAULT_LAYOUT) -> Dictionary:
- return source_data(path,profile)
-static func source_data(path: String, profile: Resource = DEFAULT_LAYOUT) -> Dictionary:
- if profile != DEFAULT_LAYOUT: return _profile_data(path, profile)
- if not _source_cache.has(path): _source_cache[path] = _profile_data(path, profile)
- return _source_cache[path]
-static func _profile_data(path: String, profile: Resource) -> Dictionary:
+# Legacy dataset names remain stable while the resources own their caches.
+static func source_data(path: String, profile: Resource = DEFAULT_LAYOUT, revision: int = -1) -> Dictionary:
  match path:
-  SOURCE_PATH: return profile.zone_data()
-  VISUAL_PATH: return profile.visual_data()
-  INTERACTION_PATH: return profile.interaction_data()
+  SOURCE_PATH: return profile.zone_data(revision)
+  VISUAL_PATH: return profile.visual_data(revision)
+  INTERACTION_PATH: return profile.interaction_data(revision)
  push_error("Unknown board layout dataset: " + path)
  return {}
 const REQUIRED=["friendly_hero","opposing_hero","friendly_power","opposing_power","friendly_play","opposing_play","end_turn","friendly_mana","opposing_mana","friendly_deck","opposing_deck"]
@@ -75,17 +66,20 @@ static func build(source_items:Dictionary,camera:Camera3D,viewport_size:Vector2,
 const SOURCE_PATH="res://original_board/references/phone_board_layout_runtime.json"
 const ROW_NAMES={"friendly_hero":"Zone_Friendly_Hero","opposing_hero":"Zone_Opposing_Hero","friendly_power":"Zone_Friendly_HeroPower","opposing_power":"Zone_Opposing_HeroPower","friendly_play":"Zone_Friendly_Play","opposing_play":"Zone_Opposing_Play","friendly_deck":"Zone_Friendly_Deck","opposing_deck":"Zone_Opposing_Deck","end_turn":"EndTurnButton"}
 static func normal_slots(row:Dictionary,count:int,moused_over_slot:int=-1)->Array:
- # ZonePlay.GetCardPosition0x060065c0: preserve >=0 versus GetSlotWidth >=1.
- # Ordinary sortable classic entities only; no reserved slot/GameEntity override.
  var result=[]
- if count<0 or count>int(row.spacing.max_slots):return result
- var center=vector(row.collider_bounds.center)
- var width_count=clampi(count+(1 if moused_over_slot>=1 else 0),0,int(row.spacing.max_slots))
- var width=float(row.collider_bounds.size[0])/float(row.spacing.max_slots)*(1.0+float(row.spacing.phone_width_modifiers[width_count]))
+ var max_slots=int(row.spacing.max_slots)
+ var modifiers=row.spacing.phone_width_modifiers
+ if count<0 or count>max_slots or max_slots<1 or modifiers.size()<=max_slots:return result
+ var local=row.get("local_bounds")
+ var pose:Transform3D=matrix(row.phone_world_matrix) if local is AABB else Transform3D.IDENTITY
+ var center:Vector3=local.get_center() if local is AABB else vector(row.collider_bounds.center)
+ var size:Vector3=local.size if local is AABB else vector(row.collider_bounds.size)
+ var width_count=clampi(count+(1 if moused_over_slot>=1 else 0),0,max_slots)
+ var width=size.x/float(max_slots)*(1.0+float(modifiers[width_count]))
  var layout_count=count+(1 if moused_over_slot>=0 else 0)
  for i in range(count):
   var shift=1 if moused_over_slot>=0 and moused_over_slot<=i+1 else 0
-  result.append(center+Vector3((float(i+shift)-float(layout_count-1)*0.5)*width,0,0))
+  result.append(pose*(center+Vector3((float(i+shift)-float(layout_count-1)*0.5)*width,0,0)))
  return result
 const VISUAL_PATH="res://original_board/references/phone_actor_visual_bounds.json"
 const INTERACTION_PATH="res://original_board/references/phone_interaction_runtime.json"
@@ -106,23 +100,26 @@ static func collider_corners(pose:Transform3D,colliders:Array)->Array:
   if collider.is_trigger or not collider.serialized_enabled:continue
   result.append_array(box_corners(pose*matrix(collider.relative_matrix),vector(collider.local_center),vector(collider.local_size)))
  return result
-static func visual_corners(pose:Transform3D,profile:String,layout:Resource=DEFAULT_LAYOUT)->Array:
- var data=source_data(VISUAL_PATH,layout);var result=[]
+static func visual_corners(pose:Transform3D,profile:String,layout:Resource=DEFAULT_LAYOUT,revision:int=-1)->Array:
+ var data=source_data(VISUAL_PATH,layout,revision);var result=[]
  for mesh in data.profiles[profile]:
   result.append_array(box_corners(pose*matrix(mesh.actor_relative_matrix),vector(mesh.mesh_local_bounds.center),vector(mesh.mesh_local_bounds.size)))
  return result
-static func recovered_items(friendly_count:int,opposing_count:int,options:Dictionary={},profile:Resource=DEFAULT_LAYOUT)->Dictionary:
+static func recovered_items(friendly_count:int,opposing_count:int,options:Dictionary={},profile:Resource=DEFAULT_LAYOUT,revision:int=-1)->Dictionary:
  # Ordinary classic/default hero frame and no additional power subzones.
  # options can explicitly reject unsupported modes rather than silently using these poses.
- var source=source_data(SOURCE_PATH,profile)
- var interaction=source_data(INTERACTION_PATH,profile);var result={}
+ if revision<0:revision=profile.get_revision()
+ if not profile.validation_errors(revision).is_empty():return {}
+ var source=source_data(SOURCE_PATH,profile,revision)
+ var interaction=source_data(INTERACTION_PATH,profile,revision);var result={}
  var actor_keys={"hero":"Card_Play_Hero:-2507336562026496370","power":"Card_Play_HeroPower:-8408782285185036916","minion":"Card_Play_Ally:7379369862269225637"}
  for key in ROW_NAMES:
   var name=ROW_NAMES[key];var row:Dictionary=source.rows[name]
   var pose=matrix(row.phone_world_matrix)
   var item={"verified":true,"source":SOURCE_PATH+"#"+name,"center_world":pose.origin,"hit_polygon_world":[],"hit_convex_hull":true,"blockers":[],"source_row":row,"interactive":true,"enabled":true}
   if key.ends_with("_play"):
-   item.hit_polygon_world=box_corners(Transform3D.IDENTITY,vector(row.collider_bounds.center),vector(row.collider_bounds.size))
+   var local:AABB=row.local_bounds
+   item.hit_polygon_world=box_corners(pose,local.get_center(),local.size)
    var count=friendly_count if key=="friendly_play" else opposing_count
    var gap=int(options.get("moused_over_slot",-1)) if key=="friendly_play" else -1
    item.slots_world=normal_slots(row,count,gap);item.actors=[]
@@ -130,11 +127,11 @@ static func recovered_items(friendly_count:int,opposing_count:int,options:Dictio
    if options.get("reserved_slot",false) or options.get("do_not_sort_cards",false) or options.get("play_zone_override",false):item.blockers.append("Non-resting play layout needs explicit source branch")
    for point in item.slots_world:
     var actor_pose=Transform3D(pose.basis.orthonormalized().scaled(vector(row.phone_card_target_scale)),point)
-    var actor=pose_fields(actor_pose);actor.hit_polygon_world=collider_corners(actor_pose,interaction.colliders[actor_keys.minion]);actor.visual_polygon_world=visual_corners(actor_pose,"minion_in_play",profile);item.actors.append(actor)
+    var actor=pose_fields(actor_pose);actor.hit_polygon_world=collider_corners(actor_pose,interaction.colliders[actor_keys.minion]);actor.visual_polygon_world=visual_corners(actor_pose,"minion_in_play",profile,revision);item.actors.append(actor)
   elif key.ends_with("_hero") or key.ends_with("_power"):
    var kind="hero" if key.ends_with("_hero") else "power"
    item.hit_polygon_world=collider_corners(pose,interaction.colliders[actor_keys[kind]])
-   item.visual_polygon_world=visual_corners(pose,"hero_in_play" if kind=="hero" else "hero_power",profile)
+   item.visual_polygon_world=visual_corners(pose,"hero_in_play" if kind=="hero" else "hero_power",profile,revision)
    if kind=="hero" and options.get("custom_hero_frame",false):item.blockers.append("Custom hero frame offset not supplied")
    if kind=="power" and options.get("additional_power_subzones",false):item.blockers.append("Additional-power alternate pose not selected")
   elif key=="end_turn":
@@ -150,25 +147,26 @@ static func recovered_items(friendly_count:int,opposing_count:int,options:Dictio
 
 static func recovered_mana_items(options:Dictionary={},profile:Resource=DEFAULT_LAYOUT)->Dictionary:
  # Mana-only callers must not rebuild every hero/play zone and hit polygon.
- var interaction=source_data(INTERACTION_PATH,profile);var result:Dictionary={}
+ if profile==null or profile.mana==null or not profile.mana.validation_errors().is_empty():return {}
+ var mana:Dictionary=profile.mana.to_data();var result:Dictionary={}
  # Mana counters are display-only. Their matrices are source prefab bindings.
  for side in ["friendly","opposing"]:
-  var data=interaction.mana[side+"_large_resource"];var pose=matrix(data.root_world_matrix)
+  var data=mana[side+"_large_resource"];var pose=matrix(data.root_world_matrix)
   var item={"verified":true,"source":INTERACTION_PATH+"#mana/"+side+"_large_resource","center_world":pose.origin,"hit_polygon_world":[],"interactive":false,"blockers":[],"crystals":[],"counter_pose":pose,"state_contract":data.animation}
   item.merge(pose_fields(pose))
   if side=="friendly":
-   var gem=interaction.mana["ManaGemBone:7409025516337681387"]
-   var tray=interaction.mana.tray_animation
+   var gem=mana["ManaGemBone:7409025516337681387"]
+   var tray=mana.tray_animation
    var aspect=float(options.get("aspect",16.0/9.0));item.source_aspect=aspect
-   var shown=CameraPolicy.aspect_position(tray.aspect_position_bones.ManaTrayShownBone,aspect)
-   var hidden=CameraPolicy.aspect_position(tray.aspect_position_bones.ManaTrayHiddenBone,aspect)
+   var shown=CameraPolicy.aspect_position(tray.aspect_position_bones.ManaTrayShownBone,aspect,options.get("camera_profile",CameraPolicy.DEFAULT_CAMERA))
+   var hidden=CameraPolicy.aspect_position(tray.aspect_position_bones.ManaTrayHiddenBone,aspect,options.get("camera_profile",CameraPolicy.DEFAULT_CAMERA))
    item.tray_endpoints={"shown":shown,"hidden":hidden,"show_duration":tray.show_duration,"hide_duration":tray.hide_duration,"show_ease":tray.show_ease,"hide_ease":tray.hide_ease}
    # Caller supplies current source tray position during a tween; default is the
    # explicitly requested shown endpoint, not a fabricated screen-space animation.
    var tray_position=vector(options.get("mana_tray_position",hidden if options.get("mana_tray_hidden",false) else shown))
    var start=vector(gem.world_position)+tray_position-vector(tray.shown)
    var permanent=maxi(0,int(options.get("permanent_mana_count",0)));var temporary=maxi(0,int(options.get("temporary_mana_count",0)))
-   var basis=matrix(gem.world_matrix).basis;var step=float(interaction.mana.crystal_placement.phone_spacing_world_z)
+   var basis=matrix(gem.world_matrix).basis;var step=float(mana.crystal_placement.phone_spacing_world_z)
    for i in range(mini(10,permanent+temporary)):
     var crystal=pose_fields(Transform3D(basis,start+Vector3(0,0,i*step)))
     crystal.kind="permanent" if i<permanent else "temporary"

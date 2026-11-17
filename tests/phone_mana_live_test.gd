@@ -47,7 +47,7 @@ func run():
  mana.set_live_state(0,3);assert(mana.retiring_crystals.size()==1 and not mana.live_crystals.has(0))
  mana.advance_live(1.0);assert(mana.retiring_crystals.is_empty())
  var layout=preload("res://scripts/source_phone_board_layout.gd")
- var interaction=layout.source_json(layout.INTERACTION_PATH)
+ var interaction=layout.source_data(layout.INTERACTION_PATH)
  var bone=interaction.mana["ManaGemBone:7409025516337681387"]
  var q:Array=bone.local_rotation;var local=Transform3D(Basis(Quaternion(q[0],q[1],q[2],q[3])).scaled(layout.vector(bone.local_scale)),layout.vector(bone.local_position))
  var parent_pose=layout.matrix(bone.world_matrix)*local.affine_inverse();local.origin=Vector3.ZERO

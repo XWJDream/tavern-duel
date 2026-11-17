@@ -23,13 +23,14 @@ const CARD_FACE_OFFSET = Vector2(0, -7.192)
 @export var presentation: Node
 var flow
 var rules
+var opponent_policy = preload("res://scripts/match/opponent_policy.gd").new()
+var _match_tweens: Array[Tween] = []
 var native_history_events = preload("res://scripts/native_history_events.gd").new()
 var hero_classes = ["MAGE", "WARLOCK"]
 var game_tied = false
 var font: Font
 var title_font: Font
 var stat_font: Font
-var background: Texture2D
 var face_render_mode = false
 var face_render_key = ""
 var draw_target: CanvasItem = self
@@ -65,8 +66,6 @@ var native_definition_cache: Dictionary = {}
 var portraits: Array[Texture2D] = []
 var raw_portraits: Array[Texture2D] = []
 var missing_portrait_indices: Array[int] = []
-var unit_frames: Array[Texture2D] = []
-var card_surface: Texture2D
 var classic_ui: Dictionary = {}
 var reference_fixture = false
 var reference_secret = false
@@ -136,9 +135,6 @@ var sound_enabled = true:
 var help_visible = false
 var settings_visible = false
 var ai_timer = 0.0
-var ai_step = 0
-var hover_corner = -1
-var corner_pulse = [0.0, 0.0, 0.0, 0.0]
 var hit_flash = [0.0, 0.0]
 var rng = RandomNumberGenerator.new()
 var demo_mode = false
@@ -150,10 +146,8 @@ var last_state_write = 0.0
 var opening = 1.0
 var last_hover = -2
 var tutorial_hint = true
-var ambient_glints: Array = []
 var headless = false
 var staged_cards: Array = []
-var release_fx: Node2D
 var impacts: Array = []
 var death_ghosts: Array = []
 var event_trace: Array = []
@@ -191,7 +185,6 @@ var native_startup_timing=preload("res://scripts/native_startup_timing.gd").new(
 var native_card_loader=preload("res://scripts/native_card_load_queue.gd").new()
 var native_load_guard=preload("res://scripts/native_load_guard.gd").new()
 var native_loading_error=""
-var native_loading_error_layer:CanvasLayer
 var native_initial_loading=false
 var native_banner_pending=false
 var native_initial_sounds:Array=[]
@@ -274,7 +267,6 @@ func _ready():
 	native_startup_timing.begin("portraits_cpu")
 	_load_portraits()
 	native_startup_timing.end("portraits_cpu")
-	card_surface = load("res://assets/original_classic_v13/ui/frame-minion-neutral.png")
 	for key in ["frame-minion-neutral","frame-spell-mage","name-banner-minion","name-banner-spell","cost-mana","attack-minion","health","armor","race-banner","frame-spell-priest","frame-spell-neutral","frame-minion-hunter","rarity-minion-common","elite-minion"]:
 		classic_ui[key] = load("res://assets/original_classic_v13/ui/"+key+".png")
 	for key in ["inplay_minion","inplay_minion_taunt","inplay_minion_hide_stats","hero_frame","hero_power","hero_power_exhausted","mana_crystal","secret_hunter","hearthstone-cursor","hearthstone-click","hearthstone-grab","reference-history-137s"]:
@@ -289,8 +281,10 @@ func _ready():
 	native_startup_timing.begin("definitions_cpu")
 	_define_cards()
 	native_startup_timing.end("definitions_cpu")
-	for i in range(35):
-		ambient_glints.append({"p": Vector2(rng.randf_range(180, 1420), rng.randf_range(120, 860)), "phase": rng.randf_range(0, TAU), "speed": rng.randf_range(0.25, 0.65)})
+	# Retain the retired glint effect's RNG sequence without allocating its data.
+	for _i in range(35):
+		rng.randf_range(180, 1420);rng.randf_range(120, 860)
+		rng.randf_range(0, TAU);rng.randf_range(0.25, 0.65)
 	for arg in OS.get_cmdline_user_args():
 		if arg == "--demo": demo_mode = true
 		if arg == "--capture": capture_mode = true
@@ -327,6 +321,7 @@ func shutdown_presentation_audio():
 
 func _exit_tree():
 	if effect_material_preparer!=null:effect_material_preparer.dispose()
+	_cancel_match_tweens()
 	if face_render_mode: return
 	native_startup_timing.stop_watching()
 	if is_instance_valid(original_board_bridge):original_board_bridge.close()
@@ -338,8 +333,18 @@ func _exit_tree():
 	if is_instance_valid(native_screen_effects):native_screen_effects.dispose()
 	if flow!=null and is_instance_valid(flow.audio): flow.audio.stop()
 	if is_instance_valid(SoundManager): SoundManager.stop_all_sfx()
-	if get_tree()!=null:
-		for tween in get_tree().get_processed_tweens(): tween.kill()
+
+func _create_match_tween() -> Tween:
+	for i in range(_match_tweens.size() - 1, -1, -1):
+		if not _match_tweens[i].is_valid():_match_tweens.remove_at(i)
+	var tween := create_tween()
+	_match_tweens.append(tween)
+	return tween
+
+func _cancel_match_tweens() -> void:
+	for tween in _match_tweens:
+		if tween.is_valid():tween.kill()
+	_match_tweens.clear()
 
 func _ensure_card_face_textures():
 	if headless: return
@@ -425,7 +430,6 @@ func _fail_native_loading(message:String):
 	if is_instance_valid(native_card_renderer):native_card_renderer.process_mode=Node.PROCESS_MODE_DISABLED
 	if is_instance_valid(original_board_bridge):original_board_bridge.close()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	native_loading_error_layer=presentation.loading_error
 	presentation.show_loading_error(message,font)
 	push_error("Native loading failed: "+message)
 
@@ -584,9 +588,9 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 	if is_instance_valid(original_board_bridge):original_board_bridge.reset_for_match()
 	_audio_action_sequence = 0; _audio_selected_attack_id = -1; _audio_combat_pair.clear(); _audio_spell_preview.clear(); _audio_resolution.clear(); _audio_scope_sides.clear()
 	# Kill in-flight callbacks before replacing state: no old projectile may hit a new game.
-	for tween in get_tree().get_processed_tweens(): tween.kill()
+	_cancel_match_tweens()
 	indicator_time = 0.0
-	won = false; ai_timer = 0.0; ai_step = 0; pressed_card = -1; mouse_down = false
+	won = false; ai_timer = 0.0; pressed_card = -1; mouse_down = false
 	toast_time = 0; hit_flash = [0.0, 0.0]; shake = 0; last_hover = -1
 	if is_instance_valid(native_summon):native_summon.cancel_all()
 	if is_instance_valid(native_combat):native_combat.cancel_all()
@@ -649,7 +653,7 @@ func _begin_normal_turn(side: int):
 	if is_instance_valid(native_turn_banner):
 		if side==0:_show_native_turn_banner()
 		else:native_turn_banner.cancel_original()
-	ai_step=0;ai_timer=1.65
+	ai_timer=1.65
 	if side==0: play_sound("turn");play_sound("mana_refresh")
 
 func _new_unit(key: String, side: int, pos: Vector2) -> Dictionary:
@@ -720,7 +724,6 @@ func _process(dt):
 	rng.randf_range(-shake,shake);rng.randf_range(-shake*0.5,shake*0.5)
 	shake_offset=Vector2.ZERO
 	for i in range(2): hit_flash[i] = maxf(0, hit_flash[i] - dt * 3)
-	for i in range(4): corner_pulse[i] = maxf(0, corner_pulse[i] - dt * 0.8)
 	if profile_frame_stages:stage_started=_profile_frame_stage("frame_clock_input",stage_started)
 	flow.tick(dt)
 	flow.tick_clock(visual_delta)
@@ -799,7 +802,7 @@ func is_pointer_hover_allowed() -> bool:
 	return not touch_input_active or active_touch_index >= 0 or scripted_pointer or demo_mode
 
 func _update_hover(emit_hover_audio:bool=true):
-	hover_card = -1; hover_unit = -1; hover_corner = -1
+	hover_card = -1; hover_unit = -1
 	if not is_pointer_hover_allowed():
 		last_hover = -1
 		return
@@ -836,7 +839,6 @@ func _update_hover(emit_hover_audio:bool=true):
 	for u in allies + enemies:
 		if (pointer - u.pos).length() < 70: hover_unit = u.id
 	# Original colliders replace the four synthetic corner circles.
-	hover_corner=-1
 
 func _resting_hand_pose(index: int, count: int) -> Dictionary:
 	var off=float(index)-float(count)*0.5
@@ -1062,7 +1064,7 @@ func _unhandled_input(event):
 				cancel_interaction()
 			else: _pointer_release()
 			active_touch_index = -1
-			hover_card = -1; last_hover = -1; hover_unit = -1; hover_corner = -1
+			hover_card = -1; last_hover = -1; hover_unit = -1
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenDrag:
@@ -1741,7 +1743,7 @@ func _cast_dual_spell(key: String, target: Dictionary, side: int, source: Vector
 	else:
 		launch_audio.call()
 		bolts.append({"start":source,"end":destination,"life":0.48,"max":0.48,"color":d.color})
-		var tw=create_tween();tw.tween_interval(0.48);tw.tween_callback(resolve)
+		var tw=_create_match_tween();tw.tween_interval(0.48);tw.tween_callback(resolve)
 		tw.tween_interval(0.35);tw.tween_callback(func():_history_complete(history_id);busy=false;_check_victory())
 
 func _cast_spell(key, t, source: Vector2 = Vector2(800,765)):
@@ -1959,55 +1961,48 @@ func end_turn(timed_out: bool = false):
 		u.summoning_sick = false
 		u.attacks_used=0
 		u.ready = not u.frozen
-	ai_step = 0; ai_timer = 1.65; play_sound("click"); play_sound("end")
+	ai_timer = 1.65; play_sound("click"); play_sound("end")
 
 func _ai_action():
 	if not flow.accepts_actions(): return
 	if _phone_hand_enabled():
 		var source_hand=_source_opposing_hand()
 		if is_instance_valid(source_hand) and source_hand.draws_pending():return
-	# Decisions deliberately pause between cards and attacks, preserving readable rhythm.
-	for i in range(enemy_hand.size()):
-		var key=enemy_hand[i]
-		var d=definitions[key]
-		if d.cost>enemy_mana: continue
-		if d.kind=="minion" and enemies.size()<7:
-			var source={}
-			if _phone_hand_enabled():
+	var state={"hand":enemy_hand,"definitions":definitions,"mana":enemy_mana,"board":enemies,
+		"attackers":enemies.filter(can_attack),"defenders":allies,"hero_position":PLAYER_HERO,
+		"normal_match":flow.mode=="normal","power_used":flow.enemy_power_used,
+		"hero_class":hero_classes[1],"health":health[1],"deck_count":enemy_deck.size()}
+	var action:Dictionary=opponent_policy.choose_action(state,rules,flow.random)
+	# The game commits the decision through the existing rules/presentation APIs.
+	match action.kind:
+		"minion", "spell":
+			var index:int=action.index
+			var key:String=enemy_hand[index]
+			var definition:Dictionary=definitions[key]
+			var source:Dictionary={}
+			if action.kind=="minion" and _phone_hand_enabled():
 				var source_hand=_source_opposing_hand()
 				if not is_instance_valid(source_hand):return
-				var pose:Dictionary=source_hand.source_pose(i,enemy_hand.size())
+				var pose:Dictionary=source_hand.source_pose(index,enemy_hand.size())
 				source={"key":key,"source_world_position":pose.position,"source_world_scale":pose.scale,"source_world_rotation":native_phone_hand.source_basis(pose.rotation).get_rotation_quaternion(),"source_world_euler":pose.rotation,"source_actor_profile":"Card_Hidden"}
-			_spend_mana(d.cost,1);enemy_hand.remove_at(i);play_sound("card_play");play_sound("mana")
-			var u=_new_unit(key,1,Vector2(1250,160));enemies.append(u)
-			if _phone_hand_enabled():source_phone_layout.refresh();source_phone_layout.update_units()
-			var target={"type":"hero","side":0,"pos":PLAYER_HERO}
-			if not allies.is_empty(): target={"type":"unit","unit":allies[0],"pos":allies[0].pos}
-			_summon_effect(u,source,target);_log("对手 · "+d.name,"召唤随从",d.color);ai_timer=1.1;return
-		elif d.kind=="spell":
-			if key=="CS2_027" and enemies.size()>=7: continue
-			if key=="GAME_005" and not enemy_hand.any(func(k):return k!="GAME_005" and definitions[k].cost==enemy_mana+1): continue
-			var target=rules.ai_target(key,1)
-			if rules.needs_target(key) and not rules.legal_target(key,target,1): continue
-			_spend_mana(d.cost,1);enemy_hand.remove_at(i);play_sound("card_play");play_sound("mana")
-			_cast_dual_spell(key,target,1,ENEMY_HERO);_log("对手 · "+d.name,"施放法术",d.color);ai_timer=1.1;return
-	for u in enemies:
-		if not can_attack(u): continue
-		var target = {"type": "hero", "side": 0, "pos": PLAYER_HERO}
-		for a in allies:
-			if definitions[a.key].keyword == "嘲讽": target = {"type": "unit", "unit": a, "pos": a.pos}; break
-		if target.type == "hero" and not allies.is_empty() and flow.random.randf() > 0.45:
-			var a = allies[flow.random.randi_range(0, allies.size() - 1)]
-			target = {"type": "unit", "unit": a, "pos": a.pos}
-		attack(u, target); ai_timer = 0.85; return
-	if flow.mode=="normal" and enemy_mana>=2 and not flow.enemy_power_used:
-		if hero_classes[1]=="WARLOCK" and (health[1]<=5 or enemy_hand.size()>=9 or enemy_deck.is_empty()):
-			_begin_player_turn();return
-		_spend_mana(2,1);flow.enemy_power_used=true;play_sound("mana")
-		if hero_classes[1]=="WARLOCK": _use_life_tap_with_audio(1)
-		else: _cast_projectile(Vector2(948,196),{"type":"hero","side":0,"pos":PLAYER_HERO},1,Color("ffb455"),false)
-		ai_timer=1;return
-	_begin_player_turn()
+			_spend_mana(definition.cost,1);enemy_hand.remove_at(index);play_sound("card_play");play_sound("mana")
+			if action.kind=="minion":
+				var unit=_new_unit(key,1,Vector2(1250,160));enemies.append(unit)
+				if _phone_hand_enabled():source_phone_layout.refresh();source_phone_layout.update_units()
+				if action.target.type=="unit":action.target.pos=action.target.unit.pos
+				_summon_effect(unit,source,action.target);_log("对手 · "+definition.name,"召唤随从",definition.color)
+			else:
+				_cast_dual_spell(key,action.target,1,ENEMY_HERO);_log("对手 · "+definition.name,"施放法术",definition.color)
+			ai_timer=1.1
+		"attack":
+			attack(action.unit,action.target);ai_timer=0.85
+		"power":
+			_spend_mana(2,1);flow.enemy_power_used=true;play_sound("mana")
+			if hero_classes[1]=="WARLOCK":_use_life_tap_with_audio(1)
+			else:_cast_projectile(Vector2(948,196),{"type":"hero","side":0,"pos":PLAYER_HERO},1,Color("ffb455"),false)
+			ai_timer=1
+		"end_turn":
+			_begin_player_turn()
 
 func _begin_player_turn():
 	if game_over: return
@@ -2097,9 +2092,6 @@ func burst(p, color, count):
 func ring(p, color, radius):
 	ripples.append({"p": p, "color": color, "radius": radius, "life": 0.55, "max": 0.55})
 
-func _corner_position(i):
-	return [Vector2(352, 171), Vector2(1225, 174), Vector2(290, 765), Vector2(1250, 775)][i]
-
 func _presentation_units() -> Array:
 	var boards: Array=_presentation_boards()
 	return boards[1]+boards[0]
@@ -2137,7 +2129,6 @@ func _draw():
 func _draw_world():
 	draw_target=world_canvas
 	draw_target.draw_set_transform(shake_offset)
-	_draw_board()
 	_draw_opponent_hand()
 	_draw_hero(1)
 	_draw_hero(0)
@@ -2188,10 +2179,6 @@ func _draw_fixed_overlay():
 	_draw_overlays()
 	draw_target.draw_set_transform(Vector2.ZERO)
 	if is_instance_valid(presentation):presentation.update_cursor(self)
-
-func _draw_board():
-	# The live board sprite and its position belong to match_presentation.tscn.
-	pass
 
 func _draw_top_labels():
 	if source_projection!=null:
@@ -2951,12 +2938,6 @@ func _gem(p, radius, color, label, text_size, text_color = Color.WHITE):
 	draw_target.draw_circle(p + Vector2(-radius * 0.25, -radius * 0.35), radius * 0.22, Color(1, 1, 1, 0.12))
 	_text(label, p + Vector2(0, text_size * 0.35), text_size, text_color, true, true)
 
-func _diamond(p, radii, color, border):
-	var pts = PackedVector2Array([p + Vector2(0, -radii.y), p + Vector2(radii.x, 0), p + Vector2(0, radii.y), p + Vector2(-radii.x, 0)])
-	draw_target.draw_colored_polygon(pts, color)
-	draw_target.draw_colored_polygon(PackedVector2Array([p, pts[0], pts[1]]), color.lightened(0.24))
-	draw_target.draw_polyline(pts + PackedVector2Array([pts[0]]), border, 1.5, true)
-
 func _glow(p, radius, color, alpha):
 	for i in range(8, 0, -1):
 		var ratio = i / 8.0
@@ -3335,18 +3316,6 @@ func _event(name):
 				native_damage.record({"type":"hero","side":side,"pos":PLAYER_HERO if side==0 else ENEMY_HERO},-amount,int(health[side])-amount,int(health[side]),{"kind":"heal"})
 	event_trace.append({"time":snappedf(elapsed,0.001),"event":name,"frame":Engine.get_process_frames()})
 
-func _surface_dust(p,count):
-	for i in range(count):
-		var a=rng.randf()*TAU
-		var life=rng.randf_range(0.3,0.6)
-		particles.append({"p":p+Vector2(cos(a)*40,sin(a)*15+40),"v":Vector2(cos(a)*rng.randf_range(40,100),rng.randf_range(-45,10)),"life":life,"max":life,"size":rng.randf_range(2,5),"color":Color("b6a181"),"gravity":130,"shape":2})
-
-func _contact_sparks(p,dir,count):
-	for i in range(count):
-		var v=dir.rotated(rng.randf_range(-1.25,1.25))*rng.randf_range(120,350)
-		var life=rng.randf_range(0.12,0.32)
-		particles.append({"p":p,"v":v,"life":life,"max":life,"size":rng.randf_range(2,5),"color":Color("ffebac"),"gravity":10,"shape":1})
-
 func _draw_staged_cards():
 	for c in staged_cards:
 		var phase: String=c.phase
@@ -3364,7 +3333,6 @@ func _draw_staged_cards():
 			draw_target.draw_colored_polygon(path,Color(0.10,0.53,1.0,0.12*light))
 			_draw_held_card_rim(c,t)
 		elif phase=="morph":
-			_draw_release_shell_interior(c)
 			# Oval is already visible at full size; only its former card shell dissolves.
 			var face_pose=selected_card_face_pose(c)
 			draw_target.draw_set_transform(face_pose.pos+shake_offset,face_pose.angle,face_pose.scale)
@@ -3377,37 +3345,6 @@ func _draw_staged_cards():
 			_arc_ellipse(Vector2.ZERO,Vector2(51,66),Color(0.30,0.83,1.0,0.22*(1-t)),3*(1-t)+1)
 			_arc_ellipse(Vector2(0,-1),Vector2(49,64),Color(0.82,1.0,1.0,0.16*(1-t)),1)
 		draw_target.draw_set_transform(shake_offset)
-
-func _draw_release_shell_interior(c: Dictionary):
-	# Translucent pale shell is normal-alpha composited so the warm board cannot
-	# saturate an additive fill into a flat cream rectangle. Its narrow lip is
-	# still additive in the independent effect layer.
-	if not is_instance_valid(release_fx):return
-	var age=maxf(0.0,elapsed-float(c.get("release_started",elapsed)))
-	var strength=float(release_fx.phase_values(age).shell)
-	if strength<=0.0:return
-	var pose=selected_card_face_pose(c)
-	draw_target.draw_set_transform(pose.pos+shake_offset,pose.angle,pose.scale)
-	var outer=_card_surface_outline()
-	var center=Vector2(2,-48)
-	var inner=PackedVector2Array()
-	for point in outer:
-		var d=point-center
-		var k=1.0/sqrt(pow(d.x/53.0,2)+pow(d.y/70.0,2))
-		inner.append(center+d*k)
-	for i in range(outer.size()):
-		var j=(i+1)%outer.size()
-		var edge_a=(0.66+0.10*sin(outer[i].y*0.11+outer[i].x*0.08+age*10.0))*strength
-		var edge_b=(0.66+0.10*sin(outer[j].y*0.11+outer[j].x*0.08+age*10.0))*strength
-		var outer_a=Color(0.77,0.96,1.0,edge_a)
-		var outer_b=Color(0.77,0.96,1.0,edge_b)
-		var center_color=Color(0.75,0.90,0.94,0.42*strength)
-		var triangles=[PackedVector2Array([outer[i],outer[j],inner[j]]),PackedVector2Array([outer[i],inner[j],inner[i]])]
-		var colors=[PackedColorArray([outer_a,outer_b,center_color]),PackedColorArray([outer_a,center_color,center_color])]
-		for k in range(2):
-			var tri:PackedVector2Array=triangles[k]
-			if absf((tri[1]-tri[0]).cross(tri[2]-tri[0]))>0.01:draw_target.draw_polygon(tri,colors[k])
-	draw_target.draw_set_transform(shake_offset)
 
 func _draw_contact_and_death():
 	for f in impacts:

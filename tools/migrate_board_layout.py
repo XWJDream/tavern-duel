@@ -43,14 +43,21 @@ def write_layout():
     sections = []
     zone_ids = []
     for i,(name,row) in enumerate(zones.items()):
-        if 'phone_world_matrix' not in row: continue
+        if name not in ['Zone_Friendly_Play','Zone_Opposing_Play','Zone_Friendly_Hero','Zone_Opposing_Hero','Zone_Friendly_HeroPower','Zone_Opposing_HeroPower','Zone_Friendly_Deck','Zone_Opposing_Deck','EndTurnButton']: continue
         sid='Zone_'+str(i);zone_ids.append(sid)
-        props=['script = ExtResource("2")','zone_name = &'+val(name),'pose = '+mat(row['phone_world_matrix'])]
+        props=['script = ExtResource("2")','zone_name = &'+val(name),'pose = '+mat(interaction['end_turn']['world_matrix'] if name=='EndTurnButton' else row['phone_world_matrix'])]
         if 'collider_bounds' in row:
-            box=row['collider_bounds'];props.append('bounds = '+bounds(box['center'],box['size']))
+            box=row['collider_bounds'];m=row['phone_world_matrix']
+            # Recovered play-zone matrices are axis-aligned; store geometry locally.
+            assert all(m[r][c] == 0 for r in range(3) for c in range(3) if r != c)
+            center=[(box['center'][r]-m[r][3])/m[r][r] for r in range(3)]
+            size=[box['size'][r]/abs(m[r][r]) for r in range(3)]
+            props.append('local_bounds = '+bounds(center,size))
         if 'spacing' in row:
             props.extend(['max_slots = '+str(row['spacing']['max_slots']),'width_modifiers = PackedFloat64Array('+', '.join(map(repr,row['spacing']['phone_width_modifiers']))+')'])
-        if 'phone_card_target_scale' in row: props.append('card_scale = '+vec(row['phone_card_target_scale']))
+        if 'phone_card_target_scale' in row:
+            relative_scale=[row['phone_card_target_scale'][r]/abs(row['phone_world_matrix'][r][r]) for r in range(3)]
+            props.append('card_scale = '+vec(relative_scale))
         sections.append('[sub_resource type="Resource" id="'+sid+'"]\n'+'\n'.join(props))
     profile_maps=[]
     for kind, profiles in [('collider',interaction['colliders']),('visual',visual)]:
@@ -80,7 +87,7 @@ def write_layout():
     lines=['[gd_resource type="Resource" load_steps='+str(1+len(ext)+len(sections))+' format=3]']
     lines += [f'[ext_resource type="Script" path="res://scripts/resources/{name}.gd" id="{i+1}"]' for i,name in enumerate(ext)]
     lines += sections
-    lines += ['[resource]\nscript = ExtResource("1")\nzones = Array[Resource](['+', '.join('SubResource('+val(sid)+')' for sid in zone_ids)+'])\ncollider_profiles = '+profile_maps[0]+'\nvisual_profiles = '+profile_maps[1]+'\nend_turn_pose = '+mat(interaction['end_turn']['world_matrix'])+'\nend_turn_state_contract = '+val(interaction['end_turn']['enabled_rule'])+'\nmana = SubResource("Mana")']
+    lines += ['[resource]\nscript = ExtResource("1")\nzones = Array[ExtResource("2")](['+', '.join('SubResource('+val(sid)+')' for sid in zone_ids)+'])\ncollider_profiles = '+profile_maps[0]+'\nvisual_profiles = '+profile_maps[1]+'\nend_turn_state_contract = '+val(interaction['end_turn']['enabled_rule'])+'\nmana = SubResource("Mana")']
     (OUT/'phone_board_layout.tres').write_text('\n\n'.join(lines)+'\n')
 
 def write_camera():

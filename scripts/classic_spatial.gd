@@ -12,7 +12,6 @@ const DEFAULT_WORLD_RIG = preload("res://scenes/presentation/spatial_rig.tscn")
 const DEFAULT_MINION_SCENE = preload("res://scenes/actors/minion_actor.tscn")
 
 @export_group("Scene composition")
-@export var world_rig_scene: PackedScene = DEFAULT_WORLD_RIG
 @export var minion_scene: PackedScene = DEFAULT_MINION_SCENE
 # Same explicit source-to-board registration as NativeSummonPlayer. Undo this
 # scale/axis map before source world-delta arithmetic; not original camera parity.
@@ -84,7 +83,7 @@ func _setup_world() -> void:
 	# same rig scene, so tests and the main scene share one authored definition.
 	var rig := get_node_or_null("WorldRig")
 	if rig == null:
-		rig = world_rig_scene.instantiate()
+		rig = DEFAULT_WORLD_RIG.instantiate()
 		rig.name = "WorldRig"
 		add_child(rig)
 	camera = rig.get_node("RegisteredTopDownCamera")

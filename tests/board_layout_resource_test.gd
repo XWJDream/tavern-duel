@@ -9,9 +9,15 @@ func run():
  # Compare migrated native transforms and geometry with the archived extraction.
  var old_zones = JSON.parse_string(FileAccess.get_file_as_string(Layout.SOURCE_PATH)).rows
  var asset = preload("res://resources/layout/phone_board_layout.tres")
- for zone in asset.zones:
-  assert(zone.pose.is_equal_approx(Layout.matrix(old_zones[str(zone.zone_name)].phone_world_matrix)))
  var old_interaction = JSON.parse_string(FileAccess.get_file_as_string(Layout.INTERACTION_PATH))
+ for zone in asset.zones:
+  var old_pose = old_interaction.end_turn.world_matrix if zone.zone_name == &"EndTurnButton" else old_zones[str(zone.zone_name)].phone_world_matrix
+  assert(zone.pose.is_equal_approx(Layout.matrix(old_pose)))
+  if str(zone.zone_name).ends_with("_Play"):
+   var old_bounds = old_zones[str(zone.zone_name)].collider_bounds
+   var current = zone.to_row().collider_bounds
+   assert(current.center.is_equal_approx(Layout.vector(old_bounds.center)))
+   assert(current.size.is_equal_approx(Layout.vector(old_bounds.size)))
  for key in asset.collider_profiles:
   var boxes = asset.collider_profiles[key]
   for i in range(boxes.size()):

@@ -1,6 +1,6 @@
 # Windows release packaging
 
-The Windows workflow is independent of Android. It uses Godot **4.7.1 stable**, the Windows x86_64 release template, production `main.tscn`, and GL Compatibility. The Android preset/configuration scripts are unchanged.
+The Windows workflow is independent of Android. It uses Godot **4.7.1 stable**, the Windows x86_64 release template, production `main.tscn`, and GL Compatibility. The development project can use Forward+; preparation selects GL Compatibility only in the disposable Windows staging copy.
 
 ## Build locally (after installing Python 3 and Godot 4.7.1)
 
@@ -21,7 +21,7 @@ python ci/package_windows.py $out
 
 Stop on any nonzero exit, `SCRIPT ERROR`, or `ERROR:`. Verification must print `WINDOWS_PACK_VERIFY_PASS`. Workflow enforces these conditions automatically.
 
-Staging copies tracked runtime files only, plus the explicitly named export plugin. The runtime `references/` JSON/binary/image data is retained, but reference code, analysis scripts and documents are not. No benchmark entry point or test is exported. Metadata reports the source commit and whether the source checkout was dirty.
+Staging copies tracked runtime files and the export plugin from the same Git inventory. For a local build that includes new, non-ignored runtime files, pass `--include-untracked`; the manifest records this option. The runtime `references/` JSON/binary/image data is retained, but reference code, analysis scripts and documents are not. No benchmark entry point or test is exported. Metadata reports the source commit and whether the source checkout was dirty.
 
 The Windows-only EditorExportPlugin preserves original byte-loaded files, including the existing 2026 files under `assets/`, `original_board/` and `source_rope/`. Runtime reference data is additionally verified. The manifest discovers the current exact set; the report separately exposes the baseline runtime count and total. Added/removed assets therefore remain visible.
 

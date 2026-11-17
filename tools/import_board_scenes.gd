@@ -41,7 +41,7 @@ func _bake(phone: bool) -> Error:
  probe.add_child(probe.source_root)
  for row in probe.data.nodes:
   var node = Node3D.new()
-  node.name = probe._safe_name(row.name) + "__" + str(probe.source_nodes.size())
+  node.name = _safe_name(row.name) + "__" + str(probe.source_nodes.size())
   node.set_meta("source_id", row.id)
   node.set_meta("source_transform", row.transform_id)
   node.set_meta("source_layer", int(row.layer))
@@ -116,8 +116,14 @@ func _bake(phone: bool) -> Error:
  print("Imported ", variant, " board")
  return error
 
+func _safe_name(value):
+ return str(value).replace('/','_').replace(':','_').replace('@','_').replace('.','_')
+
 func _mapped_mask(probe, mask:int)->int:
- return probe._mapped_mask(mask)
+ var result=0
+ for layer in probe.data.layer_map:
+  if mask & (1<<int(layer)):result|=int(probe.data.layer_map[layer])
+ return result
 
 func _camera(probe, phone:bool):
  var policy = preload("res://scripts/source_board_camera_policy.gd")

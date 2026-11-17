@@ -45,13 +45,13 @@ def migrate():
                         'hierarchy = PackedStringArray(' + ', '.join(map(val, row['chain_child_to_root'])) + ')\n'
                         'world_pose = ' + mat(row['phone_world_matrix']) + '\n'
                         'layer = ' + str(row['layer']) + '\n'
-                        'active_chain = Array[Resource]([' + ', '.join('SubResource(' + val(s) + ')' for s in members) + '])\n'
-                        'colliders = Array[Resource]([' + ', '.join('SubResource(' + val(s) + ')' for s in boxes) + '])')
+                        'active_chain = Array[ExtResource("3")]([' + ', '.join('SubResource(' + val(s) + ')' for s in members) + '])\n'
+                        'colliders = Array[ExtResource("4")]([' + ', '.join('SubResource(' + val(s) + ')' for s in boxes) + '])')
     scripts = ['phone_input_hitbox_set', 'phone_input_region', 'phone_input_member', 'phone_input_box']
     lines = [f'[gd_resource type="Resource" load_steps={1+len(scripts)+len(sections)} format=3]']
     lines += [f'[ext_resource type="Script" path="res://scripts/resources/{name}.gd" id="{i+1}"]' for i, name in enumerate(scripts)]
     lines += sections
-    lines += ['[resource]\nscript = ExtResource("1")\nregions = Array[Resource]([' + ', '.join('SubResource(' + val(s) + ')' for s in region_ids) + '])']
+    lines += ['[resource]\nscript = ExtResource("1")\nregions = Array[ExtResource("2")]([' + ', '.join('SubResource(' + val(s) + ')' for s in region_ids) + '])']
     DESTINATION.write_text('\n\n'.join(lines) + '\n')
 
 

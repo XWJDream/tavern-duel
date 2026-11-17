@@ -1,13 +1,20 @@
 extends RefCounted
-## Exact source BoxCollider OBBs, phone TransformOverride selected before world TRS.
+## Ray picking against the editable native phone input geometry.
+const HitboxSet=preload("res://scripts/resources/phone_input_hitbox_set.gd")
 const DEFAULT_PROFILE=preload("res://resources/layout/phone_input_hitboxes.tres")
-static var hitbox_profile:Resource=DEFAULT_PROFILE:
+static var hitbox_profile:HitboxSet=DEFAULT_PROFILE:
  set(value):
   hitbox_profile=value
-  rows.clear()
+  rows={}
+  _profile_revision=-1
 static var rows:Dictionary={}
+static var _profile_revision: int=-1
 static func source_rows()->Dictionary:
- if rows.is_empty():rows=hitbox_profile.to_rows()
+ if hitbox_profile==null:return {}
+ var revision=hitbox_profile.get_revision()
+ if rows.is_empty() or revision!=_profile_revision:
+  rows=hitbox_profile.to_rows()
+  _profile_revision=revision
  return rows
 static func hit_ray(ray:Dictionary,layer:int,active_overrides:Dictionary={},only_name:String="")->Dictionary:
  if ray.is_empty():return {}

@@ -20,6 +20,37 @@ func _collect(node:Node, source_nodes:Dictionary, renderers:Dictionary):
   renderers[str(node.get_meta("source_renderer"))]=node
  for child in node.get_children():_collect(child,source_nodes,renderers)
 
+func _has_uniform(material:ShaderMaterial,uniform_name:String)->bool:
+ for uniform in material.shader.get_shader_uniform_list():
+  if str(uniform.name)==uniform_name:return true
+ return false
+
+func _author_unique_materials(scene:Node3D,renderers:Dictionary)->Array[NodePath]:
+ for renderer in renderers.values():
+  for index in renderer.mesh.get_surface_count():
+   var material=renderer.get_active_material(index)
+   if not material is ShaderMaterial or not _has_uniform(material,"_SourceTime"):continue
+   # The same source ID has two distinct Inspector-authored instances, one
+   # through a surface override and one through material_override.
+   var surface_unique=material.duplicate(false)
+   surface_unique.resource_local_to_scene=true
+   renderer.set_surface_override_material(index,surface_unique)
+   var other:MeshInstance3D=renderer.duplicate()
+   other.name="UniqueMaterialInstance"
+   other.set_meta("source_renderer",str(renderer.get_meta("source_renderer"))+"__unique")
+   renderer.get_parent().add_child(other)
+   other.owner=scene
+   other.material_override=material.duplicate(false)
+   other.material_override.resource_local_to_scene=true
+   other.visible=false
+   return [scene.get_path_to(renderer),scene.get_path_to(other)]
+ return []
+
+func _unique_count(items:Array)->int:
+ var unique:Dictionary={}
+ for item in items:unique[item.get_instance_id()]=true
+ return unique.size()
+
 func _run():
  Policy.runtime_layout_verified=true
  for phone in [false,true]:
@@ -54,6 +85,8 @@ func _run():
   var light:DirectionalLight3D=first.get_node(first.light_path)
   light.light_energy=0.7
   light.light_color=Color(0.8,0.7,0.6)
+  var unique_paths=_author_unique_materials(first,renderers)
+  check(unique_paths.size()==2,"Fixture includes two independently authored animated materials")
   var custom=PackedScene.new()
   check(custom.pack(first)==OK,"Edited scene can be repacked")
   Policy.qa_phone_platform=phone
@@ -68,15 +101,32 @@ func _run():
   check(is_equal_approx(probe.material_factory.source_directional_intensity,0.7),"Runtime uses authored light intensity")
   check(probe.material_factory.source_light_color.is_equal_approx(Vector3(0.8,0.7,0.6)),"Runtime uses authored light color")
   check(probe.source_nodes[evidence.nodes[0].id].transform.is_equal_approx(authored),"Runtime preserves authored transform")
+  probe.data.nodes[0].name="runtime-only"
+  probe.audit.runtime_only=true
+  check(first.definition.source_data.nodes[0].name==evidence.nodes[0].name,"Nested metadata does not leak into the packed scene template")
+  check(second.definition.source_data.nodes[0].name==evidence.nodes[0].name,"Nested metadata remains isolated across instances")
+  check(not first.definition.import_audit.has("runtime_only"),"Runtime audit does not leak into the template")
+  probe.material_factory.apply_source_lighting(Color(0.2,0.3,0.4),0.4)
   probe.advance_host(0.016)
+  for path in unique_paths:
+   var renderer:MeshInstance3D=probe.native_scene.get_node(path)
+   for index in renderer.mesh.get_surface_count():
+    var material=renderer.get_active_material(index)
+    if not material is ShaderMaterial or not _has_uniform(material,"_SourceTime"):continue
+    check(is_equal_approx(float(material.get_shader_parameter("_SourceTime")),probe.elapsed_seconds),"Make Unique material receives board animation time")
+    if _has_uniform(material,"_UnitySHW"):
+     check(material.get_shader_parameter("_UnitySHW").is_equal_approx(Vector3(0.2,0.3,0.4)),"Make Unique material receives board ambient light")
+    if _has_uniform(material,"_MainLightColor"):
+     check(material.get_shader_parameter("_MainLightColor").is_equal_approx(Vector3(0.8,0.7,0.6)*0.4),"Make Unique material receives board directional light")
+  check(probe.material_factory.animated.size()==_unique_count(probe.material_factory.animated),"Animation updates deduplicate shared material instances")
   check(probe.source_nodes[evidence.nodes[0].id].transform.is_equal_approx(authored),"Controllers preserve authored static transform")
   for renderer in probe.renderer_nodes.values():
    if not renderer.has_meta("source_materials"):continue
    var keys:Array=renderer.get_meta("source_materials")
    for index in mini(keys.size(),renderer.mesh.get_surface_count()):
-    var mat=renderer.get_surface_override_material(index)
+    var mat=renderer.get_active_material(index)
     if mat is ShaderMaterial:
-     check(probe.materials[keys[index]]==mat,"Runtime lighting uses actual scene material")
+     check(probe.material_factory.lighting_materials.any(func(row):return row.material==mat),"Runtime lighting registers every actual scene material")
   probe.close_probe()
   probe.queue_free()
   first.free()

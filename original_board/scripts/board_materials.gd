@@ -32,6 +32,7 @@ func register_lighting_material(mat:ShaderMaterial):
  for u in mat.shader.get_shader_uniform_list():names[str(u.name)]=true
  var row={'material':mat,'ambient':names.has('_UnitySHW'),'directional':names.has('_MainLightColor')}
  lighting_materials.append(row)
+ if names.has('_SourceTime'):animated.append(mat)
  _apply_lighting_to_material(row)
 
 func apply_source_lighting(ambient:Color,energy:float):
@@ -94,9 +95,9 @@ func build(key):
  mat.set_shader_parameter('_SourceAdditionalCount',0)
  record.status='translated source opaque formula';record.route=ROUTES[s.name];record.textures=bindings
  record.limitations=['Unshadowed variant; URP shadow atlas/features not reproduced.','Flat ambient RGB mapped into SH.w compatibility input; original evaluated SH probe unknown.','Original main light raw color/intensity; Unity/Godot color bridge not validated against native board pixels.','No additional lights selected in standalone base MOP probe.','Sampler is bilinear/repeat; source sampler settings retained in audit.']
- if s.name=='Hero/FX_Wind_Diffuse':animated.append(mat);record.time='source _Time.x = elapsed/20; original vertex COLOR.r and local-space deformation'
+ if s.name=='Hero/FX_Wind_Diffuse':record.time='source _Time.x = elapsed/20; original vertex COLOR.r and local-space deformation'
  if s.name=='Hero/Unlit/Unlit_Transparent2uvScrollMaskScroll':
-  animated.append(mat);record.status='translated source alpha-blended water formula';record.time='source _Time.x = elapsed/20';record.limitations.append('Source SrcAlpha/OneMinusSrcAlpha RGB; framebuffer alpha behavior and Glow secondary pass not replicated.')
+  record.status='translated source alpha-blended water formula';record.time='source _Time.x = elapsed/20';record.limitations.append('Source SrcAlpha/OneMinusSrcAlpha RGB; framebuffer alpha behavior and Glow secondary pass not replicated.')
  routes[key]=record;owner_probe.audit.materials.append(record)
  return mat
 func _default_texture(name):

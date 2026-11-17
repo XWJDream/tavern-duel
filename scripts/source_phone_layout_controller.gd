@@ -1,15 +1,16 @@
 extends Node
-## Atomic registration for the source phone scene. The production gate remains
-## off until every visual/input consumer is migrated and runtime verified.
+## Per-game layout snapshot and shared phone camera registration.
 const Layout=preload("res://scripts/source_phone_board_layout.gd")
 const Policy=preload("res://scripts/source_board_camera_policy.gd")
+const BoardLayout=preload("res://scripts/resources/board_layout.gd")
+const BoardCamera=preload("res://scripts/resources/board_camera.gd")
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
-@export var layout_resource: Resource = preload("res://resources/layout/phone_board_layout.tres"):
+@export var layout_resource: BoardLayout = preload("res://resources/layout/phone_board_layout.tres"):
  set(value):
   layout_resource=value
   _layout_key.clear()
   source_items.clear()
-@export var camera_profile: Resource = preload("res://resources/layout/phone_camera.tres"):
+@export var camera_profile: BoardCamera = preload("res://resources/layout/phone_camera.tres"):
  set(value):
   camera_profile=value
   _layout_key.clear()
@@ -33,6 +34,7 @@ var _layout_key:Array=[]
 var _projection_key:Array=[]
 var layout_builds:=0
 var projection_builds:=0
+var _resource_revisions: Array=[]
 func setup(host):
  game=host
  viewport=get_node_or_null("RegistrationViewport")
@@ -42,25 +44,42 @@ func setup(host):
  camera_root=viewport.get_node("CameraRig")
  camera=camera_root.get_node("Camera3D")
  refresh()
+func _reject_configuration(errors:PackedStringArray):
+ enabled=false;Policy.runtime_layout_verified=false
+ if context!=null:SourceProjection.unregister(game);context=null
+ snapshot={"ready":false,"items":{},"blockers":Array(errors)};blockers=Array(errors)
+
 func refresh():
  if game==null:return
+ if layout_resource==null or camera_profile==null:
+  _reject_configuration(PackedStringArray(["Assign both board layout and camera resources"]))
+  return
+ var revisions=[layout_resource.get_instance_id(),layout_resource.get_revision(),camera_profile.get_instance_id(),camera_profile.get_revision()]
+ if revisions!=_resource_revisions:
+  _resource_revisions=revisions
+  _layout_key.clear();_projection_key.clear();source_items.clear()
+ var errors=layout_resource.validation_errors(revisions[1])
+ errors.append_array(camera_profile.validation_errors())
+ if not errors.is_empty():
+  _reject_configuration(errors)
+  return
  var canvas:Vector2=game.presentation_size
  viewport.size=game.board_render_target_size
  Policy.apply(camera,camera_root,{},canvas,true,camera_profile)
  var flow=game.get("flow")
  var temporary=int(flow.temporary_mana[0]) if flow!=null else 0
- var options={"aspect":canvas.x/canvas.y,"permanent_mana_count":game.max_mana,"temporary_mana_count":temporary,"end_turn_enabled":game.player_turn}
+ var options={"aspect":canvas.x/canvas.y,"permanent_mana_count":game.max_mana,"temporary_mana_count":temporary,"end_turn_enabled":game.player_turn,"camera_profile":camera_profile}
  if game.interaction_state==game.Interaction.PLACEMENT_PREVIEW:options.moused_over_slot=game.preview_index+1
  elif not game.pending_battlecry.is_empty():options.moused_over_slot=int(game.pending_battlecry.insertion)+1
  var counts=[game.allies.size(),game.enemies.size()]
  # Endpoints depend on source data/aspect, not the current tween position.
  if source_items.is_empty() or _layout_key.is_empty() or _layout_key[2].get("aspect",0.0)!=options.aspect:
-  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource)
+  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource,revisions[1])
  options.mana_tray_position=_mana_tray_position(source_items.friendly_mana.tray_endpoints)
  var next_key=[counts[0],counts[1],options]
  var changed=source_items.is_empty() or next_key!=_layout_key
  if changed:
-  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource)
+  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource,revisions[1])
   _layout_key=next_key.duplicate(true);_projection_key.clear();layout_builds+=1
  _refresh_snapshot()
  blockers=snapshot.blockers.duplicate()
