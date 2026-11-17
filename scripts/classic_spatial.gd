@@ -8,6 +8,12 @@ const PIXELS_PER_UNIT := 100.0
 const UNIT_SCALE := 0.9
 const SEGMENTS := 80
 const SourceDragRotator=preload("res://scripts/native_drag_rotator.gd")
+const DEFAULT_WORLD_RIG = preload("res://scenes/presentation/spatial_rig.tscn")
+const DEFAULT_MINION_SCENE = preload("res://scenes/actors/minion_actor.tscn")
+
+@export_group("Scene composition")
+@export var world_rig_scene: PackedScene = DEFAULT_WORLD_RIG
+@export var minion_scene: PackedScene = DEFAULT_MINION_SCENE
 # Same explicit source-to-board registration as NativeSummonPlayer. Undo this
 # scale/axis map before source world-delta arithmetic; not original camera parity.
 const DRAG_SOURCE_PROJECTION_SCALE=0.78*0.9
@@ -33,6 +39,7 @@ var phone_hand_renderer: Node3D
 var phone_opposing_hand: Node3D
 var phone_projection_active:=false
 var phone_blockers:Array[String]=[]
+var _desktop_camera_state: Dictionary = {}
 
 func source_projection():
 	var context=game.get("source_projection") if is_instance_valid(game) else null
@@ -40,13 +47,18 @@ func source_projection():
 
 func _sync_projection_camera():
 	var context=source_projection()
+	var was_phone_projection := phone_projection_active
 	phone_projection_active=context!=null
 	if context!=null:
 		context.copy_camera(camera)
 	else:
-		camera.projection=Camera3D.PROJECTION_ORTHOGONAL
-		camera.transform=Transform3D(Basis.IDENTITY,Vector3(0,0,30))
-		camera.keep_aspect=Camera3D.KEEP_HEIGHT;camera.near=0.05;camera.far=60.0
+		if _desktop_camera_state.is_empty():
+			camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+			camera.transform=Transform3D(Basis.IDENTITY,Vector3(0,0,30))
+			camera.keep_aspect=Camera3D.KEEP_HEIGHT;camera.near=0.05;camera.far=60.0
+		elif was_phone_projection:
+			for property in _desktop_camera_state:
+				camera.set(property, _desktop_camera_state[property])
 		_resize_camera()
 
 func setup(owner_game: Node, viewport_size: Vector2i = Vector2i(1600, 900)) -> void:
@@ -68,38 +80,16 @@ func _setup_world() -> void:
 		viewport.own_world_3d = true
 		viewport.transparent_bg = true
 		viewport.msaa_3d = Viewport.MSAA_4X
-	# No floor, sky or projected board image: only the actual pieces are rendered.
-	var world_environment := WorldEnvironment.new()
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0, 0, 0, 0)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("e3e4e3")
-	environment.ambient_light_energy = 0.33
-	environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
-	world_environment.environment = environment
-	add_child(world_environment)
-	var key := DirectionalLight3D.new()
-	key.name = "SoftWarmBoardLight"
-	key.light_color = Color("fff4e7")
-	key.light_energy = 0.92
-	key.rotation_degrees = Vector3(-39, -47, 0)
-	key.shadow_enabled = false
-	add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.name = "QuietCoolFill"
-	fill.light_color = Color("cbd6de")
-	fill.light_energy = 0.12
-	fill.rotation_degrees = Vector3(24, 40, 0)
-	add_child(fill)
-	camera = Camera3D.new()
-	camera.name = "RegisteredTopDownCamera"
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.keep_aspect = Camera3D.KEEP_HEIGHT
-	camera.position = Vector3(0, 0, 30)
-	camera.near = 0.05
-	camera.far = 60.0
-	add_child(camera)
+	# Scene instances retain Inspector edits. Direct script.new() callers use the
+	# same rig scene, so tests and the main scene share one authored definition.
+	var rig := get_node_or_null("WorldRig")
+	if rig == null:
+		rig = world_rig_scene.instantiate()
+		rig.name = "WorldRig"
+		add_child(rig)
+	camera = rig.get_node("RegisteredTopDownCamera")
+	for property in ["transform", "projection", "keep_aspect", "fov", "frustum_offset", "near", "far", "h_offset", "v_offset"]:
+		_desktop_camera_state[property] = camera.get(property)
 	# A camera's default forward axis is -Z; XY geometry is exactly screen aligned.
 	camera.current = true
 	_resize_camera()
@@ -176,7 +166,7 @@ func sync_from_game() -> void:
 			if phone_projection_active:
 				_sync_phone_unit(piece,unit)
 				continue
-			if piece.get("native_actor",false):piece.projection.basis=_drag_source_basis()*0.78
+			if piece.get("native_actor",false):piece.projection.basis=piece.desktop_projection_basis
 			var lift: float = float(unit.get("lift", 0.0))
 			for shield in piece.get("shield_nodes",[]): shield.visible=not is_instance_valid(game.native_status) and not (bool(unit.get("hidden",false)) or bool(unit.get("native_summon_hidden",false))) and (not bool(unit.get("animating",false)) or lift<1.0)
 			var shake_offset: Vector2 = game.shake_offset
@@ -620,12 +610,14 @@ func _rectangle_face(width: float, height: float, z: float) -> ArrayMesh:
 	return _mesh(vertices, normals, uvs, PackedInt32Array([0,1,2,0,2,3]))
 
 func _make_native_piece(definition: Dictionary,id: int,signature: String) -> Dictionary:
-	var root:=Node3D.new();root.name="OriginalMinion_%d"%id;add_child(root)
-	var projection:=Node3D.new();root.add_child(projection)
+	var root := minion_scene.instantiate() as Node3D
+	root.name="OriginalMinion_%d"%id
+	add_child(root)
+	var projection := root.get_node("Projection") as Node3D
+	var desktop_projection_basis := projection.basis
 	# The fixed legacy board has no recovered original camera. This one explicit
 	# orthographic mapping adapts Unity X/Z tabletop, Y height to the 2D board.
 	# No clip key or local mesh geometry is changed by the mapping.
-	projection.basis=Basis(Vector3.RIGHT,Vector3(0,sin(PI/12.0),cos(PI/12.0)),Vector3(0,cos(PI/12.0),-sin(PI/12.0)))*0.78
 	var actor: Dictionary=game.native_card_renderer.build_world_minion(str(definition.get("card_id","")),definition,game.raw_portraits[int(definition.art)])
 	projection.add_child(actor.root)
 	if phone_projection_active:
@@ -637,7 +629,7 @@ func _make_native_piece(definition: Dictionary,id: int,signature: String) -> Dic
 		# Existing taunt indicator is separate from the migrated generic actor.
 		shield_nodes.append(_add_cached(root,"original_shield_body",_beveled_prism(_shield_outline(),0.0,0.065,0.025),_materials.edge))
 		shield_nodes.append(_add_cached(root,"original_shield_face",_rectangle_face(1.68,1.96,0.070),_original_ui_material("inplay_minion_taunt")))
-	return {"root":root,"signature":signature,"shield_nodes":shield_nodes,"native_actor":true,"actor":actor,"projection":projection}
+	return {"root":root,"signature":signature,"shield_nodes":shield_nodes,"native_actor":true,"actor":actor,"projection":projection,"desktop_projection_basis":desktop_projection_basis}
 
 func _register_native_shield_depth(piece: Dictionary) -> void:
 	if piece.get("shield_nodes",[]).is_empty():return

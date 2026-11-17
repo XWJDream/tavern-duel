@@ -1,0 +1,2354 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://original_board/scripts/board_scene.gd" id="1_kslur"]
+[ext_resource type="Resource" path="res://scenes/board/desktop/definition.tres" id="2_376x2"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/aeb47d8ddd584143.res" id="3_6jqig"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/74d3cd7a8150a59b.tres" id="4_1jbqm"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/239ccb93c9ed3d61.res" id="5_eybxf"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/d5839d8ac6b2b006.res" id="6_j7mlf"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/d4944cf5c1578054.tres" id="7_85nuq"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/0c20d273547df18a.res" id="8_j7426"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/2b78eb34b71a554b.res" id="9_cu5x8"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/a5bc3f08a8d229e8.tres" id="10_i20pc"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/fc31937414f27c3c.res" id="11_tdj11"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/f9d43b2aca201800.tres" id="12_ytpr4"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/f5f2a41c8553e0fa.res" id="13_wmg36"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/f5aa2654a6238338.res" id="14_o2wlt"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/5baa5dcd6cc2dde6.res" id="15_hxuh0"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/7d74aca98f7bf3ca.tres" id="16_x3ign"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/8de9b014534ec22d.res" id="17_esa4k"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/efb3e259755ed052.res" id="18_mbxhm"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/f098323d6957150d.tres" id="19_imnry"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/27faa605a84f974f.res" id="20_wevrl"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/c4789bb6c3d15453.tres" id="21_wwhjl"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/ec00e36fec100830.res" id="22_f8qga"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/43ae4111aaf92482.res" id="23_oqnm1"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/c40718381436122e.tres" id="24_irs8k"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/d70641323db9e660.tres" id="25_abtix"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/75e9f79cb2109d34.res" id="26_v208u"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/d1e0ae448092d3ff.tres" id="27_nbk8m"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/b64f623c799e9f1b.res" id="28_j6i8x"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/54bc494f7ebc3a51.tres" id="29_6ti7q"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/184dd1483fcb1e82.res" id="30_mc36b"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/57e37d7d9722987a.res" id="31_0axqi"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/0ffce8268203d3cb.res" id="32_krl7d"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/903bf35ea035629c.tres" id="33_acsws"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/18f516488e481859.res" id="34_anu5a"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/e245d93260f88bbd.res" id="35_xpmac"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/420aed1b4b042041.res" id="36_6yjay"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/1eec01f58214d593.res" id="37_73tvl"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/79fd5382bde12345.res" id="38_3vvxs"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/1da1e5fe8ecfeef3.res" id="39_ed8t6"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/7e5952f382eb1aea.res" id="40_o2t1g"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/181118eae3b4b961.res" id="41_nn0n6"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/95a42ef346553806.res" id="42_4kqge"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/5cc7dc1d734ce7cf.res" id="43_yi44a"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/f1111febc1512150.res" id="44_1nfh5"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/7718668cb85aa46d.res" id="45_wukbu"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/ba0ea2eb2b57002f.res" id="46_5jch7"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/e1ed44684e15a66c.res" id="47_8hv5g"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/cf2fffd009dfd24c.res" id="48_juj4h"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/946b9e265ddf8a3a.res" id="49_ry1gi"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/bb4e9afd332a8110.res" id="50_nxyty"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/2c9735c821f283b0.res" id="51_hvorc"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/c9f4f486fcf2b1e7.res" id="52_yvh8l"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/75d6d4e8c6550254.res" id="53_351gs"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/419e7cc0b5941b24.tres" id="54_8k5mq"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/7a7858e7d577959e.res" id="55_42e76"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/89965767eb6070cf.res" id="56_8n7bd"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/f4f75d658cca4fcb.res" id="57_ojyqw"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/ce9dd8e6dd01dd8a.tres" id="58_1qjbd"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/98d68a60280fde0a.res" id="59_o8u00"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/8fe0c5e536725ee3.res" id="60_kc418"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/fb66573b3596eddb.res" id="61_qt2rv"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/bd62be920a4968e2.res" id="62_5r3ki"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/a66436577b173e0d.res" id="63_hudlx"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/3d869f6321202510.res" id="64_bvhkv"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/5af4a766a3bb3b40.res" id="65_3vbjh"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/ea9897934b372647.res" id="66_hqor8"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/4a45b941bd70c44e.res" id="67_xs0bo"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/90184e41c6d5db4b.res" id="68_xk6h5"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/bf4aae6313a0d842.res" id="69_g5j8q"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/be405691b725ffeb.res" id="70_infp2"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/df2c8b62bd87a5aa.res" id="71_84b7o"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/9322295c3629a4a4.res" id="72_822bx"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/f6e22abe402faceb.res" id="73_pojk8"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/8a71b122725865e8.tres" id="74_pjvx0"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/b3cb6c541a9169a6.res" id="75_3yk4a"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/fc3ee0932ac2b2af.res" id="76_ibh8a"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/96256ab80efc65f0.res" id="77_yqu63"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/2c1b3a73820c7bb2.res" id="78_k7nxa"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/df315931372b1513.res" id="79_h160m"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/215c28644a3ebe38.res" id="80_fwcwy"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/feed8f5864b233b4.res" id="81_f0jdm"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/4742cf1584ca705d.res" id="82_g6jhe"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/3aa1b5fad860c8dc.res" id="83_23oyc"]
+[ext_resource type="ArrayMesh" path="res://scenes/board/desktop/meshes/5939a8d236488c37.res" id="84_27l0y"]
+[ext_resource type="Material" path="res://scenes/board/desktop/materials/c3c4b37631e2ad38.tres" id="85_idy1i"]
+
+[sub_resource type="Environment" id="Environment_kslur"]
+background_mode = 1
+background_color = Color(0, 0, 0, 0)
+ambient_light_source = 1
+reflected_light_source = 1
+
+[node name="DesktopBoard" type="Node3D" unique_id=1752124738]
+script = ExtResource("1_kslur")
+definition = ExtResource("2_376x2")
+light_path = NodePath("Geometry/MOP__0/Directional light Main__197/DirectionalLight3D")
+
+[node name="Geometry" type="Node3D" parent="." unique_id=1958664995]
+
+[node name="MOP__0" type="Node3D" parent="Geometry" unique_id=1387065092]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5269102293929429903"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1418104065939010673"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Board_MOP__1" type="Node3D" parent="Geometry/MOP__0" unique_id=2046594630]
+transform = Transform3D(-1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, -1, -15.675695, 0, 10.482971)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5604565411518870641"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4673161468660216945"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Clickables__2" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=900717983]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5815319147679577201"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7885470369272099953"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (4)__3" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1429987112]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4358567848104758159"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6414947077048568719"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (5)__4" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1689229612]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3313751377398068337"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6269793499440286607"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (6)__5" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=237524965]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2284062517828389775"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5194436613689635953"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (7)__6" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=419912904]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5827680202944083057"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1171074811964951439"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (8)__7" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=527314422]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:309104083042038897"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1313139097088160881"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (9)__8" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=550172702]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1381694410708022385"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4167529298528897935"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (10)__9" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=986668651]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8950696065948453775"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4021802005887579249"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (11)__10" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=822325104]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4804406394877637745"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5173787916992973711"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (12)__11" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1413142338]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4577479492779838351"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4462705197769028721"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="GameObject (13)__12" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=2097738711]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:575361543242970225"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2051596267306552207"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Farm__13" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=475535111]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3476697490274126735"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9137973407945395087"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Silo_Clickable__14" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=1990685368]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8492917531325166705"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4301289261607357327"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Pumpkin1_Clickable__15" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=334649625]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8930293290081323919"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:572361377362343025"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Pumpkin2_Clickable__16" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=1656658822]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:491738955796182129"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5024116145952388209"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Pumpkin3_Clickable__17" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=1456424089]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3957640830855541873"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5432511604904621169"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Farm_Pumpkin1__18" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=368701400]
+transform = Transform3D(0.6114663, -0.28384802, 1.031816, 0.7532883, 0.95825154, -0.18279646, -0.76011217, 0.7213096, 0.64888084, -11.119475, 0.353343, 1.7613459)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6908319484572267633"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2128461050047040399"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_DirtPull1__19" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin1__18" unique_id=964715760]
+transform = Transform3D(0.8052703, -5.9604645e-08, -0.5929079, -0.59154546, 0.067753494, -0.8034199, 0.040171683, 0.9977022, 0.054559827, 0, 0, 0)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7386134074824848497"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:96294411275138161"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Veggie 1 Sound__20" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin1__18" unique_id=576899478]
+transform = Transform3D(-0.40251735, 0.4958767, 0.5003684, 0.18685226, 0.63080066, -0.47482568, -0.67922604, -0.12033173, -0.4271468, 0.042003877, 0.0046824105, 0.00086426316)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3947123144164832369"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2810807521590905743"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin1__18" unique_id=2094266444]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("3_6jqig")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7079062843404651407"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:4294775621838415948"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:6908319484572267633"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="MOP_Farm_Pumpkin2__21" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=1743843650]
+transform = Transform3D(0.7388955, -0.34300146, 1.2468462, 0.9102731, 1.1579518, -0.22089104, -0.91852003, 0.87163043, 0.78410673, -11.7067375, 0.353343, 2.1188526)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:175938721279636593"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7501208117109918607"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_DirtPull1__22" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin2__21" unique_id=650998161]
+transform = Transform3D(0.8052703, -5.9604645e-08, -0.5929079, -0.59154546, 0.067753494, -0.8034199, 0.040171683, 0.9977022, 0.054559827, 0, 0, 0)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1684617073668590479"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1692879990022671247"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Veggie 2 Sound__23" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin2__21" unique_id=864666293]
+transform = Transform3D(-0.3330996, 0.41035774, 0.41407555, 0.15462764, 0.5220132, -0.39293742, -0.5620876, -0.09957933, -0.35348117, -0.08717781, 0.05235503, 0.010757488)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-337187422394583951"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1872929277098396559"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin2__21" unique_id=1536296653]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("3_6jqig")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3684664407294473329"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:4294775621838415948"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:175938721279636593"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="MOP_Farm_Pumpkin3__24" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=1834063405]
+transform = Transform3D(0.906899, -0.64082634, 0.37792078, 0.716916, 0.91198343, -0.17397007, -0.19878204, 0.36547956, 1.0967491, -11.74982, 0.353343, 1.2234994)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3503853009934289807"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:70741763631740017"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_DirtPull1__25" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin3__24" unique_id=1534369190]
+transform = Transform3D(0.8052703, -5.9604645e-08, -0.5929079, -0.59154546, 0.067753494, -0.8034199, 0.040171683, 0.9977022, 0.054559827, 0, 0, 0)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1257306260060828785"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1725483662878837647"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Veggie 3 Sound__26" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin3__24" unique_id=928328791]
+transform = Transform3D(-0.6591082, 0.52103406, 0.14446901, 0.46573433, 0.6628038, -0.2656201, -0.27466193, -0.1264365, -0.7970859, -0.05057373, 0.033205, 0.037674196)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1644883506932157327"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8945435974228904847"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Pumpkin3__24" unique_id=401317414]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("3_6jqig")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:4197076114624672881"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:4294775621838415948"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3503853009934289807"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="MOP_Farm_Silo__27" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13" unique_id=655127770]
+transform = Transform3D(0.98, 0, 0, 0, 0.98, 0, 0, 0, 0.98, 0.05861568, -0.06375885, -0.06387044)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5941536987156444273"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7336106059558941809"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Farm_Silo_mesh__28" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27" unique_id=1547834235]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.788938, 0.36833203, 2.4567933)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1940934474222668687"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1787438002100439951"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_Silo_mesh__28" unique_id=463907585]
+cast_shadow = 0
+mesh = ExtResource("5_eybxf")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3668102428134405233"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:676922445375594149"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1940934474222668687"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="MoP_Farm_WaterSpout_mesh__29" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27" unique_id=1945388782]
+transform = Transform3D(0.9675842, 0, -0.25254866, 0, 1, 0, 0.25254866, 0, 0.9675842, -13.0030365, 1.9449646, 2.0556998)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-547616948814875535"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5160924409214274447"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Waterfall1__30" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29" unique_id=1386396446]
+transform = Transform3D(0.90149736, -0.45852715, -0.13523452, 0.1513788, 2.4328423e-07, 1.0091172, -0.4534535, -0.9115841, 0.068023264, 0.91549397, -0.044810176, -0.43519855)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3702204716651312241"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6871961807180598159"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Farm_SiloWater__31" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29" unique_id=1122240070]
+transform = Transform3D(1.0204082, 0, 0, 0, 1.0204082, 0, 0, 0, 1.0204082, 0.17171574, 0.07466984, -0.09448385)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5256882490679692175"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5564005357065079695"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29/MOP_Farm_SiloWater__31" unique_id=109997112]
+cast_shadow = 0
+mesh = ExtResource("6_j7mlf")
+surface_material_override/0 = ExtResource("7_85nuq")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4690630330290211727"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:8205376178581348782"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5256882490679692175"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:1223464640590751431"]
+
+[node name="Waterspout Sound__32" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29" unique_id=676488942]
+transform = Transform3D(-0.9873305, 0, -0.2577027, 0, 1.0204082, 0, 0.2577027, 0, -0.9873305, 0.5425239, -0.030961514, -0.23015954)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1724446246197660559"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-387396895350786959"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="WaterSpout_Collision__33" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29" unique_id=795622655]
+transform = Transform3D(0.9136283, 0, 0.4065506, 0, 1, 0, -0.4065506, 0, 0.9136283, 0.506062, 0.06384277, -0.24145333)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1602687488687535217"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6396063378799004559"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Farm__13/MOP_Farm_Silo__27/MoP_Farm_WaterSpout_mesh__29" unique_id=1035677308]
+cast_shadow = 0
+mesh = ExtResource("8_j7426")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1153809062827461519"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:3949760678476570277"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-547616948814875535"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="Arch__34" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=2038175801]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-470295792378973071"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3473695355029490575"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Gong_Clickable__35" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Arch__34" unique_id=1829863420]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5899370392399580047"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1396644243848230001"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Gong_Root__36" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Arch__34" unique_id=249418056]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.1038663, 2.0697894, 1.9312651)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4299892494252635249"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5692927843583593359"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Gong Sound__37" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Arch__34/MOP_Gong_Root__36" unique_id=1530130885]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -0.22528934, -0.8206693, 0.28427887)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4968476918879619983"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3426508934921581681"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_ArchGong__38" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Arch__34/MOP_Gong_Root__36" unique_id=1172530618]
+transform = Transform3D(0.9346353, -0.49872056, -0.03653716, 0.1048127, 0.27110666, -1.01937, 0.48894942, 0.89519775, 0.2883566, 0, 0, 0)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4659077238732295055"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5442180514685449329"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Arch__34/MOP_Gong_Root__36/MOP_ArchGong__38" unique_id=520261719]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("9_cu5x8")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:378947714787243121"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:3799843413911914667"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4659077238732295055"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="Sanctuary__39" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1016880921]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2421364626115988367"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8263884133451166833"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Window_Clickable__40" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=874484149]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2691216808226518129"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2542515124823788431"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Kite_Clickable__41" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=674224684]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5461770455919496079"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:625069083072132209"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Kite_Pole_Clickable__42" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=694541814]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4677932245314898831"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5328866486551180401"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Lamp_Clickable__43" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=429355354]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1103878266057716849"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1975457570964048783"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Sanctuary_Window__44" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=402969723]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -3.1976013, 2.0759463, 10.1888)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2657293476864193649"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5279271186457693071"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="Window Sound__45" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Window__44" unique_id=1719274209]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.01352596, 0.04995942, 0.03218174)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2530779542615356529"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8411425513620573071"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Sanctuary_Kite_Skinned__46" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=1533684298]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.8639584, 0.5541239, 9.652403)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5859747210253235313"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5601364254077946767"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Kite Pole Sound__47" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46" unique_id=923650494]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -0.03668976, 0.032898843, -0.21727943)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-305351404887411599"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6685921013963426703"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Kite Sound__48" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46" unique_id=179668501]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 2.157603, 5.2530093, -1.3597527)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6282745369583154289"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2169890758022794127"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint1__49" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46" unique_id=969685613]
+transform = Transform3D(-0.46565998, -0.7166027, -0.51927006, -0.8385141, 0.54488003, 1.4901161e-08, 0.28293985, 0.43541527, -0.8546102, 0.0101389885, -0.008813381, -0.0073337555)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6556430281429611633"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3496043750579374991"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint2__50" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49" unique_id=1510898127]
+transform = Transform3D(0.97982615, 0.06672244, 0.1883849, -0.12039229, 0.94945294, 0.28990492, -0.15951945, -0.3067365, 0.93833166, -0.52513117, 1.394284e-16, 1.2143064e-16)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5955367343319348337"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6683508434023281777"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint3__51" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50" unique_id=498336772]
+transform = Transform3D(0.9905657, -0.036119364, -0.13219267, 0.001343526, 0.96715325, -0.25419042, 0.13703176, 0.25161472, 0.95807743, -0.5064534, -0.0028293144, 0.00016477417)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6932763164086170737"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8405538025383988111"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint4__52" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51" unique_id=2141633005]
+transform = Transform3D(0.98837, 0.11462214, 0.099932596, -0.13152951, 0.97418165, 0.18349405, -0.07632002, -0.1945041, 0.9779281, -0.4918748, 8.543513e-17, -2.4286129e-17)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1140697320465757297"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:716028530574750833"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint5__53" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52" unique_id=879174821]
+transform = Transform3D(0.9953345, -0.016329898, -0.09509256, -0.0072364523, 0.97016275, -0.24234651, 0.09621275, 0.24190398, 0.9655183, -0.49539798, -5.030698e-17, -2.0816682e-17)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3546298494728932239"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2175172976218731633"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint6__54" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53" unique_id=816870659]
+transform = Transform3D(0.99903226, -0.040059365, 0.018161397, 0.039195403, 0.99818766, 0.045662493, -0.019957695, -0.04490646, 0.9987918, -0.67195386, 0.0033486825, -0.002315712)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:924404844757513329"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2210562297128154225"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint7__55" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54" unique_id=781831132]
+transform = Transform3D(0.9939083, 0.10020127, -0.04589113, -0.104489364, 0.98915094, -0.10325883, 0.035046585, 0.107424945, 0.9935953, -0.49966413, -2.3397083e-16, 1.7173762e-16)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7041897205326744463"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:747633243316286577"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint8__56" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55" unique_id=987725945]
+transform = Transform3D(0.99978995, -0.016676566, -0.011912688, 0.016231665, 0.9992013, -0.03651482, 0.012512115, 0.036313787, 0.9992621, -0.6668564, 5.603157e-16, -1.0408341e-16)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5061653973775217777"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3050418152215350159"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint9__57" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55/MoP_Kite_joint8__56" unique_id=1112640223]
+transform = Transform3D(0.9290674, -0.26296583, 0.26015905, -0.02599883, 0.6551433, 0.7550571, -0.3689957, -0.7082628, 0.6018355, -0.6677505, -7.1991024e-16, -6.661338e-16)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2462391654749041777"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8511056785060066417"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint10__58" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55/MoP_Kite_joint8__56/MoP_Kite_joint9__57" unique_id=1631557042]
+transform = Transform3D(0.6294308, -0.70028055, -0.3367848, 0.38619196, 0.6580092, -0.64643615, 0.6742941, 0.27682322, 0.68461394, -0.46594745, 0.17201048, -0.057012778)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2163373571317167217"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2148564069427514255"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint11__59" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55/MoP_Kite_joint8__56/MoP_Kite_joint9__57/MoP_Kite_joint10__58" unique_id=1208425376]
+transform = Transform3D(0.94412017, -0.0041085687, 0.3295759, -0.04292436, 0.989874, 0.13530333, -0.3267945, -0.14188944, 0.93438363, -0.23615219, 0.32375258, -0.1543182)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2153080453597164657"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8557927343072873359"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint12__60" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55/MoP_Kite_joint8__56/MoP_Kite_joint9__57/MoP_Kite_joint10__58/MoP_Kite_joint11__59" unique_id=1462785490]
+transform = Transform3D(0.998683, 0.045389462, -0.02391795, -0.0456482, 0.9989036, -0.010384828, 0.023420364, 0.011462962, 0.99966, -0.94697154, 0.008753806, -0.0038840533)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4980532992937888655"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2087181039782333327"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Kite_joint13__61" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46/MoP_Kite_joint1__49/MoP_Kite_joint2__50/MoP_Kite_joint3__51/MoP_Kite_joint4__52/MoP_Kite_joint5__53/MoP_Kite_joint6__54/MoP_Kite_joint7__55/MoP_Kite_joint8__56/MoP_Kite_joint9__57/MoP_Kite_joint10__58/MoP_Kite_joint11__59/MoP_Kite_joint12__60" unique_id=259104726]
+transform = Transform3D(0.98873794, 0.14253093, 0.045631543, -0.14365365, 0.98937595, 0.022334093, -0.04196345, -0.028637702, 0.99870867, -0.75600934, 5.996975e-16, -8.033938e-16)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5517103807583482993"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8337153517679729"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Sanctuary_Kite_mesh__62" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Kite_Skinned__46" unique_id=422962620]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.908757, -0.64753026, -9.778743)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:56365232819139697"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1854589646935296911"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Sanctuary_KitePole__63" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=628924185]
+transform = Transform3D(0.98937786, -0.14536683, 9.2860053e-10, 0.14536683, 0.98937786, -1.2708372e-08, 9.2863905e-10, 1.2708369e-08, 1, -4.7340136, 0.20190382, 9.401309)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2446292290684974193"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-729157059636824975"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_KitePole__63" unique_id=10053506]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("11_tdj11")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:7434749296922129521"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:6970016576482212053"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2446292290684974193"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MOP_Sanctuary_Lamp__64" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39" unique_id=1394120113]
+transform = Transform3D(0.9979136, -0.05887981, 0.02648757, 0.05047105, 0.9672699, 0.24867973, -0.040262844, -0.24682403, 0.9682235, -5.0268307, 2.463268, 10.678631)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8487095603797625743"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7570015171897396111"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Lamp Sound__65" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64" unique_id=2127383649]
+transform = Transform3D(-0.9979135, 0.05047105, 0.04026276, 0.05887979, 0.9672699, 0.24682403, -0.026487485, 0.24867973, -0.96822345, -0.0021986675, 0.046966784, -0.25781497)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6299097327340221553"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2545827847729908623"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Sanctuary_Lamp_mesh__66" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64" unique_id=25688425]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.034520995, 0.15545249, 0.11060599)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3226069680350825359"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4721461251495097457"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64/MoP_Sanctuary_Lamp_mesh__66" unique_id=1126317288]
+cast_shadow = 0
+mesh = ExtResource("13_wmg36")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1701681736426910833"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-1425662502180032873"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3226069680350825359"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_Sanctuary_LampRope_mesh__67" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64" unique_id=498938472]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.057226274, 0.56777585, 0.23829132)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6081750032960392079"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3778832541504310159"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64/MoP_Sanctuary_LampRope_mesh__67" unique_id=1238373898]
+cast_shadow = 0
+mesh = ExtResource("14_o2wlt")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1523222022293025905"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5184792855593029993"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6081750032960392079"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="Lamp_Collision__68" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Sanctuary__39/MOP_Sanctuary_Lamp__64" unique_id=1050042457]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0036725155, -0.051347233, -0.25250217)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3475466724590417009"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1651157648202009487"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="Mill__69" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=290144230]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3816375405871106959"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8737398276545246321"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Mill_Door_Clickable__70" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69" unique_id=1828453625]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6363536172860050319"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4595573975256402831"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Mill_Wheel_Clickable__71" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69" unique_id=555118230]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1775878453085074545"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:990176307586856049"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Mill_Wheel_Effects__72" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69" unique_id=922721395]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8619849340576271247"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7519404999502531471"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_WaterMist1__73" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/Mill_Wheel_Effects__72" unique_id=1372175827]
+transform = Transform3D(-0.99766016, -0.06432644, -0.023164323, 0.016064947, 0.10876608, -0.99393755, 0.06645596, -0.99198395, -0.10747826, -11.207336, 0.16452384, 9.544411)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3804881298822329457"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-143304620311776143"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_WaterMist2__74" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/Mill_Wheel_Effects__72" unique_id=1395936899]
+transform = Transform3D(-0.99766016, -0.06432644, -0.023164323, 0.016064947, 0.10876608, -0.99393755, 0.06645596, -0.99198395, -0.10747826, -11.503475, 0.19794728, 9.146411)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3968220693430137969"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:321375897630930033"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_WaterRipples1__75" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/Mill_Wheel_Effects__72" unique_id=1899470275]
+transform = Transform3D(-0.90036654, 0.43513253, -5.9604645e-08, -5.9604645e-08, 0, 1, 0.43513253, 0.9003665, 0, -11.531258, 0.16208622, 9.816017)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4199976385527614351"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4820158327645277071"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_WaterSpray1__76" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/Mill_Wheel_Effects__72" unique_id=445947646]
+transform = Transform3D(-0.94090176, -0.11291325, -0.31930298, 0.32462993, -0.031947732, -0.9453014, 0.096536055, -0.9930911, 0.066714644, -11.431939, 0.2715612, 9.461332)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6700180465204130929"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5874084506776237169"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_WaterSpray2__77" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/Mill_Wheel_Effects__72" unique_id=386335154]
+transform = Transform3D(-0.94090223, -0.11291359, -0.3193022, 0.32462913, -0.031947613, -0.9453018, 0.09653648, -0.9930911, 0.066714525, -11.431939, 0.271561, 9.461332)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2163126749830116465"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2373369717649705871"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Mill_Door__78" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69" unique_id=1564972820]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.24711275, -0.3)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8367120315102262385"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8781135136552782735"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Mill Door Sound__79" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78" unique_id=793107906]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -12.568991, 0.88633525, 9.01193)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4628007443326628977"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2144064720576509041"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Collision__80" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78" unique_id=311967421]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, -12.607234, 0.65312064, 9.310901)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4700183809534063729"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1915779387433546865"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="locator1__81" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78" unique_id=1563793381]
+transform = Transform3D(0.092093, -0.0086983675, -0.03798971, -0.0111763235, 0.087488905, -0.047125176, 0.0373359, 0.04764484, 0.07959899, -12.723775, 0.55593145, 9.160362)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4269805930493447055"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1252079094414177393"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Door1_mesh__82" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78/locator1__81" unique_id=421340710]
+transform = Transform3D(9.2093, -1.1176323, 3.73359, -0.86983675, 8.74889, 4.764484, -3.798971, -4.7125177, 7.9598994, 0.7109339, 1.659161, 0.29934323)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2713599853826476943"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:9095488108111000689"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78/locator1__81/Door1_mesh__82" unique_id=1106929767]
+cast_shadow = 0
+mesh = ExtResource("15_hxuh0")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:2358281346721248369"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5572234810739163072"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2713599853826476943"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="locator2__83" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78" unique_id=1578443626]
+transform = Transform3D(0.09250101, 0.00058816, -0.037989717, -0.019900432, 0.0859255, -0.04712518, 0.032365676, 0.051151376, 0.079598986, -12.460544, 0.6452665, 9.345569)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4533807728327259249"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2830974037048358001"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Door2_mesh__84" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78/locator2__83" unique_id=633179963]
+transform = Transform3D(9.2501, -1.9900432, 3.2365677, 0.058816, 8.592549, 5.1151376, -3.7989714, -4.7125177, 7.959899, -0.8847138, 0.022634521, -0.024683507)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7310011883673678961"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1657339122345446287"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Door__78/locator2__83/Door2_mesh__84" unique_id=89879526]
+cast_shadow = 0
+mesh = ExtResource("17_esa4k")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3679949191861892209"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:2760846266802143296"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:7310011883673678961"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MOP_Mill_Wheel__85" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69" unique_id=852504590]
+transform = Transform3D(0.5957008, -0.6208748, 0.50956357, -0.19850756, 0.5009281, 0.84241664, -0.77829003, -0.6029805, 0.17515492, -11.891828, 0.67490125, 9.832353)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3006496180095284337"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8956282342987008911"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Mill Wheel Sound__86" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Wheel__85" unique_id=716959507]
+transform = Transform3D(-0.595701, -0.19850755, 0.7782899, 0.62087476, 0.50092816, 0.60298055, -0.50956357, 0.8424166, -0.17515504, -0.02164511, -0.23439378, 0.36473903)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-936760411919158159"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1451140068519119759"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MillWheel_mesh__87" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Wheel__85" unique_id=363721071]
+transform = Transform3D(0.42520368, -3.5786517e-08, -0.90509766, 1.01865794e-07, 1, 8.316441e-09, 0.90509766, -9.573468e-08, 0.42520368, -0.0353928, -0.56292754, 0.041243326)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6944291709750080625"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4684712472659233679"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2/Mill__69/MOP_Mill_Wheel__85/MillWheel_mesh__87" unique_id=1450077491]
+cast_shadow = 0
+mesh = ExtResource("18_mbxhm")
+surface_material_override/0 = ExtResource("19_imnry")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2071788543821810575"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-4146413986431227417"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:6944291709750080625"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-1457764934493868325"]
+
+[node name="BushFlower01_Clickable__88" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1302113278]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.4240913, 0.6621737, 2.3594384)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7716415002085028977"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4673077555583191951"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower02_Clickable__89" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=191520603]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8851821, 0.62666523, 2.5366108)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2658771899774137457"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6620209903541619599"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower03_Clickable__90" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=383372919]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.786562, 0.58465964, 2.0818372)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5783333294744990833"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2515981343260079217"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower04_Clickable__91" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1243052975]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.0163307, 0.4283191, 1.4412141)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-114051353314265999"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7091023840311905167"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower05_Clickable__92" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=118748852]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.2120533, 0.7727582, 1.9576839)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-831580870725667727"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6992757928716733327"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower011_Clickable__93" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=977073029]
+transform = Transform3D(0.47111732, 0.34677583, -0.81104565, 0.29973948, 0.8018254, 0.5169452, 0.82958114, -0.4866442, 0.2738114, -4.752898, 0.70888245, 1.6638912)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4383344721717365647"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1296797853581243505"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower06_Clickable__94" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1074315910]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.130721, 0.7766189, 1.7083181)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:520047968191116401"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6729420057721572239"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower07_Clickable__95" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=695660601]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8681848, 0.75819933, 1.936787)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7520291591708347279"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8957918779380665231"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower08_Clickable__96" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=1048988083]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.5781763, 0.59913266, 2.43205)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3283257074724041841"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4121429396660483185"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower09_Clickable__97" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=2145719054]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.9081104, 0.7433387, 2.2434046)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-820053426315004815"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:450773029903791217"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="BushFlower10_Clickable__98" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Clickables__2" unique_id=546638139]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.507972, 0.71581244, 2.0238194)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6582937291947707279"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3965341644353827953"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="Ground_TL__99" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=745556822]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.5736735, 0.081943154, 7.6075287)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4180234684465345649"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3467889570173416561"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Ground_TL__99" unique_id=1677632975]
+cast_shadow = 0
+mesh = ExtResource("20_wevrl")
+surface_material_override/0 = ExtResource("21_wwhjl")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:8171009153013249137"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:162171087482223636"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:4180234684465345649"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:3061563799283470999"]
+
+[node name="Ground_BR__100" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1015029318]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, -12.745473, 0.14138663, 2.3424895)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7712427655088049039"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1949925944684311665"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Ground_BR__100" unique_id=596769266]
+cast_shadow = 0
+mesh = ExtResource("22_f8qga")
+surface_material_override/0 = ExtResource("21_wwhjl")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1311428502278441871"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:6199950273328086036"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7712427655088049039"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:3061563799283470999"]
+
+[node name="HeroBackPlate_opponent__101" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=873784362]
+transform = Transform3D(1.0485138, 0, 0, 0, 1.0485138, 0, 0, 0, 1.0485138, -7.9245543, 0.13, 9.58416)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6867588893509481585"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:310736483896587377"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/HeroBackPlate_opponent__101" unique_id=534711194]
+cast_shadow = 0
+mesh = ExtResource("23_oqnm1")
+surface_material_override/0 = ExtResource("24_irs8k")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2332395597464275855"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:-6152514748593941231"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:6867588893509481585"
+metadata/source_materials = ["cab-3563ba8b89db13ca6eb196aa111591f1:876111910866844753"]
+
+[node name="HeroBackPlate_player__102" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=105845902]
+transform = Transform3D(1.048514, 0, 1.8332801e-07, 0, 1.048514, 0, -1.8332801e-07, 0, 1.048514, -7.9073067, 0.11, 2.4533374)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4125057330728864655"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1890350267472737393"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/HeroBackPlate_player__102" unique_id=731769440]
+cast_shadow = 0
+mesh = ExtResource("23_oqnm1")
+surface_material_override/0 = ExtResource("25_abtix")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:315411957519873137"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:-6152514748593941231"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4125057330728864655"
+metadata/source_materials = ["cab-3563ba8b89db13ca6eb196aa111591f1:-9021969742693862686"]
+
+[node name="EnemyTray__103" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=346716735]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.9235754, 0.17706187, 8.477122)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4378749753101585295"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8109155094315005041"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/EnemyTray__103" unique_id=133271570]
+cast_shadow = 0
+mesh = ExtResource("26_v208u")
+surface_material_override/0 = ExtResource("27_nbk8m")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1272638561767453809"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:1505440188540084196"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4378749753101585295"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:4058162567926058472"]
+
+[node name="HeroTray__104" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=2067328966]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.902462, 0.16721076, 3.608688)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-217330036063538063"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4596639114381101967"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/HeroTray__104" unique_id=1900451824]
+cast_shadow = 0
+mesh = ExtResource("28_j6i8x")
+surface_material_override/0 = ExtResource("29_6ti7q")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8277756493065816975"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:3003454134443610057"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-217330036063538063"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:8565521579979875298"]
+
+[node name="Ground_TR__105" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1582385871]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.312144, 0.03041339, 7.595009)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2022926814373612431"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3904989874743413647"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Ground_TR__105" unique_id=1160159545]
+cast_shadow = 0
+mesh = ExtResource("30_mc36b")
+surface_material_override/0 = ExtResource("21_wwhjl")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:5004023160519586929"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:-9143387311288255468"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2022926814373612431"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:3061563799283470999"]
+
+[node name="Ground_BL__106" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1914948793]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.0388238, 0.17249435, 2.3762925)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6424233982638879857"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2151929376304860047"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Ground_BL__106" unique_id=204367932]
+cast_shadow = 0
+mesh = ExtResource("31_0axqi")
+surface_material_override/0 = ExtResource("21_wwhjl")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:2296562949801505905"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:-3121052735590728684"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:6424233982638879857"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:3061563799283470999"]
+
+[node name="Board_Frame__107" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1181301050]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.087902054, -0.3041074, -0.15330125)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7965283599801840753"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1538926597832897649"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="STW_Frame__108" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/Board_Frame__107" unique_id=513782948]
+transform = Transform3D(1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, 1, -0.004286766, 0.012564391, 0.005709663)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7075423739088401521"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1241974567704857487"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/Board_Frame__107/STW_Frame__108" unique_id=1680062096]
+cast_shadow = 0
+mesh = ExtResource("32_krl7d")
+surface_material_override/0 = ExtResource("33_acsws")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8042456813292161935"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:4330114722246425541"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:7075423739088401521"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:1224595672025980119"]
+
+[node name="MOP_ArchArch__109" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=612307760]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.13928795, -0.12716198, -0.06345941)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7418892814665643121"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4947058613177879439"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Arch_mesh__110" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchArch__109" unique_id=2118177630]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.499693, 0.3673767, 2.003571)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3086893441719536527"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7946114700566197361"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchArch__109/MoP_Arch_mesh__110" unique_id=694094353]
+cast_shadow = 0
+mesh = ExtResource("34_anu5a")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1770334396929280911"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:938775836167311971"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3086893441719536527"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Stones_mesh__111" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchArch__109" unique_id=1460119460]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.1256006, 0.37935048, 2.7652514)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8104049778669390735"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7095851753595925617"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchArch__109/MoP_Arch_Stones_mesh__111" unique_id=1587076325]
+cast_shadow = 0
+mesh = ExtResource("35_xpmac")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7232593717135805327"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-6307863845905690013"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8104049778669390735"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MOP_ArchBushFlowers__112" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1852222278]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.2876797, 0.5734699, 1.8960451)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1576759942041695345"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4791646842403222641"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="BushFlower01_mesh__113" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=92079422]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.13641119, 0.08870381, 0.46339393)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2758653586258982001"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6041005162237528975"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__114" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower01_mesh__113" unique_id=1970834842]
+transform = Transform3D(-0.99861705, -0.009560816, 0.051695764, -0.052568473, 0.19367564, -0.9796562, -0.0006458964, -0.981019, -0.19391036, -0.018924236, 0.024807334, 0.026486635)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2723938254070680463"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1378495822310405233"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower01_mesh__113" unique_id=1932637376]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("36_6yjay")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7121628904131857295"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:7090051752073997476"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2758653586258982001"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower02_mesh__115" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1569377831]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.40249777, 0.053195357, 0.6405654)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8510770176264768399"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2833322147255481457"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__116" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower02_mesh__115" unique_id=438022900]
+transform = Transform3D(-0.956131, -0.041738607, 0.2899502, -0.28902248, 0.29572153, -0.91050243, -0.0477414, -0.9543619, -0.29481184, 0, 0, 2.3841858e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8016525420197251983"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2120219371883000945"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower02_mesh__115" unique_id=243366965]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("37_73tvl")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1586903929032346511"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:6078085705275452580"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8510770176264768399"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower03_mesh__117" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1155923544]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.49888277, 0.011189759, 0.18579257)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8148116015044949105"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3162208005243079567"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__118" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower03_mesh__117" unique_id=1786630193]
+transform = Transform3D(-0.956131, -0.041738033, 0.28995064, -0.28902268, 0.29572195, -0.9105023, -0.047742195, -0.9543618, -0.2948122, -0.08350611, -0.010243833, -0.050492883)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4561006463847691377"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6991404866422961265"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower03_mesh__117" unique_id=1027027081]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("38_3vvxs")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-36348488328285071"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-2330803091217077084"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:8148116015044949105"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower04_mesh__119" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1710674428]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.72865105, -0.14515078, -0.454831)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3664783997670329231"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1719827485137374095"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__120" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower04_mesh__119" unique_id=425327670]
+transform = Transform3D(-0.2552774, 0.20142338, 0.9456543, -0.9266467, 0.22819561, -0.29875177, -0.2759697, -0.952552, 0.12839514, -0.008374214, -0.03521788, -0.02026856)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:214274216910320753"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5716021025329974159"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower04_mesh__119" unique_id=284289052]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("39_ed8t6")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:924324116518073457"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1832657302758272164"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3664783997670329231"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower05_mesh__121" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1608500667]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.07562639, 0.19928832, 0.06163852)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1827843404515576719"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7135592813112587377"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__122" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower05_mesh__121" unique_id=1032412743]
+transform = Transform3D(-0.9426639, 0.20142366, 0.26610714, -0.21903925, 0.22819471, -0.94865644, -0.25180608, -0.9525522, -0.17099118, -1.4901161e-08, -1.4901161e-08, 3.1292439e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6253400029757574031"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6027768640062557071"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower05_mesh__121" unique_id=1422011776]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("40_o2t1g")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5586634928048704399"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-7560860506370167644"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1827843404515576719"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower011_mesh__123" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=272460335]
+transform = Transform3D(0.47111732, 0.34677583, -0.81104565, 0.29973948, 0.8018254, 0.5169452, 0.82958114, -0.4866442, 0.2738114, -0.46521854, 0.13541257, -0.23215389)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8402268979920041073"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4486858220649581455"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__124" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower011_mesh__123" unique_id=2044744372]
+transform = Transform3D(-0.9426639, 0.20142366, 0.26610714, -0.21903925, 0.22819471, -0.94865644, -0.25180608, -0.9525522, -0.17099118, -1.4901161e-08, -1.4901161e-08, 3.1292439e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:978259451851306097"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1369299951208756337"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower011_mesh__123" unique_id=192556893]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("40_o2t1g")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:8022777722383823985"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-7560860506370167644"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:8402268979920041073"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower06_mesh__125" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1866723415]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15695854, 0.203149, -0.18772678)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1155533414746622863"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5804675926836573297"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__126" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower06_mesh__125" unique_id=1271700572]
+transform = Transform3D(-0.94266415, 0.33110556, -0.041871123, -0.21903959, -0.7084521, -0.67090774, -0.25180498, -0.6232693, 0.74035776, 0.014312789, 0.021767095, -0.07251389)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6199107646409214863"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8185116186423069583"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower06_mesh__125" unique_id=1676166528]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("41_nn0n6")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1551190687779255409"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:2952126961530285220"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1155533414746622863"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower07_mesh__127" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1132459380]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.4194945, 0.18472947, 0.040742066)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:449918191441998961"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2632596581576805263"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__128" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower07_mesh__127" unique_id=229108281]
+transform = Transform3D(-0.82588327, 0.3392583, -0.4503559, 0.056557193, -0.7448548, -0.664825, -0.56099725, -0.57453877, 0.5959759, 3.5762787e-07, -1.4901161e-08, -1.4528632e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3068640807938034575"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5174028286046237809"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower07_mesh__127" unique_id=250150718]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("42_4kqge")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-888330567549062031"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:287970416988826788"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:449918191441998961"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower08_mesh__129" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=1406045213]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.7095038, 0.02566275, 0.53600466)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7573419581761582193"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6287183922423460977"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__130" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower08_mesh__129" unique_id=803516673]
+transform = Transform3D(-0.7577245, 0.6516645, -0.034454763, 0.24600542, 0.23634303, -0.94001245, -0.60442954, -0.7207465, -0.339396, -4.172325e-07, 2.9802322e-08, 1.1920929e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-325611483708853135"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6671942573002525583"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower08_mesh__129" unique_id=1575559122]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("43_yi44a")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4119854713234590607"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:9019704572050320548"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:7573419581761582193"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower09_mesh__131" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=230125249]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.37956965, 0.16986883, 0.34735954)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3315555415329600625"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2061451016360227953"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__132" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower09_mesh__131" unique_id=334159270]
+transform = Transform3D(-0.7423276, 0.37739164, -0.5536472, 0.27877933, -0.57741666, -0.76738, -0.6092879, -0.7239928, 0.32342327, -1.1920929e-07, 0, -1.1920929e-07)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8197287635115445135"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7766124863224214641"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower09_mesh__131" unique_id=1057689136]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("44_1nfh5")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:6081938564254397553"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:6423718659775442084"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3315555415329600625"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="BushFlower10_mesh__133" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=213271468]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.22029187, 0.14234257, 0.12777427)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-263792088559258511"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5450886606220692367"
+metadata/source_layer = 22
+metadata/source_active_self = true
+
+[node name="FX_PedalPluck__134" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower10_mesh__133" unique_id=1657605203]
+transform = Transform3D(-0.8854183, 0.4647841, 0.0031716079, -0.056206822, -0.1002959, -0.99336874, -0.46138388, -0.8797252, 0.11492795, -2.2351742e-07, 0, -2.9802322e-08)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1537453253405963377"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-895736237161712527"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112/BushFlower10_mesh__133" unique_id=504652693]
+layers = 4
+cast_shadow = 0
+mesh = ExtResource("45_wukbu")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9039965093211343759"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5547339416804021084"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-263792088559258511"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="Bush Sound__135" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchBushFlowers__112" unique_id=7166283]
+transform = Transform3D(-1, 0, -8.742278e-08, 0, 1, 0, 8.742278e-08, 0, -1, 0.04206848, 0.2844063, 0.20110321)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1695762932314737551"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7055519658491114609"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_ArchFoliage__136" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1585721732]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.12201499, -0.19060135, -0.0672617)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8852926836065956977"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1489804508505633905"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Arch_Grass1__137" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=1605113548]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.4742038, 0.53768086, 3.3514378)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:240332336708908145"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9086046433604799375"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass1__137" unique_id=2062517048]
+cast_shadow = 0
+mesh = ExtResource("46_5jch7")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3977764790088954993"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:7487523357259767487"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:240332336708908145"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass2__138" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=269091837]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.108136, 0.62009037, 3.2044203)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5489898946269869169"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3232541674863201167"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass2__138" unique_id=732697073]
+cast_shadow = 0
+mesh = ExtResource("47_8hv5g")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6149885580522818447"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-2618772596676452673"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:5489898946269869169"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass3__139" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=836047492]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.6549263, 0.5426496, 3.0408459)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3793355015213484943"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5535576535540364401"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass3__139" unique_id=1266297265]
+cast_shadow = 0
+mesh = ExtResource("48_juj4h")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:4562647160424428657"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-6927085276532859201"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3793355015213484943"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass4__140" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=354655666]
+transform = Transform3D(1.2203953, 0, 0, 0, 1.2203953, 0, 0, 0, 1.2203953, -1.2778375, 0.641279, 3.170003)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8808706579264238705"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5880125435075753073"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass4__140" unique_id=28625756]
+cast_shadow = 0
+mesh = ExtResource("49_ry1gi")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2206261182626007951"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-2911205117202686273"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:8808706579264238705"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass5__141" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=1357025433]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.3018064, 0.5253844, 3.7847576)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3245419087770684303"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7869264130571957361"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass5__141" unique_id=239413221]
+cast_shadow = 0
+mesh = ExtResource("50_nxyty")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1283911137096567695"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:6705326049451744959"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3245419087770684303"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass6__142" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=555354794]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.147064, 0.5253844, 1.0542063)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1326679059035321457"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8751151836161117071"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass6__142" unique_id=1090554154]
+cast_shadow = 0
+mesh = ExtResource("51_hvorc")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-806696188351155087"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:3204337293841768127"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:1326679059035321457"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass7__143" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=2067528255]
+transform = Transform3D(1.012748, 0.05559756, 0.16836475, -0.11044056, 0.96158046, 0.34678838, -0.13871068, -0.3596779, 0.95314616, -4.4950314, 0.5375733, 1.0439037)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3859981518478439537"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6306579915997842319"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass7__143" unique_id=290208496]
+cast_shadow = 0
+mesh = ExtResource("52_yvh8l")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:7282780936295281777"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:4008256160719019711"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3859981518478439537"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass8__144" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=286009581]
+transform = Transform3D(0.4588646, -0.074412555, -0.8853846, -0.12301858, 0.9815686, -0.14625268, 0.8799486, 0.17602897, 0.4412529, -3.7279441, 0.81027937, 1.6172308)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5036784743736341617"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-236477805845875599"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass8__144" unique_id=67373391]
+cast_shadow = 0
+mesh = ExtResource("53_351gs")
+surface_material_override/0 = ExtResource("54_8k5mq")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5333068505874893711"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5042363044073726273"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:5036784743736341617"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:6873721108929450101"]
+
+[node name="polySurface45__145" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=126689418]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.4096947, 0.7640712, 1.9633069)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2858306652608459889"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:5054350832000824433"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/polySurface45__145" unique_id=1193110419]
+cast_shadow = 0
+mesh = ExtResource("55_42e76")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:858705451427296369"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8713337100239995750"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2858306652608459889"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass8__146" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=1402886621]
+transform = Transform3D(0.5763676, 0.24639738, 0.7791589, -0.46106952, 0.88525677, 0.06111799, -0.6746964, -0.3944729, 0.6238397, -5.0653133, 0.47819412, 1.0225787)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:17433777537807473"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-327977849701796751"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass8__146" unique_id=382444179]
+cast_shadow = 0
+mesh = ExtResource("53_351gs")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2270120859775798159"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5042363044073726273"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:17433777537807473"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MoP_Arch_Grass1__147" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136" unique_id=2028582384]
+transform = Transform3D(0.9381901, 0, 0.34612045, 0, 1, 0, -0.34612045, 0, 0.9381901, -3.1354558, 0.53768134, 2.1888096)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5710622319849108593"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:1461315544814515313"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_ArchFoliage__136/MoP_Arch_Grass1__147" unique_id=1904340209]
+cast_shadow = 0
+mesh = ExtResource("46_5jch7")
+surface_material_override/0 = ExtResource("10_i20pc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:210663837721097329"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:7487523357259767487"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:5710622319849108593"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-3230766931323035299"]
+
+[node name="MOP_Farm_Ground__148" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=296244619]
+transform = Transform3D(1.02, 0, 0, 0, 1.02, 0, 0, 0, 1.02, -12.083942, 0.2431457, 1.8961097)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3918425998591200143"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6415005185582238607"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Farm_Ground__148" unique_id=1432446301]
+cast_shadow = 0
+mesh = ExtResource("56_8n7bd")
+surface_material_override/0 = ExtResource("4_1jbqm")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5200460736848268175"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-6530212565048271945"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3918425998591200143"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-5109132836189474606"]
+
+[node name="MOP_Mill__149" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1775990221]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.095904, 1.8929648, 9.7988825)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-760512702402136975"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4352163947113679759"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MOP_Mill_Tree__150" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill__149" unique_id=576487905]
+transform = Transform3D(1, 2.4921532e-08, -2.3711252e-07, 0, 0.9945219, 0.104528464, 2.384186e-07, -0.104528464, 0.9945219, -0.8707285, 0.39534044, -0.9832258)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7524835357876614257"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5845195777687554959"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill__149/MOP_Mill_Tree__150" unique_id=546276884]
+cast_shadow = 0
+mesh = ExtResource("57_ojyqw")
+surface_material_override/0 = ExtResource("58_1qjbd")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1551835634622204815"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-3243946980513162022"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:7524835357876614257"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:6715947390309661543"]
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill__149" unique_id=1158035015]
+cast_shadow = 0
+mesh = ExtResource("59_o8u00")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5534525903766883215"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-9078237146032299906"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-760512702402136975"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MOP_Mill_Grass__151" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1626932939]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.30689904, 0.26571608, -0.31158546)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3274081993771512945"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8198949942302935951"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_Mill_Grass_mesh1__152" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=1452442516]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.334857, -0.19998002, 8.592955)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:104975921445074033"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4046189101356282993"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh1__152" unique_id=41066517]
+cast_shadow = 0
+mesh = ExtResource("60_kc418")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:6026052860793386097"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5197958333568148217"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:104975921445074033"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh2__153" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=327501688]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.914636, -0.2000339, 8.138549)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5390357912627907471"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5138210624928811919"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh2__153" unique_id=323792153]
+cast_shadow = 0
+mesh = ExtResource("61_qt2rv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1913529432037913713"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5709300634804591879"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5390357912627907471"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__154" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=1264333440]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14.082451, -0.20533162, 8.332146)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5246441616110908529"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3658112338156254321"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__154" unique_id=1819139073]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3659447671205327985"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:5246441616110908529"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh1__155" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=1643737672]
+transform = Transform3D(0.7410829, -0.19774763, 0.2656585, 0.18598644, 0.7872599, 0.06718172, -0.27402118, -0.00046610035, 0.7640645, -14.982644, -0.114376366, 8.62693)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3465134115336680561"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3139782889356391537"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh1__155" unique_id=1526008282]
+cast_shadow = 0
+mesh = ExtResource("60_kc418")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:7763021945184187505"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5197958333568148217"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3465134115336680561"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh2__156" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=887063725]
+transform = Transform3D(1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, 1, -14.796381, -0.08961481, 8.543693)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5909132162520779663"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4958965785178672015"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh2__156" unique_id=1047889025]
+cast_shadow = 0
+mesh = ExtResource("61_qt2rv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3335764680050740111"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5709300634804591879"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5909132162520779663"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh2__157" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=807042722]
+transform = Transform3D(0.8824563, 0.10663777, -0.45814762, 0, 0.9739649, 0.22669868, 0.47039434, -0.20005168, 0.8594815, -14.472897, -0.22471078, 8.203726)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3222643121645417585"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3082854867472157583"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh2__157" unique_id=647218134]
+cast_shadow = 0
+mesh = ExtResource("61_qt2rv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5946297323003120527"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5709300634804591879"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3222643121645417585"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh2__158" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=2041124087]
+transform = Transform3D(1.1276543, 0.08880599, -0.5945011, -4.2367506e-07, 1.2638358, 0.18878976, 0.60109735, -0.16659851, 1.1152798, -13.835355, -0.24826215, 8.431416)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7944478788868967311"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3528596046709001103"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh2__158" unique_id=452056438]
+cast_shadow = 0
+mesh = ExtResource("61_qt2rv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8623551696135064463"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5709300634804591879"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7944478788868967311"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh2__159" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=244783582]
+transform = Transform3D(0.78213435, 0.061595727, -0.41234228, -1.1027948e-06, 0.8765883, 0.13094297, 0.41691747, -0.11555085, 0.7735517, -14.325358, -0.26977202, 8.250555)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6107686867186813839"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4999642023130625137"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh2__159" unique_id=1831308327]
+cast_shadow = 0
+mesh = ExtResource("61_qt2rv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8023334906287229839"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5709300634804591879"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6107686867186813839"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__160" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=1833788227]
+transform = Transform3D(0.8680277, -0.09323241, 0.48768392, -7.450581e-09, 0.98221236, 0.18777333, -0.49651572, -0.16299246, 0.8525876, -14.4748955, -0.12662072, 8.379279)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8395203362304101263"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8458072585520352143"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__160" unique_id=580718429]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:8027010780209935473"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8395203362304101263"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__161" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=950716504]
+transform = Transform3D(0.9588808, -0.093231544, 0.26805887, 0.04450321, 0.9822126, 0.18242235, -0.28029832, -0.1629918, 0.9459739, -13.744399, -0.1589836, 8.622577)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:681658431906182257"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3796760267125159025"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__161" unique_id=103598021]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:5094343919898326129"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:681658431906182257"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__162" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=1178820297]
+transform = Transform3D(0.99128497, -0.065930344, 0.07262469, 0.09211272, 0.58331835, 0.21432681, -0.094177105, -0.12343469, 0.97405833, -13.073872, -0.18068388, 8.700238)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3306581131543776143"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6781489548091257969"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__162" unique_id=1356844594]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2408277193796553615"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3306581131543776143"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__163" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=880110008]
+transform = Transform3D(0.99066865, 0, 0.13629228, 0, 1, 0, -0.13629228, 0, 0.99066865, -14.672407, -0.20533207, 8.140431)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2423220477560550513"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6159717953496872049"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__163" unique_id=862807426]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:8811929434395833457"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2423220477560550513"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__164" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=256491865]
+transform = Transform3D(0.86007124, -0.17309318, 0.4799127, 0.11014356, 0.98149955, 0.15661097, -0.49814242, -0.08183729, 0.8632246, -15.092247, -0.21334788, 8.143174)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4153411189587184527"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7378018274780056463"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__164" unique_id=1800354671]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-590391275362913167"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4153411189587184527"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MoP_Mill_Grass_mesh3__165" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151" unique_id=433240093]
+transform = Transform3D(0.7567781, -0.050333496, 0.055444345, 0.07032202, 0.44532335, 0.16362399, -0.071898215, -0.09423392, 0.7436268, -12.343176, -0.17574832, 8.990856)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4687328876933745551"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1752683862056045455"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Grass__151/MoP_Mill_Grass_mesh3__165" unique_id=2122083182]
+cast_shadow = 0
+mesh = ExtResource("62_5r3ki")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:5145094028160398449"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-5906752521957106425"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4687328876933745551"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MOP_Mill_Lilpads__166" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=592103483]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.567597, 0.16045976, 10.053768)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4880338712315825039"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6113147028766323825"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="Lilpad1_mesh__167" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166" unique_id=637032756]
+transform = Transform3D(0.94092935, 0, -0.33860296, 0, 1, 0, 0.33860296, 0, 0.94092935, 0.10150199, 0.0064222217, 0.48751032)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2339936773364708465"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8160788793008458639"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166/Lilpad1_mesh__167" unique_id=378784294]
+cast_shadow = 0
+mesh = ExtResource("63_hudlx")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8851533453294504847"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-7127712152264533433"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2339936773364708465"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="Lilpad2_mesh__168" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166" unique_id=1826872505]
+transform = Transform3D(0.94092935, 0, -0.33860296, 0, 1, 0, 0.33860296, 0, 0.94092935, -0.29155692, 0.006422192, -1.1059647)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4631221668124488817"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6717523879747384433"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166/Lilpad2_mesh__168" unique_id=2065169883]
+cast_shadow = 0
+mesh = ExtResource("64_bvhkv")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7964765169349954447"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-4449552571606001081"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:4631221668124488817"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="Lilpad3_mesh__169" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166" unique_id=1839987533]
+transform = Transform3D(0.94092935, 0, -0.33860296, 0, 1, 0, 0.33860296, 0, 0.94092935, 0.565125, 0.006422192, 0.0031600697)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4701561609503372401"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6175999188054111345"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Mill_Lilpads__166/Lilpad3_mesh__169" unique_id=1370017634]
+cast_shadow = 0
+mesh = ExtResource("65_3vbjh")
+surface_material_override/0 = ExtResource("16_x3ign")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7079440453874486159"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:3443521071105153607"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:4701561609503372401"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:4536260591916291448"]
+
+[node name="MOP_Sanctuary__170" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=294006879]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.1825657, 0.20536649, 10.026219)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2762659869564466289"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3625528283278543759"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary__170" unique_id=694467083]
+cast_shadow = 0
+mesh = ExtResource("66_hqor8")
+surface_material_override/0 = ExtResource("12_ytpr4")
+surface_material_override/1 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:1824840147635663985"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1540199922538994422"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2762659869564466289"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671", "cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MOP_Sanctuary_Grass__171" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=1655623960]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.8636389, -0.000664711, 9.612803)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:5968179310899164273"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6172184727045540751"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="MoP_SancGrass_mesh1__172" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=828668682]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5743493, 0.334705, -1.1280942)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7382305113835441039"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8929203485198447729"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh1__172" unique_id=1383591476]
+cast_shadow = 0
+mesh = ExtResource("67_xs0bo")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5636447402378398607"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1612237004463613252"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7382305113835441039"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh2__173" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1433815709]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.2425355, 0.3415502, -1.0539174)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:345465933215757425"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3808286134513896335"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh2__173" unique_id=488855135]
+cast_shadow = 0
+mesh = ExtResource("68_xk6h5")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4693431097926552463"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:5232848714481673540"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:345465933215757425"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh3__174" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=269241057]
+transform = Transform3D(0.93975794, 0, 0.34184057, 0, 1, 0, -0.34184057, 0, 0.93975794, -1.2554064, 0.42715508, -0.3636452)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3821851781861864561"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:900535230119015537"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh3__174" unique_id=1775174994]
+cast_shadow = 0
+mesh = ExtResource("69_g5j8q")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1526301812703890319"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8301008812470753980"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3821851781861864561"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh4__175" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1505598406]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5754194, 0.31473354, -0.087223515)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6000391190530231183"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7900526674021381233"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh4__175" unique_id=1553802627]
+cast_shadow = 0
+mesh = ExtResource("70_infp2")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6585715023723760527"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-3344232757279513276"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6000391190530231183"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh5__176" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1516959571]
+transform = Transform3D(0.9783245, 0, -0.20707783, 0, 1, 0, 0.20707783, 0, 0.9783245, -2.09126, 0.3674748, 0.13191658)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8890074098509745039"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4528145334926177393"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh5__176" unique_id=466554178]
+cast_shadow = 0
+mesh = ExtResource("71_84b7o")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1392956886951529359"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1019320858653697348"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8890074098509745039"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh6__177" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1134602097]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.26857, 0.44327468, 0.43565294)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1327044891676570737"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7234401861938645903"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh6__177" unique_id=2000143606]
+cast_shadow = 0
+mesh = ExtResource("72_822bx")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:2044567673435059313"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-3949292067151010492"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:1327044891676570737"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh3__178" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=569409616]
+transform = Transform3D(0.69408524, 0, 0.25247622, 0, 0.73857874, 0, -0.25247622, 0, 0.69408524, -1.9548578, 0.42715472, -0.264257)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1819555314101646449"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2469641844465339279"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh3__178" unique_id=1202394240]
+cast_shadow = 0
+mesh = ExtResource("69_g5j8q")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-5297349389855361935"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8301008812470753980"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:1819555314101646449"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh1__179" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=978767653]
+transform = Transform3D(0.5783547, 0, -0.8157854, 0, 1, 0, 0.8157854, 0, 0.5783547, 1.1481017, 0.3347047, -0.9105636)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4420661062309246065"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7861682284584700815"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh1__179" unique_id=708871551]
+cast_shadow = 0
+mesh = ExtResource("67_xs0bo")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6465608594464508815"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1612237004463613252"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:4420661062309246065"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh3__180" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1503750105]
+transform = Transform3D(0.89791816, 0, -0.44016242, 0, 1, 0, 0.44016242, 0, 0.89791816, 0.96885, 0.43383962, -1.1101054)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2310720344986612849"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-47514529630849935"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh3__180" unique_id=1024134025]
+cast_shadow = 0
+mesh = ExtResource("69_g5j8q")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9067753866724182927"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8301008812470753980"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2310720344986612849"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh3__181" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=65775526]
+transform = Transform3D(0.75937366, 0, -0.3722468, 0, 0.8457045, 0, 0.3722468, 0, 0.75937366, 0.7550038, 0.3989313, -1.1988457)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:646422502631797873"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6433510014315983985"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh3__181" unique_id=1610701850]
+cast_shadow = 0
+mesh = ExtResource("69_g5j8q")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:3521394179155424369"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8301008812470753980"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:646422502631797873"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh3__182" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=1138260930]
+transform = Transform3D(0.69773173, 0, 0.25380266, 0, 0.742459, 0, -0.25380266, 0, 0.69773173, -0.97669894, 0.37616712, -0.7036)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1910580508527293553"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1805326517665729423"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh3__182" unique_id=814784218]
+cast_shadow = 0
+mesh = ExtResource("69_g5j8q")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8734331625554185103"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:-8301008812470753980"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:1910580508527293553"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="MoP_SancGrass_mesh5__183" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171" unique_id=746814732]
+transform = Transform3D(0.9783243, 0, -0.20707864, 0, 1, 0, 0.20707864, 0, 0.9783243, -1.57442, 0.3674747, 0.007031519)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:652737480500114545"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7578470219872013199"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/MOP_Sanctuary_Grass__171/MoP_SancGrass_mesh5__183" unique_id=911569238]
+cast_shadow = 0
+mesh = ExtResource("71_84b7o")
+surface_material_override/0 = ExtResource("12_ytpr4")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2757504214892350351"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:1019320858653697348"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:652737480500114545"
+metadata/source_materials = ["cab-f2cd9fb3986407124b89cbb82a247444:-7449036365064433671"]
+
+[node name="PlaySurfaceCombined__184" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=855664032]
+visible = false
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1221078186735432817"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9058595968859376527"
+metadata/source_layer = 0
+metadata/source_active_self = false
+
+[node name="PlaySurface_Combined__185" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceCombined__184" unique_id=194052559]
+transform = Transform3D(1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, 1, 0.07999991, -0.23, -0.13000011)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-457534628540451727"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4367076227142716303"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceCombined__184/PlaySurface_Combined__185" unique_id=1021839329]
+cast_shadow = 0
+mesh = ExtResource("73_pojk8")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1997251692645583759"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:-5520585729207992118"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-457534628540451727"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurfaceProjected__186" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1" unique_id=415416981]
+transform = Transform3D(1, 0, 8.742278e-08, 0, 1, 0, -8.742278e-08, 0, 1, 0.07999991, -0.23, -0.13000011)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2278071528480181135"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3121755626287664015"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="PlaySurface1__187" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=636485612]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3124223687407045519"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7248238604250117233"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface1__187" unique_id=2067282581]
+cast_shadow = 0
+mesh = ExtResource("75_3yk4a")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3492906637496552335"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:7105265532015498108"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3124223687407045519"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface2__188" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=592750103]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-164230357462879119"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:3325852609284338801"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface2__188" unique_id=315897965]
+cast_shadow = 0
+mesh = ExtResource("76_ibh8a")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6302035053374606223"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:6577350478504219516"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-164230357462879119"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface3__189" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=1017360824]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:4555037362150831217"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2854760094561667983"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface3__189" unique_id=1362582023]
+cast_shadow = 0
+mesh = ExtResource("77_yqu63")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:5688782412970783857"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:8803773532913292156"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:4555037362150831217"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface4__190" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=1776752011]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:3261054386538214513"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2858646308564694129"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface4__190" unique_id=1501198852]
+cast_shadow = 0
+mesh = ExtResource("78_k7nxa")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6868023165970746255"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:-1819590752371453060"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:3261054386538214513"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface5__191" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=1112019435]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:565379111139079281"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:4779030727694677105"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface5__191" unique_id=1864269956]
+cast_shadow = 0
+mesh = ExtResource("79_h160m")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:153614103231132785"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:5000499861996262268"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:565379111139079281"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface6__192" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=1585890920]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4184337134092094351"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:8290826601573708913"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface6__192" unique_id=85483748]
+cast_shadow = 0
+mesh = ExtResource("80_fwcwy")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4940105757189147535"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:1124033841768321916"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:-4184337134092094351"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface7__193" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=994768164]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:2108037021339546737"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2678975486572235663"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface7__193" unique_id=1023772563]
+cast_shadow = 0
+mesh = ExtResource("81_f0jdm")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:8314379384328811633"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:-4908859208366140548"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:2108037021339546737"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="PlaySurface8__194" type="Node3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186" unique_id=684181597]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:65470363431203953"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2928910055342541711"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Board_MOP__1/PlaySurfaceProjected__186/PlaySurface8__194" unique_id=1335894850]
+cast_shadow = 0
+mesh = ExtResource("82_g6jhe")
+surface_material_override/0 = ExtResource("74_pjvx0")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:2702434020683805809"
+metadata/source_mesh = "cab-82d08c8cc01bd15ce55e7d57190fd3af:-2712082058569165956"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:65470363431203953"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:7540454713150839835"]
+
+[node name="Colliders__195" type="Node3D" parent="Geometry/MOP__0" unique_id=1989876530]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:911974350145254513"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9092807954532338575"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="DragPlane__196" type="Node3D" parent="Geometry/MOP__0/Colliders__195" unique_id=974307000]
+transform = Transform3D(-1, 0, -3.8941437e-07, 0, 0.83241105, 0, 3.8941437e-07, 0, -1, -15.67, 1.572, 10.48)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:6104921002894357617"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8814398482297850767"
+metadata/source_layer = 9
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/Colliders__195/DragPlane__196" unique_id=1345379446]
+visible = false
+layers = 2
+cast_shadow = 0
+mesh = ExtResource("83_23oyc")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7511879497501182863"
+metadata/source_mesh = "cab-49d7b6f9e6c5caf642d34b13912c2db7:3592162201817902808"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:6104921002894357617"
+metadata/source_materials = ["cab-995e7cbc44ff3e7f4314fc93360989d0:2479980352079597388"]
+
+[node name="Directional light Main__197" type="Node3D" parent="Geometry/MOP__0" unique_id=824128700]
+transform = Transform3D(-0.6616938, -0.4812786, 0.5749193, 0.18242441, 0.6404059, 0.7460574, -0.7272431, 0.5985409, -0.33595562, -1.4685893, 11.35976, -7.760948)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1883048503546672241"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2170017055828800625"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="Geometry/MOP__0/Directional light Main__197" unique_id=719119465]
+light_color = Color(1, 0.8812278, 0.67450976, 1)
+light_energy = 0.275
+light_cull_mask = 7
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-1485487088970632079"
+
+[node name="FX__198" type="Node3D" parent="Geometry/MOP__0" unique_id=845923682]
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:7541159116186449009"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-9080704522744564623"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust1__199" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=1766765617]
+transform = Transform3D(0.98768836, 0.15643436, 0, 0, 0, -1, -0.15643436, 0.98768836, 0, -13.306182, 0.3553917, -0.18856242)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8458227551053542513"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:7356066031820338289"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust2__200" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=175065022]
+transform = Transform3D(0.95417607, -0.29924583, 0, 0, 0, -1, 0.29924583, 0.95417607, 0, -12.86, 0.5916339, 8.8)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-8814487671327034255"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2114552499659732081"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust3__201" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=1763188651]
+transform = Transform3D(0.92632794, -0.37671816, 0, 0, 0, -1, 0.37671816, 0.92632794, 0, -2.4603992, 0.25810778, 0.55406314)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:8164319849840047217"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:6489410247828894833"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust5__202" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=1949437350]
+transform = Transform3D(0.9432162, 0.3318179, -0.015492871, -0.01586631, -0.0015838146, -0.9998729, -0.33180022, 0.9433422, 0.0037707686, -2.4241326, 0.5331956, 8.218464)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-3348432307786681231"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:2619150584084165745"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust1__203" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=439902892]
+transform = Transform3D(0.2955014, 0.9553423, 0, 0, 0, -1, -0.9553423, 0.29550138, 0, -13.7907095, -0.6856805, 2.620906)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2271266689951927183"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-6279659238874811279"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="FX_Dust1__204" type="Node3D" parent="Geometry/MOP__0/FX__198" unique_id=1133312625]
+transform = Transform3D(-0.055818558, 0.998294, -0.0171251, 0.01073432, -0.01655078, -0.99980533, -0.99838316, -0.05599162, -0.009792089, -0.5403559, -0.7345745, 1.5083778)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2318199041970080655"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:-7413318558293035919"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="TableTop__205" type="Node3D" parent="Geometry/MOP__0" unique_id=1558674762]
+transform = Transform3D(-1.0743517, 0, 9.392281e-08, 0, 1.0743517, 0, -9.392281e-08, 0, -1.0743517, -7.7365026, -1.1618652, 3.5027418)
+metadata/source_id = "cab-995e7cbc44ff3e7f4314fc93360989d0:1977710838049928305"
+metadata/source_transform = "cab-995e7cbc44ff3e7f4314fc93360989d0:664819658762482801"
+metadata/source_layer = 0
+metadata/source_active_self = true
+
+[node name="SourceMeshRenderer" type="MeshInstance3D" parent="Geometry/MOP__0/TableTop__205" unique_id=80021552]
+cast_shadow = 0
+mesh = ExtResource("84_27l0y")
+surface_material_override/0 = ExtResource("85_idy1i")
+metadata/source_renderer = "cab-995e7cbc44ff3e7f4314fc93360989d0:-2801905932095196047"
+metadata/source_mesh = "cab-66e7137de3b79380e05eb711ae004556:3504672545271017697"
+metadata/source_node = "cab-995e7cbc44ff3e7f4314fc93360989d0:1977710838049928305"
+metadata/source_materials = ["cab-82d08c8cc01bd15ce55e7d57190fd3af:-5554236140476995750"]
+
+[node name="Cameras" type="Node3D" parent="." unique_id=464612590]
+
+[node name="Camera3D" type="Camera3D" parent="Cameras" unique_id=1097136488]
+transform = Transform3D(1, 0, 0, 0, 0.05584538, 0.99843943, 0, -0.99843943, 0.05584538, -7.795346, 19.597504, 5.965445)
+cull_mask = 5
+environment = SubResource("Environment_kslur")
+current = true
+fov = 34.870445
+near = 1.0
+far = 30.0
+metadata/source_camera_platform = "desktop"
+metadata/native_phone_registered = false
+metadata/source_unshaken_global_transform = Transform3D(1, 0, 0, 0, 0.05584538, 0.99843943, 0, -0.99843943, 0.05584538, -7.795346, 19.597504, 5.965445)
+metadata/source_camera_shake_offset = Vector3(0, 0, 0)
+metadata/source_id = "cab-82d08c8cc01bd15ce55e7d57190fd3af:-2202086695199829704"

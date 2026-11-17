@@ -7,7 +7,7 @@ if out.exists():raise SystemExit("Output must be new, refusing to replace: "+str
 if source == out or source in out.parents and 'build' not in out.relative_to(source).parts:
     raise SystemExit("Use a new build directory or a separate destination")
 stage=out/'project';stage.mkdir(parents=True)
-roots={'assets','original_board','source_rope','scripts','shaders'}
+roots={'assets','original_board','source_rope','scripts','shaders','scenes','resources'}
 exts={'.png','.webp','.json','.bin','.sha256','.source_sha256','.value_sha256','.rgba8-mips','.dxt-mips','.wav','.ogg'}
 files={'main.tscn','project.godot','default_bus_layout.tres'}
 tracked=subprocess.check_output(['git','-C',str(source),'ls-files','-z']).decode().split('\0')

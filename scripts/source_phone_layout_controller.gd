@@ -4,6 +4,17 @@ extends Node
 const Layout=preload("res://scripts/source_phone_board_layout.gd")
 const Policy=preload("res://scripts/source_board_camera_policy.gd")
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
+@export var layout_resource: Resource = preload("res://resources/layout/phone_board_layout.tres"):
+ set(value):
+  layout_resource=value
+  _layout_key.clear()
+  source_items.clear()
+@export var camera_profile: Resource = preload("res://resources/layout/phone_camera.tres"):
+ set(value):
+  camera_profile=value
+  _layout_key.clear()
+  source_items.clear()
+const RegistrationScene = preload("res://scenes/layout/registration_camera.tscn")
 var game
 var viewport:SubViewport
 var camera_root:Node3D
@@ -24,17 +35,18 @@ var layout_builds:=0
 var projection_builds:=0
 func setup(host):
  game=host
- viewport=SubViewport.new();viewport.name="SourcePhoneLayoutRegistration"
- viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
- add_child(viewport)
- camera_root=Node3D.new();viewport.add_child(camera_root)
- camera=Camera3D.new();camera_root.add_child(camera);camera.current=true
+ viewport=get_node_or_null("RegistrationViewport")
+ if viewport==null:
+  viewport=RegistrationScene.instantiate()
+  add_child(viewport)
+ camera_root=viewport.get_node("CameraRig")
+ camera=camera_root.get_node("Camera3D")
  refresh()
 func refresh():
  if game==null:return
  var canvas:Vector2=game.presentation_size
  viewport.size=game.board_render_target_size
- Policy.apply(camera,camera_root,{},canvas,true)
+ Policy.apply(camera,camera_root,{},canvas,true,camera_profile)
  var flow=game.get("flow")
  var temporary=int(flow.temporary_mana[0]) if flow!=null else 0
  var options={"aspect":canvas.x/canvas.y,"permanent_mana_count":game.max_mana,"temporary_mana_count":temporary,"end_turn_enabled":game.player_turn}
@@ -43,12 +55,12 @@ func refresh():
  var counts=[game.allies.size(),game.enemies.size()]
  # Endpoints depend on source data/aspect, not the current tween position.
  if source_items.is_empty() or _layout_key.is_empty() or _layout_key[2].get("aspect",0.0)!=options.aspect:
-  source_items=Layout.recovered_items(counts[0],counts[1],options)
+  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource)
  options.mana_tray_position=_mana_tray_position(source_items.friendly_mana.tray_endpoints)
  var next_key=[counts[0],counts[1],options]
  var changed=source_items.is_empty() or next_key!=_layout_key
  if changed:
-  source_items=Layout.recovered_items(counts[0],counts[1],options)
+  source_items=Layout.recovered_items(counts[0],counts[1],options,layout_resource)
   _layout_key=next_key.duplicate(true);_projection_key.clear();layout_builds+=1
  _refresh_snapshot()
  blockers=snapshot.blockers.duplicate()

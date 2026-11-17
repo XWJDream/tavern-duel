@@ -1,0 +1,65 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/native_turn_banner.gd" id="TurnBanner"]
+
+[ext_resource type="Script" path="res://scripts/native_turn_ui.gd" id="TurnUI"]
+
+[ext_resource type="Script" path="res://scripts/native_summon_player.gd" id="Summon"]
+
+[ext_resource type="Script" path="res://scripts/native_combat_player.gd" id="Combat"]
+
+[ext_resource type="Script" path="res://scripts/native_damage_splat.gd" id="Damage"]
+
+[ext_resource type="Script" path="res://scripts/native_death.gd" id="Death"]
+
+[ext_resource type="Script" path="res://scripts/native_endgame.gd" id="Endgame"]
+
+[ext_resource type="Script" path="res://scripts/native_targeting.gd" id="Targeting"]
+
+[ext_resource type="Script" path="res://scripts/native_status.gd" id="Status"]
+
+[ext_resource type="Script" path="res://scripts/native_highlight.gd" id="Highlight"]
+
+[ext_resource type="Script" path="res://scripts/native_combat_screen_effects.gd" id="ScreenEffects"]
+
+[ext_resource type="Script" path="res://scripts/native_combat_transmission.gd" id="Transmission"]
+
+[node name="Effects" type="Node"]
+
+[node name="TurnBanner" type="Node" parent="."]
+process_mode = 4
+script = ExtResource("TurnBanner")
+
+[node name="TurnUI" type="Node" parent="."]
+process_mode = 4
+script = ExtResource("TurnUI")
+
+[node name="Summon" type="Node" parent="."]
+script = ExtResource("Summon")
+
+[node name="Combat" type="Node" parent="."]
+script = ExtResource("Combat")
+
+[node name="Damage" type="Node" parent="."]
+script = ExtResource("Damage")
+
+[node name="Death" type="Node" parent="."]
+script = ExtResource("Death")
+
+[node name="Endgame" type="Node" parent="."]
+script = ExtResource("Endgame")
+
+[node name="Targeting" type="Node" parent="."]
+script = ExtResource("Targeting")
+
+[node name="Status" type="Node" parent="."]
+script = ExtResource("Status")
+
+[node name="Highlight" type="Node" parent="."]
+script = ExtResource("Highlight")
+
+[node name="ScreenEffects" type="Node" parent="."]
+script = ExtResource("ScreenEffects")
+
+[node name="Transmission" type="Node" parent="."]
+script = ExtResource("Transmission")

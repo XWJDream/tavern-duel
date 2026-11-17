@@ -1,6 +1,7 @@
 extends Node
 ## Stage A: original perspective board rendered once behind 2.5D game actors.
 ## All visible content is moved by the host WorldPresentation, not this camera.
+@export var board_scene: PackedScene = preload("res://scenes/board/board_controller.tscn")
 var game
 var source_opening=preload("res://scripts/source_phone_board_opening.gd").new()
 const RenderResolution = preload("res://scripts/render_resolution_policy.gd")
@@ -28,9 +29,10 @@ var last_cache_gate={}
 func setup(host):
  game=host
  render_size=host.board_render_target_size
- viewport=SubViewport.new();viewport.name="OriginalBoardViewport";viewport.size=Vector2i(2,2)
- viewport.own_world_3d=true;viewport.msaa_3d=Viewport.MSAA_DISABLED;viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
- viewport.audio_listener_enable_3d=true;viewport.handle_input_locally=true;viewport.gui_disable_input=true;add_child(viewport)
+ viewport=get_node_or_null("OriginalBoardViewport")
+ if viewport==null:
+  var scene=load("res://scenes/presentation/original_board_view.tscn").instantiate()
+  viewport=scene.get_node("OriginalBoardViewport");scene.remove_child(viewport);scene.free();add_child(viewport)
  audio_enabled=host.sound_enabled and DisplayServer.get_name()!="headless"
  _request_build()
 func _request_build():
@@ -40,14 +42,17 @@ func _request_build():
 func _build_probe():
  waiting_for_cache=false;ready_cache_frames=0
  viewport.size=render_size;viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
- probe=load("res://original_board/scripts/board_probe.gd").new()
- probe.host_driven=true;probe.interaction_audio_enabled=audio_enabled;viewport.add_child(probe)
+ probe=board_scene.instantiate()
+ probe.host_driven=true;probe.interaction_audio_enabled=audio_enabled
+ if is_instance_valid(game.source_phone_layout):probe.camera_profile=game.source_phone_layout.camera_profile
+ viewport.add_child(probe)
  generation+=1
  _sync_camera_extent()
  source_opening.bind(probe)
  _sync_opening_board(0.0)
 func _sync_camera_extent():
  if not is_instance_valid(probe) or not is_instance_valid(probe.camera):return
+ if is_instance_valid(game.source_phone_layout):probe.camera_profile=game.source_phone_layout.camera_profile
  probe.refresh_source_camera(game.presentation_size)
  sync_source_camera()
 func get_texture():return viewport.get_texture() if is_instance_valid(viewport) else null

@@ -6,8 +6,8 @@ extends Node2D
 const W = 1600.0
 const H = 900.0
 const CARD_SIZE = Vector2(156, 232)
-const FRIEND_Y = 496.0
-const ENEMY_Y = 340.0
+var FRIEND_Y = 496.0
+var ENEMY_Y = 340.0
 var PLAYER_HERO = Vector2(800, 684)
 var ENEMY_HERO = Vector2(800, 158)
 const GOLD = Color("caa56a")
@@ -19,7 +19,8 @@ const RED = Color("ff6250")
 
 const CARD_FACE_SCALE = Vector2(0.975, 0.938)
 const CARD_FACE_OFFSET = Vector2(0, -7.192)
-@export var startup_mode = "normal"
+@export_enum("normal", "practice") var startup_mode = "normal"
+@export var presentation: Node
 var flow
 var rules
 var native_history_events = preload("res://scripts/native_history_events.gd").new()
@@ -183,7 +184,7 @@ var target_feedback: Dictionary = {}
 var rejections: Array = []
 var demo_caption = ""
 var scripted_pointer = false
-const PLAY_RECT = Rect2(300, 420, 1000, 200)
+var PLAY_RECT = Rect2(300, 420, 1000, 200)
 var POWER_POS = Vector2(948, 690)
 
 var native_startup_timing=preload("res://scripts/native_startup_timing.gd").new()
@@ -238,13 +239,14 @@ func get_render_resolution_audit() -> Dictionary:
 
 func _ready():
 	if face_render_mode: return
+	_ensure_presentation()
 	add_to_group("audio_shutdown_participants")
 	native_startup_timing.configure()
 	native_startup_timing.watch_game(self)
 	native_startup_timing.begin("ready_cpu")
 	_refresh_render_resolution()
 	native_startup_timing.begin("phone_layout_cpu")
-	source_phone_layout=preload("res://scripts/source_phone_layout_controller.gd").new();add_child(source_phone_layout);source_phone_layout.setup(self)
+	source_phone_layout.setup(self)
 	native_startup_timing.end("phone_layout_cpu")
 	source_projection=source_phone_layout.context
 	native_phone_hand=preload("res://scripts/native_phone_hand.gd").new();native_phone_hand.setup(self)
@@ -258,26 +260,17 @@ func _ready():
 	rules.game=self
 	flow.visuals=preload("res://scripts/classic_flow_visuals.gd").new()
 	flow.visuals.game=self
-	flow.audio=preload("res://scripts/classic_flow_audio.gd").new()
-	add_child(flow.audio)
+	flow.audio=presentation.flow_audio
 	_setup_presentation_canvases()
 	world_canvas.visible=not native_initial_loading
 	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
-	font = load("res://assets/native_cards/OriginalCards/Fonts/BlizzardGlobal__2407746389514081280.ttf")
-	title_font = load("res://assets/title.ttf")
-	stat_font = load("res://assets/original_classic_v14/Belwe-Bold-official-web.ttf")
 	rng.seed = 8372
 	headless = DisplayServer.get_name() == "headless"
-	original_board_bridge=load("res://scripts/original_board_bridge.gd").new()
-	add_child(original_board_bridge)
 	native_startup_timing.begin("board_setup_cpu")
 	original_board_bridge.setup(self)
 	native_startup_timing.end("board_setup_cpu")
-	board_sprite=Sprite2D.new();board_sprite.name="LiveOriginalBoard"
 	board_sprite.texture=original_board_bridge.get_texture()
-	board_sprite.position=Vector2(800,450);board_sprite.z_index=-100
 	board_sprite.scale=presentation_size/Vector2(board_render_target_size)
-	world_canvas.add_child(board_sprite)
 	native_startup_timing.begin("portraits_cpu")
 	_load_portraits()
 	native_startup_timing.end("portraits_cpu")
@@ -308,9 +301,8 @@ func _ready():
 	else: Input.set_mouse_mode(Input.MOUSE_MODE_HIDDEN)
 	SoundManager.set_sfx_enabled(sound_enabled)
 	native_startup_timing.begin("turn_ui_cpu")
-	if not headless:
-		native_turn_banner=load("res://scripts/native_turn_banner.gd").new();add_child(native_turn_banner);native_turn_banner.setup(self)
-		native_turn_ui=load("res://scripts/native_turn_ui.gd").new();add_child(native_turn_ui);native_turn_ui.setup(self)
+	if not headless: presentation.setup_turn_ui(self)
+
 	native_startup_timing.end("turn_ui_cpu")
 	native_startup_timing.begin("start_match_cpu")
 	start_match(startup_mode)
@@ -319,21 +311,8 @@ func _ready():
 	if not headless: _setup_spatial_presentation()
 	native_startup_timing.end("spatial_setup_cpu")
 	native_startup_timing.begin("effects_setup_cpu")
-	native_summon=load("res://scripts/native_summon_player.gd").new()
-	add_child(native_summon)
-	native_summon.setup(self)
-	native_combat=load("res://scripts/native_combat_player.gd").new();add_child(native_combat);native_combat.setup(self);combat_replay.setup(self)
-	native_damage=load("res://scripts/native_damage_splat.gd").new();add_child(native_damage);native_damage.setup(self)
-	native_death=load("res://scripts/native_death.gd").new();add_child(native_death);native_death.setup(self)
-	native_endgame=load("res://scripts/native_endgame.gd").new();add_child(native_endgame);native_endgame.setup(self)
-	native_targeting=load("res://scripts/native_targeting.gd").new();add_child(native_targeting);native_targeting.setup(self)
-	native_status=load("res://scripts/native_status.gd").new();add_child(native_status);native_status.setup(self)
-	native_highlight=load("res://scripts/native_highlight.gd").new();add_child(native_highlight);native_highlight.setup(self)
-	if not headless:
-		native_screen_effects=load("res://scripts/native_combat_screen_effects.gd").new();add_child(native_screen_effects);native_screen_effects.setup(self,native_combat.assets)
+	presentation.setup_effects(self)
 
-	if bool(ProjectSettings.get_setting("native_rope/enabled",false)):
-		native_rope_host=preload("res://source_rope/src/game_rope_host.gd").new();add_child(native_rope_host);native_rope_host.setup(self)
 	native_startup_timing.end("effects_setup_cpu")
 	native_startup_timing.end("ready_cpu")
 	native_startup_timing.mark("ready_return",{"loading":native_initial_loading,"cards":definitions.size()})
@@ -373,7 +352,7 @@ func _ensure_card_face_textures():
 			retired_native_renderers.append({"renderer":native_card_renderer,"frames":4})
 		native_card_renderer=null;card_face_textures.clear();native_cost_cache.clear();native_definition_cache.clear();native_card_loader.reset()
 	if not is_instance_valid(native_card_renderer):
-		native_card_renderer=load("res://scripts/native_card_renderer.gd").new()
+		native_card_renderer=load("res://scenes/presentation/card_renderer.tscn").instantiate()
 		add_child(native_card_renderer)
 		native_card_renderer.card_texture_ready.connect(_on_card_texture_ready)
 	var missing:Array=[]
@@ -446,11 +425,8 @@ func _fail_native_loading(message:String):
 	if is_instance_valid(native_card_renderer):native_card_renderer.process_mode=Node.PROCESS_MODE_DISABLED
 	if is_instance_valid(original_board_bridge):original_board_bridge.close()
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	native_loading_error_layer=CanvasLayer.new();native_loading_error_layer.layer=100;add_child(native_loading_error_layer)
-	var panel=ColorRect.new();panel.color=Color(0.055,0.055,0.065,1);panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);native_loading_error_layer.add_child(panel)
-	var label=Label.new();label.text="加载未完成\n\n"+message+"\n\n对局尚未开始。按 Esc 退出。";label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER;label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER;label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	if font!=null:label.add_theme_font_override("font",font)
-	label.add_theme_font_size_override("font_size",24);panel.add_child(label)
+	native_loading_error_layer=presentation.loading_error
+	presentation.show_loading_error(message,font)
 	push_error("Native loading failed: "+message)
 
 func _advance_initial_loading(dt:float):
@@ -525,23 +501,7 @@ func _sync_native_card_costs():
 
 func _setup_spatial_presentation():
 	_ensure_card_face_textures()
-	var composite_material:=ShaderMaterial.new()
-	composite_material.shader=load("res://shaders/native_scene_composite.gdshader")
-	world_canvas.material=composite_material
-	spatial_view = SubViewport.new()
-	spatial_view.name = "ClassicBoardSpatialObjects"
-	spatial_view.size = board_render_target_size if source_projection!=null else render_target_size
-	spatial_view.transparent_bg = true
-	spatial_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	spatial_view.msaa_3d = Viewport.MSAA_4X
-	add_child(spatial_view)
-	spatial_scene = load("res://scripts/classic_spatial.gd").new()
-	spatial_view.add_child(spatial_scene)
-	spatial_scene.setup(self, Vector2i(int(W), int(H)))
-	native_transmission=load("res://scripts/native_combat_transmission.gd").new();add_child(native_transmission);native_transmission.setup(spatial_view,spatial_scene)
-	var copy:=BackBufferCopy.new();copy.name="PreSpatialBackgroundCopy";copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;world_canvas.add_child(copy)
-	spatial_post=Node2D.new();spatial_post.name="PostSpatialCanvas";spatial_post.material=native_transmission.make_composite_material();world_canvas.add_child(spatial_post)
-	spatial_post.draw.connect(_draw_post_spatial)
+	presentation.setup_spatial(self)
 
 func _load_portraits():
 	portraits.clear();raw_portraits.clear();missing_portrait_indices.clear()
@@ -2150,14 +2110,15 @@ func _presentation_boards() -> Array:
 		boards=[allies.duplicate(),enemies];boards[0].insert(int(pending_battlecry.insertion),pending_battlecry.unit)
 	return native_damage.append_dying(boards) if is_instance_valid(native_damage) else boards
 
+func _ensure_presentation():
+	if not is_instance_valid(presentation):
+		# Script-only fixtures use the same composition as the production scene.
+		presentation=load("res://scenes/presentation/match_presentation.tscn").instantiate()
+		add_child(presentation)
+	presentation.bind(self)
+
 func _setup_presentation_canvases():
-	world_canvas=Node2D.new();world_canvas.name="WorldPresentation";add_child(world_canvas)
-	world_canvas.draw.connect(_draw_world)
-	world_canvas.position=presentation_offset
-	fixed_layer=CanvasLayer.new();fixed_layer.name="CompatibilityScreenOverlay";fixed_layer.layer=2;add_child(fixed_layer)
-	fixed_canvas=Node2D.new();fixed_canvas.name="FixedCursorAndHints";fixed_canvas.visibility_layer=2;fixed_layer.add_child(fixed_canvas)
-	fixed_canvas.draw.connect(_draw_fixed_overlay)
-	fixed_canvas.position=presentation_offset
+	presentation.connect_canvases(self)
 
 func screen_to_board(point:Vector2)->Vector2:
 	return world_canvas.global_transform.affine_inverse()*point if is_instance_valid(world_canvas) else point
@@ -2226,13 +2187,11 @@ func _draw_fixed_overlay():
 	_draw_top_labels()
 	_draw_overlays()
 	draw_target.draw_set_transform(Vector2.ZERO)
-	if not headless and not touch_input_active and not _is_aiming():
-		var cursor_key="hearthstone-grab" if drag_index>=0 else ("hearthstone-click" if mouse_down else "hearthstone-cursor")
-		draw_target.draw_texture_rect(classic_ui[cursor_key],Rect2((board_to_screen(pointer) if scripted_pointer or demo_mode else screen_pointer)-presentation_offset-Vector2(10,2),Vector2(32,32)),false)
+	if is_instance_valid(presentation):presentation.update_cursor(self)
 
 func _draw_board():
-	# One live texture under WorldPresentation; no screenshot fallback or fake corner glows.
-	if is_instance_valid(board_sprite):board_sprite.position=Vector2(800,450)
+	# The live board sprite and its position belong to match_presentation.tscn.
+	pass
 
 func _draw_top_labels():
 	if source_projection!=null:

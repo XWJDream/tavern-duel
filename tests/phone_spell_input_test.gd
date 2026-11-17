@@ -2,8 +2,12 @@ extends SceneTree
 const Hits=preload("res://scripts/native_phone_input_hitboxes.gd")
 const Spell=preload("res://scripts/native_phone_spell_input.gd")
 class Flow:
+ var draw_ticket=0
  func accepts_actions():return true
- func opponent_draw(_key,_burned):pass
+ func next_draw_ticket()->int:
+  draw_ticket+=1
+  return draw_ticket
+ func opponent_draw(_key,_burned,_deck_count=0,_ticket=-1):pass
 class Rules:
  var needs=true
  func needs_target(_key):return needs

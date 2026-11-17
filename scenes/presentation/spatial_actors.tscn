@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/classic_spatial.gd" id="1_spatial"]
+[ext_resource type="PackedScene" path="res://scenes/presentation/spatial_rig.tscn" id="2_rig"]
+
+[node name="ClassicSpatialMinions" type="Node3D"]
+script = ExtResource("1_spatial")
+
+[node name="WorldRig" parent="." instance=ExtResource("2_rig")]

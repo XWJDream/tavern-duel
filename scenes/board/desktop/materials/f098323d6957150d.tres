@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://original_board/shaders/source_diffuse_color.gdshader" id="1_o24w4"]
+[ext_resource type="Texture2D" path="res://scenes/board/desktop/textures/48a198d3ab6a5981.res" id="2_44fjy"]
+
+[resource]
+resource_local_to_scene = true
+resource_name = "MOP_MillWheel"
+render_priority = 0
+shader = ExtResource("1_o24w4")
+shader_parameter/_SourceTargetUNorm = null
+shader_parameter/_MainTex = ExtResource("2_44fjy")
+shader_parameter/_MainTex_ST = Vector4(1, 1, 0, 0)
+shader_parameter/_Color = Vector4(0.8980392, 0.8980392, 0.8980392, 1)
+shader_parameter/_LightingBlend = null
+shader_parameter/_UnitySHW = Vector3(0.85294116, 0.8341263, 0.8341263)
+shader_parameter/_MainLightColor = Vector3(0.275, 0.24233764, 0.18549019)
+shader_parameter/_MainLightPosition = Vector4(0.5749193, 0.7460574, 0.33595565, 0)
+shader_parameter/_UnityLightDataZ = 1.0
+shader_parameter/_SourceAdditionalCount = 0
+shader_parameter/_AdditionalLightsPosition = null
+shader_parameter/_AdditionalLightsColor = null
+shader_parameter/_AdditionalLightsAttenuation = null
+shader_parameter/_AdditionalLightsSpotDir = null
+shader_parameter/_GodotToSourceWorld = null

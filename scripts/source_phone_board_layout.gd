@@ -2,10 +2,22 @@ extends RefCounted
 ## Source-world -> existing logical canvas contract. Never guesses missing anchors.
 ## Caller supplies verified source poses/collider geometry; source camera gate stays
 ## closed until the complete snapshot and every draw/input consumer are migrated.
-static var _source_cache:Dictionary={}
-static func source_json(path:String)->Dictionary:
- if not _source_cache.has(path):_source_cache[path]=JSON.parse_string(FileAccess.get_file_as_string(path))
+const DEFAULT_LAYOUT = preload("res://resources/layout/phone_board_layout.tres")
+static var _source_cache: Dictionary = {}
+# Compatibility entry point for mana consumers. Data comes from native Resources.
+static func source_json(path: String, profile: Resource = DEFAULT_LAYOUT) -> Dictionary:
+ return source_data(path,profile)
+static func source_data(path: String, profile: Resource = DEFAULT_LAYOUT) -> Dictionary:
+ if profile != DEFAULT_LAYOUT: return _profile_data(path, profile)
+ if not _source_cache.has(path): _source_cache[path] = _profile_data(path, profile)
  return _source_cache[path]
+static func _profile_data(path: String, profile: Resource) -> Dictionary:
+ match path:
+  SOURCE_PATH: return profile.zone_data()
+  VISUAL_PATH: return profile.visual_data()
+  INTERACTION_PATH: return profile.interaction_data()
+ push_error("Unknown board layout dataset: " + path)
+ return {}
 const REQUIRED=["friendly_hero","opposing_hero","friendly_power","opposing_power","friendly_play","opposing_play","end_turn","friendly_mana","opposing_mana","friendly_deck","opposing_deck"]
 const CameraPolicy=preload("res://scripts/source_board_camera_policy.gd")
 const REFLECTION=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)
@@ -77,7 +89,8 @@ static func normal_slots(row:Dictionary,count:int,moused_over_slot:int=-1)->Arra
  return result
 const VISUAL_PATH="res://original_board/references/phone_actor_visual_bounds.json"
 const INTERACTION_PATH="res://original_board/references/phone_interaction_runtime.json"
-static func matrix(a:Array)->Transform3D:
+static func matrix(a)->Transform3D:
+ if a is Transform3D:return a
  return Transform3D(Basis(Vector3(a[0][0],a[1][0],a[2][0]),Vector3(a[0][1],a[1][1],a[2][1]),Vector3(a[0][2],a[1][2],a[2][2])),Vector3(a[0][3],a[1][3],a[2][3]))
 static func pose_fields(t:Transform3D)->Dictionary:
  return {"source_pose":t,"source_world_position":t.origin,"source_rotation":t.basis.orthonormalized().get_rotation_quaternion(),"source_scale":t.basis.get_scale()}
@@ -93,16 +106,16 @@ static func collider_corners(pose:Transform3D,colliders:Array)->Array:
   if collider.is_trigger or not collider.serialized_enabled:continue
   result.append_array(box_corners(pose*matrix(collider.relative_matrix),vector(collider.local_center),vector(collider.local_size)))
  return result
-static func visual_corners(pose:Transform3D,profile:String)->Array:
- var data=source_json(VISUAL_PATH);var result=[]
+static func visual_corners(pose:Transform3D,profile:String,layout:Resource=DEFAULT_LAYOUT)->Array:
+ var data=source_data(VISUAL_PATH,layout);var result=[]
  for mesh in data.profiles[profile]:
   result.append_array(box_corners(pose*matrix(mesh.actor_relative_matrix),vector(mesh.mesh_local_bounds.center),vector(mesh.mesh_local_bounds.size)))
  return result
-static func recovered_items(friendly_count:int,opposing_count:int,options:Dictionary={})->Dictionary:
+static func recovered_items(friendly_count:int,opposing_count:int,options:Dictionary={},profile:Resource=DEFAULT_LAYOUT)->Dictionary:
  # Ordinary classic/default hero frame and no additional power subzones.
  # options can explicitly reject unsupported modes rather than silently using these poses.
- var source=source_json(SOURCE_PATH)
- var interaction=source_json(INTERACTION_PATH);var result={}
+ var source=source_data(SOURCE_PATH,profile)
+ var interaction=source_data(INTERACTION_PATH,profile);var result={}
  var actor_keys={"hero":"Card_Play_Hero:-2507336562026496370","power":"Card_Play_HeroPower:-8408782285185036916","minion":"Card_Play_Ally:7379369862269225637"}
  for key in ROW_NAMES:
   var name=ROW_NAMES[key];var row:Dictionary=source.rows[name]
@@ -117,11 +130,11 @@ static func recovered_items(friendly_count:int,opposing_count:int,options:Dictio
    if options.get("reserved_slot",false) or options.get("do_not_sort_cards",false) or options.get("play_zone_override",false):item.blockers.append("Non-resting play layout needs explicit source branch")
    for point in item.slots_world:
     var actor_pose=Transform3D(pose.basis.orthonormalized().scaled(vector(row.phone_card_target_scale)),point)
-    var actor=pose_fields(actor_pose);actor.hit_polygon_world=collider_corners(actor_pose,interaction.colliders[actor_keys.minion]);actor.visual_polygon_world=visual_corners(actor_pose,"minion_in_play");item.actors.append(actor)
+    var actor=pose_fields(actor_pose);actor.hit_polygon_world=collider_corners(actor_pose,interaction.colliders[actor_keys.minion]);actor.visual_polygon_world=visual_corners(actor_pose,"minion_in_play",profile);item.actors.append(actor)
   elif key.ends_with("_hero") or key.ends_with("_power"):
    var kind="hero" if key.ends_with("_hero") else "power"
    item.hit_polygon_world=collider_corners(pose,interaction.colliders[actor_keys[kind]])
-   item.visual_polygon_world=visual_corners(pose,"hero_in_play" if kind=="hero" else "hero_power")
+   item.visual_polygon_world=visual_corners(pose,"hero_in_play" if kind=="hero" else "hero_power",profile)
    if kind=="hero" and options.get("custom_hero_frame",false):item.blockers.append("Custom hero frame offset not supplied")
    if kind=="power" and options.get("additional_power_subzones",false):item.blockers.append("Additional-power alternate pose not selected")
   elif key=="end_turn":
@@ -132,12 +145,12 @@ static func recovered_items(friendly_count:int,opposing_count:int,options:Dictio
   else:
    item.interactive=false # Deck zone anchors are visual/draw endpoints, not guessed hit boxes.
   item.merge(pose_fields(pose));result[key]=item
- result.merge(recovered_mana_items(options))
+ result.merge(recovered_mana_items(options,profile))
  return result
 
-static func recovered_mana_items(options:Dictionary={})->Dictionary:
+static func recovered_mana_items(options:Dictionary={},profile:Resource=DEFAULT_LAYOUT)->Dictionary:
  # Mana-only callers must not rebuild every hero/play zone and hit polygon.
- var interaction=source_json(INTERACTION_PATH);var result:Dictionary={}
+ var interaction=source_data(INTERACTION_PATH,profile);var result:Dictionary={}
  # Mana counters are display-only. Their matrices are source prefab bindings.
  for side in ["friendly","opposing"]:
   var data=interaction.mana[side+"_large_resource"];var pose=matrix(data.root_world_matrix)

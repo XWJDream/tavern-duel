@@ -13,8 +13,16 @@ var burn_active=false
 var history: Array=[]
 
 func _ready():
-	for i in range(3):
-		var voice=AudioStreamPlayer.new();voice.bus=&"SFX";voice.volume_db=-7;add_child(voice);voices.append(voice)
+	# Script-only fixtures use the same authored voice scene as production.
+	var voice_root = get_node_or_null("Voices")
+	if voice_root == null:
+		var scene = load("res://scenes/presentation/flow_audio.tscn").instantiate()
+		voice_root = scene.get_node("Voices")
+		scene.remove_child(voice_root)
+		scene.free()
+		add_child(voice_root)
+	for voice in voice_root.get_children():
+		voices.append(voice)
 	voices[1].finished.connect(func():
 		if burn_active and SoundManager.sfx_enabled: voices[1].play()
 	)

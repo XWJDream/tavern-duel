@@ -9,6 +9,7 @@ class Host extends Node:
  var mana=6
  var player_turn=true
  var interaction_state=Interaction.IDLE
+ var pending_battlecry={}
  var preview_index=0
  var allies=[]
  var enemies=[]

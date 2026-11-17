@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[node name="MinionActor" type="Node3D"]
+
+[node name="Projection" type="Node3D" parent="."]
+transform = Transform3D(0.78, 0, 0, 0, 0.20187885, 0.75342214, 0, 0.75342214, -0.20187885, 0, 0, 0)

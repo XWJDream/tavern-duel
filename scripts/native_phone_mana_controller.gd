@@ -201,7 +201,7 @@ func _display_records()->Array:
 func _bind_slots():
  var rows=_display_records();var mapping:Dictionary={}
  var options=_source_options()
- var source=Layout.recovered_mana_items(options).friendly_mana
+ var source=Layout.recovered_mana_items(options,_layout_resource()).friendly_mana
  var parent_pose=_source_parent_pose(options)
  for i in rows.size():
   if rows[i].slot>=0:mapping[int(rows[i].slot)]=i
@@ -263,7 +263,7 @@ func _display_snapshot(snapshot:Dictionary)->Dictionary:
  var options=_source_options()
  # Reuse the one recovered source layout function for the loaded source lists;
  # logical counts may already include prefabs still in the original .2s queue.
- var source=Layout.recovered_mana_items(options).friendly_mana
+ var source=Layout.recovered_mana_items(options,_layout_resource()).friendly_mana
  friendly.crystals=source.crystals;result.items.friendly_mana=friendly
  var parent_pose=_source_parent_pose(options)
  hidden_crystal_poses.clear()
@@ -287,8 +287,12 @@ func _source_options()->Dictionary:
  var layout=game.get("source_phone_layout")
  if layout!=null and not layout.mana_tray.is_empty():options.mana_tray_position=layout.mana_tray.position
  return options
+func _layout_resource()->Resource:
+ var layout=game.get("source_phone_layout") if is_instance_valid(game) else null
+ var profile=layout.get("layout_resource") if is_instance_valid(layout) else null
+ return profile if profile is Resource else Layout.DEFAULT_LAYOUT
 func _source_initial_local_pose()->Transform3D:
- var interaction=Layout.source_json(Layout.INTERACTION_PATH)
+ var interaction=Layout.source_data(Layout.INTERACTION_PATH,_layout_resource())
  var gem:Dictionary=interaction.mana["ManaGemBone:7409025516337681387"]
  var q:Array=gem.local_rotation;var scale_value:Vector3=Layout.vector(gem.local_scale)
  var basis=Basis(Quaternion(q[0],q[1],q[2],q[3]))
@@ -296,7 +300,7 @@ func _source_initial_local_pose()->Transform3D:
  # LOCAL position to zero, before UpdateLayout optionally places visible gems.
  return Transform3D(Basis(basis.x*scale_value.x,basis.y*scale_value.y,basis.z*scale_value.z),Vector3.ZERO)
 func _source_parent_pose(options:Dictionary)->Transform3D:
- var interaction=Layout.source_json(Layout.INTERACTION_PATH)
+ var interaction=Layout.source_data(Layout.INTERACTION_PATH,_layout_resource())
  var gem:Dictionary=interaction.mana["ManaGemBone:7409025516337681387"]
  var local=_source_initial_local_pose();local.origin=Layout.vector(gem.local_position)
  var parent_pose:Transform3D=Layout.matrix(gem.world_matrix)*local.affine_inverse()

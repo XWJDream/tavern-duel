@@ -1,0 +1,41 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://original_board/shaders/source_split_mask.gdshader" id="1_qg36p"]
+[ext_resource type="Texture2D" path="res://scenes/board/desktop/textures/c2e7a1a1fa950427.res" id="2_3w13m"]
+
+[sub_resource type="Image" id="Image_qg36p"]
+data = {
+"data": PackedByteArray(0, 0, 0, 255),
+"format": "RGBA8",
+"height": 1,
+"mipmaps": false,
+"width": 1
+}
+
+[sub_resource type="ImageTexture" id="ImageTexture_3w13m"]
+image = SubResource("Image_qg36p")
+
+[resource]
+resource_local_to_scene = true
+resource_name = "GameplayArea_D"
+render_priority = 0
+shader = ExtResource("1_qg36p")
+shader_parameter/_SourceTargetUNorm = null
+shader_parameter/_MainTex = ExtResource("2_3w13m")
+shader_parameter/_EnemyTex = SubResource("ImageTexture_3w13m")
+shader_parameter/_EnemyMaskTex = SubResource("ImageTexture_3w13m")
+shader_parameter/_FriendlyTex = SubResource("ImageTexture_3w13m")
+shader_parameter/_FriendlyMaskTex = SubResource("ImageTexture_3w13m")
+shader_parameter/_MainTex_ST = Vector4(1, 1, 0, 0)
+shader_parameter/_Color = Vector4(1, 1, 1, 1)
+shader_parameter/_LightingBlend = null
+shader_parameter/_UnitySHW = Vector3(0.85294116, 0.8341263, 0.8341263)
+shader_parameter/_MainLightColor = Vector3(0.275, 0.24233764, 0.18549019)
+shader_parameter/_MainLightPosition = Vector4(0.5749193, 0.7460574, 0.33595565, 0)
+shader_parameter/_UnityLightDataZ = 1.0
+shader_parameter/_SourceAdditionalCount = 0
+shader_parameter/_AdditionalLightsPosition = null
+shader_parameter/_AdditionalLightsColor = null
+shader_parameter/_AdditionalLightsAttenuation = null
+shader_parameter/_AdditionalLightsSpotDir = null
+shader_parameter/_GodotToSourceWorld = null

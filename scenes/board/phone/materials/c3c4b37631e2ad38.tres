@@ -1,0 +1,28 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://original_board/shaders/source_split.gdshader" id="1_okc8x"]
+[ext_resource type="Texture2D" path="res://scenes/board/phone/textures/346236819afc2471.res" id="2_mkp74"]
+
+[resource]
+resource_local_to_scene = true
+resource_name = "TableTop-mat_STW_TableTop"
+render_priority = 0
+shader = ExtResource("1_okc8x")
+shader_parameter/_SourceTargetUNorm = null
+shader_parameter/_TopTex = ExtResource("2_mkp74")
+shader_parameter/_BotTex = ExtResource("2_mkp74")
+shader_parameter/_MiddleValue = -2.0
+shader_parameter/_BlendWidthValue = 1.2
+shader_parameter/_TopTex_ST = Vector4(1, 1, 0, 0)
+shader_parameter/_Color = Vector4(1, 1, 1, 1)
+shader_parameter/_LightingBlend = null
+shader_parameter/_UnitySHW = Vector3(0.85294116, 0.8341263, 0.8341263)
+shader_parameter/_MainLightColor = Vector3(0.275, 0.24233764, 0.18549019)
+shader_parameter/_MainLightPosition = Vector4(0.5749193, 0.7460574, 0.33595565, 0)
+shader_parameter/_UnityLightDataZ = 1.0
+shader_parameter/_SourceAdditionalCount = 0
+shader_parameter/_AdditionalLightsPosition = null
+shader_parameter/_AdditionalLightsColor = null
+shader_parameter/_AdditionalLightsAttenuation = null
+shader_parameter/_AdditionalLightsSpotDir = null
+shader_parameter/_GodotToSourceWorld = null

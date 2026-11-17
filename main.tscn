@@ -1,4 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
+
 [ext_resource type="Script" path="res://scripts/game.gd" id="1"]
-[node name="TavernDuel" type="Node2D"]
+[ext_resource type="PackedScene" path="res://scenes/presentation/match_presentation.tscn" id="2"]
+
+[node name="TavernDuel" type="Node2D" node_paths=PackedStringArray("presentation")]
 script = ExtResource("1")
+presentation = NodePath("Presentation")
+
+[node name="Presentation" parent="." instance=ExtResource("2")]

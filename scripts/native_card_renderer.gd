@@ -39,7 +39,11 @@ func vec(d): return Vector3(d.x,d.y,d.z)
 func col(d): return Color(d.r,d.g,d.b,d.a)
 func vec3color(d): return Vector3(d.r,d.g,d.b)
 func _ready():
-	texture_cache_controller=preload("res://scripts/native_card_texture_cache.gd").new();add_child(texture_cache_controller);texture_cache_controller.setup(self)
+	texture_cache_controller = get_node_or_null("TextureCache")
+	if texture_cache_controller == null:
+		texture_cache_controller = load("res://scenes/presentation/card_texture_cache.tscn").instantiate()
+		add_child(texture_cache_controller)
+	texture_cache_controller.setup(self)
 	verified_resource_sampling=JSON.parse_string(FileAccess.get_file_as_string(BASE+'source_materials/verified_resource_sampling.json')).textures
 	data=JSON.parse_string(FileAccess.get_file_as_string(BASE+'OriginalCards/card_assets.json'))
 	font=load(BASE+'OriginalCards/Fonts/BlizzardGlobal__2407746389514081280.ttf')

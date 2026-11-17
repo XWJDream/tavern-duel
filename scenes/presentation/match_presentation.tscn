@@ -1,0 +1,130 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Script" path="res://scripts/presentation/match_presentation.gd" id="script"]
+
+[ext_resource type="PackedScene" path="res://scenes/presentation/match_effects.tscn" id="effects"]
+
+[ext_resource type="PackedScene" path="res://scenes/presentation/original_board_view.tscn" id="board_view"]
+
+[ext_resource type="PackedScene" path="res://scenes/layout/source_phone_layout.tscn" id="layout"]
+
+[ext_resource type="PackedScene" path="res://scenes/presentation/flow_audio.tscn" id="audio"]
+
+[ext_resource type="PackedScene" path="res://scenes/presentation/spatial_actors.tscn" id="actors"]
+
+[ext_resource type="PackedScene" path="res://scenes/ui/loading_error.tscn" id="loading"]
+
+[ext_resource type="Script" path="res://source_rope/src/game_rope_host.gd" id="rope"]
+
+[ext_resource type="Shader" path="res://shaders/native_scene_composite.gdshader" id="composite"]
+
+[ext_resource type="FontFile" path="res://assets/native_cards/OriginalCards/Fonts/BlizzardGlobal__2407746389514081280.ttf" id="font"]
+
+[ext_resource type="FontFile" path="res://assets/title.ttf" id="title_font"]
+
+[ext_resource type="FontFile" path="res://assets/original_classic_v14/Belwe-Bold-official-web.ttf" id="stat_font"]
+
+[sub_resource type="ShaderMaterial" id="CompositeMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("composite")
+
+[node name="Presentation" type="Node" node_paths=PackedStringArray("world", "board", "background_copy", "post_spatial", "overlay", "hints", "cursor", "loading_error", "error_text", "player_hero", "enemy_hero", "hero_power", "friendly_row", "enemy_row", "layout", "board_bridge", "flow_audio", "actors_view", "actors", "rope", "turn_banner", "turn_ui", "summon", "combat", "damage", "death", "endgame", "targeting", "status", "highlight", "screen_effects", "transmission")]
+script = ExtResource("script")
+world = NodePath("WorldPresentation")
+board = NodePath("WorldPresentation/LiveOriginalBoard")
+background_copy = NodePath("WorldPresentation/PreSpatialBackgroundCopy")
+post_spatial = NodePath("WorldPresentation/PostSpatialCanvas")
+overlay = NodePath("CompatibilityScreenOverlay")
+hints = NodePath("CompatibilityScreenOverlay/FixedCursorAndHints")
+cursor = NodePath("CompatibilityScreenOverlay/FixedCursorAndHints/Cursor")
+loading_error = NodePath("LoadingError")
+error_text = NodePath("LoadingError/Backdrop/Message")
+player_hero = NodePath("LayoutAnchors/PlayerHero")
+enemy_hero = NodePath("LayoutAnchors/EnemyHero")
+hero_power = NodePath("LayoutAnchors/HeroPower")
+friendly_row = NodePath("LayoutAnchors/FriendlyRow")
+enemy_row = NodePath("LayoutAnchors/EnemyRow")
+layout = NodePath("SourcePhoneLayout")
+board_bridge = NodePath("OriginalBoard")
+flow_audio = NodePath("FlowAudio")
+actors_view = NodePath("ClassicBoardSpatialObjects")
+actors = NodePath("ClassicBoardSpatialObjects/ClassicSpatialMinions")
+rope = NodePath("Rope")
+turn_banner = NodePath("Effects/TurnBanner")
+turn_ui = NodePath("Effects/TurnUI")
+summon = NodePath("Effects/Summon")
+combat = NodePath("Effects/Combat")
+damage = NodePath("Effects/Damage")
+death = NodePath("Effects/Death")
+endgame = NodePath("Effects/Endgame")
+targeting = NodePath("Effects/Targeting")
+status = NodePath("Effects/Status")
+highlight = NodePath("Effects/Highlight")
+screen_effects = NodePath("Effects/ScreenEffects")
+transmission = NodePath("Effects/Transmission")
+body_font = ExtResource("font")
+title_font = ExtResource("title_font")
+stat_font = ExtResource("stat_font")
+
+[node name="LayoutAnchors" type="Node2D" parent="."]
+
+[node name="PlayerHero" type="Marker2D" parent="LayoutAnchors"]
+position = Vector2(800, 684)
+
+[node name="EnemyHero" type="Marker2D" parent="LayoutAnchors"]
+position = Vector2(800, 158)
+
+[node name="HeroPower" type="Marker2D" parent="LayoutAnchors"]
+position = Vector2(948, 690)
+
+[node name="FriendlyRow" type="Marker2D" parent="LayoutAnchors"]
+position = Vector2(800, 496)
+
+[node name="EnemyRow" type="Marker2D" parent="LayoutAnchors"]
+position = Vector2(800, 340)
+
+[node name="WorldPresentation" type="Node2D" parent="."]
+material = SubResource("CompositeMaterial")
+
+[node name="LiveOriginalBoard" type="Sprite2D" parent="WorldPresentation"]
+position = Vector2(800, 450)
+z_index = -100
+
+[node name="PreSpatialBackgroundCopy" type="BackBufferCopy" parent="WorldPresentation"]
+visible = false
+copy_mode = 2
+
+[node name="PostSpatialCanvas" type="Node2D" parent="WorldPresentation"]
+visible = false
+
+[node name="CompatibilityScreenOverlay" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="FixedCursorAndHints" type="Node2D" parent="CompatibilityScreenOverlay"]
+visibility_layer = 2
+
+[node name="Cursor" type="Sprite2D" parent="CompatibilityScreenOverlay/FixedCursorAndHints"]
+visible = false
+centered = false
+offset = Vector2(-10, -2)
+
+[node name="ClassicBoardSpatialObjects" type="SubViewport" parent="."]
+size = Vector2i(2, 2)
+transparent_bg = true
+msaa_3d = 2
+render_target_update_mode = 0
+
+[node name="ClassicSpatialMinions" parent="ClassicBoardSpatialObjects" instance=ExtResource("actors")]
+
+[node name="OriginalBoard" parent="." instance=ExtResource("board_view")]
+
+[node name="SourcePhoneLayout" parent="." instance=ExtResource("layout")]
+
+[node name="FlowAudio" parent="." instance=ExtResource("audio")]
+
+[node name="Effects" parent="." instance=ExtResource("effects")]
+
+[node name="LoadingError" parent="." instance=ExtResource("loading")]
+
+[node name="Rope" type="Node" parent="."]
+script = ExtResource("rope")

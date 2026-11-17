@@ -1,0 +1,20 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/board_camera.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+
+root_transform = Transform3D(1.0, 0.0, -0.0, 0.0, 1.0, -0.0, -0.0, -0.0, 1.0, 0.0, 0.0, -0.0)
+
+camera_transform = Transform3D(1.0, 0.0, -0.0, 0.0, -1.6858738272063079e-07, 0.9999999999999858, -0.0, -0.9999999999999858, -1.6858738272063079e-07, -7.71999979019165, 15.0, 4.449999809265137)
+
+field_of_view = 34.870445251464844
+
+near_clip = 1.0
+
+far_clip = 30.0
+
+aspect_anchors = PackedFloat64Array(1.5, 1.7777777910232544, 2.0399999618530273)
+
+aspect_positions = PackedVector3Array(-7.71999979019165, 17.649999618530273, 4.449999809265137, -7.71999979019165, 15.0, 4.449999809265137, -7.71999979019165, 16.100000381469727, 4.449999809265137)

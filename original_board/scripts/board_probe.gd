@@ -6,6 +6,13 @@ const PHONE_DATA_PATH='res://original_board/assets/phone/scene_phone.json'
 const PHONE_INTERACTIONS_PATH='res://original_board/assets/phone/interaction_profile.json'
 const CONFIG_PATH='res://original_board/references/minimum_scene_config.json'
 const REFLECTION=Basis(Vector3(1,0,0),Vector3(0,1,0),Vector3(0,0,-1))
+@export var build_on_ready := true
+@export var camera_profile:Resource=preload("res://resources/layout/phone_camera.tres")
+@export var desktop_scene:PackedScene=preload("res://scenes/board/desktop_board.tscn")
+@export var phone_scene:PackedScene=preload("res://scenes/board/phone_board.tscn")
+var native_scene:Node3D
+var authored_camera_transform:=Transform3D.IDENTITY
+var authored_camera_fov:=50.0
 var host_driven=false
 var phone_variant=false
 var data:Dictionary={}
@@ -45,6 +52,7 @@ static func source_transform(p,q,s):
  return Transform3D(Basis(rotation.x*s.x,rotation.y*s.y,rotation.z*s.z),source_vector(p))
 static func raw_transform(t):return source_transform(t.m_LocalPosition,t.m_LocalRotation,t.m_LocalScale)
 func _ready():
+ if not build_on_ready:return
  if host_driven:
   build_scene();set_process(false);set_process_unhandled_input(false);set_process_unhandled_key_input(false);return
  for arg in OS.get_cmdline_user_args():
@@ -54,30 +62,45 @@ func _ready():
  if not audit_path.is_empty():write_audit(audit_path)
 func build_scene():
  phone_variant=CameraPolicy.is_phone()
- var selected_path=PHONE_DATA_PATH if phone_variant else DATA_PATH
- data=JSON.parse_string(FileAccess.get_file_as_string(selected_path));config=JSON.parse_string(FileAccess.get_file_as_string(CONFIG_PATH))
- audit.board_variant={'phone':phone_variant,'data_path':selected_path,'guid':data.get('guid','9f0d73a0bf8e4c44da32b6e24707678f'),'selection':'RuntimeAssetManifest platform PHONE edge 0x40001; camera/gameplay phone gate shared','runtime_state':'Serialized source board; no new X/Y offsets'}
- if data.is_empty() or config.is_empty():audit.errors.append('Missing frozen source scene/config');return
- source_root=Node3D.new();source_root.name='OriginalMOPPhone' if phone_variant else 'OriginalMOP';add_child(source_root)
- for row in data.nodes:
-  var node=Node3D.new();node.name=_safe_name(row.name)+'__'+str(source_nodes.size());node.set_meta('source_id',row.id);node.set_meta('source_transform',row.transform_id);node.set_meta('source_layer',int(row.layer));node.set_meta('source_active_self',row.active)
-  source_nodes[row.id]=node
-  if row.parent.is_empty():source_root.add_child(node)
-  else:source_nodes[row.parent].add_child(node)
-  node.transform=source_transform(row.position,row.rotation,row.scale);node.visible=bool(row.active)
-  for c in row.components:
-   if c.type not in ['GameObject','Transform','MeshFilter','MeshRenderer','Light']:
-    audit.omitted_components.append({'id':c.id,'node':row.id,'class':c.class,'status':'Preserved source metadata; not executed in static probe'})
+ var scene:PackedScene=phone_scene if phone_variant else desktop_scene
+ if scene==null:
+  audit.errors.append('Missing Godot board scene');return
+ native_scene=scene.instantiate()
+ add_child(native_scene)
+ var definition=native_scene.definition
+ if definition==null:
+  audit.errors.append('Missing Godot board definition');return
+ data=definition.source_data.duplicate(true)
+ config=definition.camera_config.duplicate(true)
+ audit=definition.import_audit.duplicate(true)
+ audit.board_variant={'phone':phone_variant,'scene_path':scene.resource_path,'data_path':PHONE_DATA_PATH if phone_variant else DATA_PATH,'guid':data.get('guid','9f0d73a0bf8e4c44da32b6e24707678f'),'selection':'Godot PackedScene platform variant','runtime_state':'Editable native scene; source metadata retained for interaction adapters'}
+ source_root=native_scene.get_node(native_scene.geometry_path)
+ camera_root=native_scene.get_node(native_scene.camera_rig_path)
+ camera=native_scene.get_node(native_scene.camera_path)
+ source_light=native_scene.get_node(native_scene.light_path)
+ authored_camera_transform=camera.transform
+ authored_camera_fov=camera.fov
+ meshes=definition.meshes.duplicate()
+ materials=definition.materials.duplicate()
+ textures=definition.textures.duplicate()
+ _bind_scene_nodes(source_root)
+ config.lighting.directional_intensity_normal_play_target=source_light.light_energy
+ data.light.data.m_Color.r=source_light.light_color.r
+ data.light.data.m_Color.g=source_light.light_color.g
+ data.light.data.m_Color.b=source_light.light_color.b
+ if phone_variant:data.board.data.m_DirectionalLightIntensity=source_light.light_energy
+ material_factory=load('res://original_board/scripts/board_materials.gd').new()
+ material_factory.setup(self)
+ for record in audit.materials:
+  material_factory.routes[record.source_id]=record
+  var material=materials.get(record.source_id)
+  if material is ShaderMaterial:
+   material_factory.register_lighting_material(material)
+   if record.has('time'):material_factory.animated.append(material)
  if data.get('runtime_roles',{}).has('drag_plane'):
   var plane:Dictionary=data.runtime_roles.drag_plane
   set_meta('source_drag_plane_id',str(plane.node_id));set_meta('source_drag_plane_mesh_file',str(plane.mesh_file))
- _setup_camera()
- _setup_light()
- material_factory=load('res://original_board/scripts/board_materials.gd').new();material_factory.setup(self)
- for key in data.meshes:meshes[key]=_build_mesh(key)
- for key in data.materials:materials[key]=material_factory.build(key)
- for row in data.nodes:
-  for r in row.renderers:_build_renderer(row,r)
+ refresh_source_camera(get_viewport().get_visible_rect().size)
  if phone_variant:
   board_state=load('res://original_board/scripts/source_board_state.gd').new();board_state.setup(self)
  if phone_variant:
@@ -93,6 +116,7 @@ func build_scene():
   water_interactions=load('res://original_board/scripts/water_interactions.gd').new();water_interactions.name='OriginalWaterInteractions';add_child(water_interactions);water_interactions.audio_enabled=interaction_audio_enabled;water_interactions.setup(self)
  build_complete=true
  audit.compatibility=data.limitations.duplicate()
+ audit.compatibility.append('Geometry, visibility and material bindings are authored in Godot scenes; JSON is import evidence only.')
  audit.compatibility.append('Source config earlier proposed reversing triangles after reflection; corrected against native Godot PlaneMesh and exported normal/winding audit: reflect positions/normals but retain a,b,c indices.')
  audit.compatibility.append('Unity layer IDs compactly remapped into Godot 20-bit mask; original camera/light membership preserved.')
  audit.compatibility.append('Phone camera uses source aspect endpoints when phone gate is enabled; desktop compatibility camera otherwise. No new mana root offset.')
@@ -118,7 +142,7 @@ func register_source_lighting_material(mat:ShaderMaterial):
 func get_source_lighting()->Dictionary:
  return material_factory.get_source_lighting() if material_factory!=null else {}
 func _setup_phone_interactions():
- var profile=JSON.parse_string(FileAccess.get_file_as_string(PHONE_INTERACTIONS_PATH))
+ var profile=native_scene.definition.interaction_profile
  if not profile is Dictionary:
   audit.errors.append('Missing verified PHONE interaction profile');return
  for field in ['door_interaction','arch_interactions','water_particles','bush_interactions','water_interactions']:
@@ -135,25 +159,31 @@ func _mapped_mask(mask:int)->int:
  for layer in data.layer_map:
   if mask & (1<<int(layer)):result|=int(data.layer_map[layer])
  return result
+func _bind_scene_nodes(node:Node):
+ if node.has_meta('source_transform'):source_nodes[str(node.get_meta('source_id'))]=node
+ if node is MeshInstance3D and node.has_meta('source_renderer'):
+  renderer_nodes[str(node.get_meta('source_renderer'))]=node
+  meshes[str(node.get_meta('source_mesh'))]=node.mesh
+  var source_materials:Array=node.get_meta('source_materials',[])
+  for index in mini(source_materials.size(),node.mesh.get_surface_count()):
+   var material=node.get_surface_override_material(index)
+   if material!=null:materials[str(source_materials[index])]=material
+ for child in node.get_children():_bind_scene_nodes(child)
 func refresh_source_camera(canvas:Vector2):
- if is_instance_valid(camera):CameraPolicy.apply(camera,camera_root,config,canvas,CameraPolicy.is_phone())
-func _setup_camera():
- camera_root=Node3D.new();camera_root.name='OriginalBoardCameras';camera_root.transform=raw_transform(config.unity_camera_root.data);add_child(camera_root)
- camera=Camera3D.new();camera.name='OriginalMainCamera';camera_root.add_child(camera);camera.transform=raw_transform(config.unity_camera.transform)
- CameraPolicy.apply(camera,camera_root,config,get_viewport().get_visible_rect().size,CameraPolicy.is_phone())
- var c=CameraPolicy.settings(config,CameraPolicy.is_phone())
- camera.projection=Camera3D.PROJECTION_ORTHOGONAL if c.orthographic else Camera3D.PROJECTION_PERSPECTIVE
- camera.keep_aspect=Camera3D.KEEP_HEIGHT;camera.fov=float(c['field of view']);camera.near=float(c['near clip plane']);camera.far=float(c['far clip plane']);camera.cull_mask=_mapped_mask(int(c.m_CullingMask.m_Bits));camera.current=true
- var camera_source='phone-prefab:1e862adebb4fd4fca8b24249d32f8d86' if CameraPolicy.is_phone() else str(config.unity_camera.key)
- camera.set_meta('source_id',camera_source)
- var environment=Environment.new();environment.background_mode=Environment.BG_COLOR;environment.background_color=Color(0,0,0,0);environment.ambient_light_source=Environment.AMBIENT_SOURCE_DISABLED;environment.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED;environment.tonemap_mode=Environment.TONE_MAPPER_LINEAR
- camera.environment=environment
- audit.camera={'source_id':camera_source,'source_trs':CameraPolicy.phone_data().camera_transform if CameraPolicy.is_phone() else config.unity_camera.transform,'fov':camera.fov,'near':camera.near,'far':camera.far,'keep_aspect':'KEEP_HEIGHT; source vertical FOV','source_mask':c.m_CullingMask.m_Bits,'mapped_mask':camera.cull_mask,'layer_map':data.layer_map,'projection':'source perspective','source_settings':c,'runtime_status':'Phone prefab and source aspect position selected on phone; desktop compatibility otherwise. Mercenaries zoom not simulated','extra_camera_or_texture_target':false}
-func _setup_light():
- var l=data.light;var d=l.data
- source_light=DirectionalLight3D.new();source_light.name='OriginalDirectionalLight';source_nodes[l.game_object].add_child(source_light);source_light.set_meta('source_id',l.id)
- source_light.light_color=Color(d.m_Color.r,d.m_Color.g,d.m_Color.b);source_light.light_energy=float(config.lighting.directional_intensity_normal_play_target);source_light.light_cull_mask=_mapped_mask(int(d.m_CullingMask.m_Bits));source_light.shadow_enabled=false
- audit.light={'source_id':l.id,'source_settings':d,'source_transform':config.unity_light_transform,'normal_play_energy':source_light.light_energy,'serialized_energy':d.m_Intensity,'source_ambient':config.lighting.ambient_target_raw_rgba,'shadow_status':'Original shadow settings preserved; shadowmap/URP variant not implemented in unshadowed source-formula routes','shader_global_status':'MainLight direction/color translated; ambient SH projection and UnityLightData/keyword selection explicitly compatible, not recovered exact globals'}
+ if not is_instance_valid(camera):return
+ # Phone rendering and input projection share one inspector-editable profile.
+ # Desktop keeps the authored camera transform and scales only its framing.
+ if phone_variant:
+  CameraPolicy.apply(camera,camera_root,config,canvas,true,camera_profile)
+ else:
+  camera.transform=authored_camera_transform
+  camera.fov=rad_to_deg(2.0*atan(tan(deg_to_rad(authored_camera_fov)*0.5)*canvas.y/900.0))
+ camera.set_meta('source_camera_platform','phone' if phone_variant else 'desktop')
+ camera.set_meta('native_phone_registered',phone_variant)
+ camera.set_meta('source_unshaken_global_transform',camera.global_transform)
+ camera.set_meta('source_camera_shake_offset',Vector3.ZERO)
+# Compatibility importer for the legacy pumpkin interaction's lazy mesh only.
+# Static board meshes are native .res assets loaded through the PackedScene.
 func _build_mesh(key):
  var descriptor=data.meshes[key];var d=JSON.parse_string(FileAccess.get_file_as_string(descriptor.file));var mesh=ArrayMesh.new()
  var vertices=PackedVector3Array();var normals=PackedVector3Array();var uv=PackedVector2Array();var uv2=PackedVector2Array();var colors=PackedColorArray();var tangents=PackedFloat32Array()
@@ -177,19 +207,6 @@ func _build_mesh(key):
   arrays[Mesh.ARRAY_INDEX]=indices;mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);tris+=sub.size()
  audit.meshes.append({'source_id':key,'name':descriptor.name,'vertices':vertices.size(),'surfaces':mesh.get_surface_count(),'triangles':tris,'uv0_count':uv.size(),'uv1_count':uv2.size(),'normals_count':normals.size(),'colors_count':colors.size(),'source_color_divisor':color_divisor,'source_file':descriptor.file,'coordinates':'S reflection; source winding retained (a,b,c) because native Godot front-face convention has negative geometric-normal dot; raw UV, sample V flipped after ST','unsupported_channels':'UV2..7/bone channels retained in raw source file but not used by static MeshRenderer routes'})
  return mesh
-func _build_renderer(row,r):
- if not meshes.has(r.mesh):audit.errors.append('Missing mesh for renderer '+r.id);return
- var mi=MeshInstance3D.new();mi.name='SourceMeshRenderer';mi.mesh=meshes[r.mesh];source_nodes[row.id].add_child(mi);mi.layers=int(data.layer_map[str(int(row.layer))]);mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- mi.set_meta('source_renderer',r.id);mi.set_meta('source_mesh',r.mesh);mi.set_meta('source_node',row.id);mi.set_meta('source_materials',r.materials)
- var slots=[];var unsupported=false
- for i in range(mi.mesh.get_surface_count()):
-  if i>=r.materials.size():audit.errors.append('Unbound source submesh '+r.id+':'+str(i));unsupported=true;continue
-  var key=r.materials[i];var mat=materials.get(key)
-  if mat==null:unsupported=true
-  else:mi.set_surface_override_material(i,mat)
-  slots.append({'surface':i,'material':key,'route':material_factory.routes.get(key,{})})
- mi.visible=bool(r.enabled) and not unsupported;renderer_nodes[r.id]=mi
- audit.renderers.append({'source_id':r.id,'node':row.id,'node_path':str(mi.get_path()),'mesh':r.mesh,'source_enabled':r.enabled,'rendered':mi.visible,'visibility_in_tree':mi.is_visible_in_tree(),'reason':'unsupported shader/material omitted explicitly' if unsupported else 'static source MeshRenderer','source_layer':row.layer,'mapped_layer':mi.layers,'slots':slots,'source_settings':r.source_settings})
 func _process(dt):
  if host_driven:return
  advance_host(dt)
@@ -251,6 +268,5 @@ func close_probe():
  if material_factory!=null:material_factory.close()
  for controller in [water_interactions,bush_interactions,pumpkin_interaction,water_particles,kite_interactions,arch_interactions,window_lamp_interaction,door_interaction]:
   if is_instance_valid(controller):controller.close_interaction();controller.queue_free()
- if is_instance_valid(source_root):source_root.queue_free()
- if is_instance_valid(camera_root):camera_root.queue_free()
+ if is_instance_valid(native_scene):native_scene.queue_free()
  renderer_nodes.clear();source_nodes.clear();materials.clear();meshes.clear();textures.clear();material_factory=null

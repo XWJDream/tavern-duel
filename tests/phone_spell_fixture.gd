@@ -1,5 +1,5 @@
 extends "res://scripts/game.gd"
-func _ready():pass
+func _ready():sound_enabled=false # Input fixture does not exercise audio playback.
 func _process(_dt):pass
 func play_sound(_kind):pass
 func _event(_name):pass

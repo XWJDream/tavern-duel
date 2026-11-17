@@ -1,0 +1,33 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="Environment" id="Environment_pieces"]
+background_mode = 1
+background_color = Color(0, 0, 0, 0)
+ambient_light_source = 2
+ambient_light_color = Color(0.8901961, 0.89411765, 0.8901961, 1)
+ambient_light_energy = 0.33
+tonemap_mode = 0
+
+[node name="WorldRig" type="Node3D"]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_pieces")
+
+[node name="SoftWarmBoardLight" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.6806784, -0.82030475, 0)
+light_color = Color(1, 0.95686275, 0.90588236, 1)
+light_energy = 0.92
+shadow_enabled = false
+
+[node name="QuietCoolFill" type="DirectionalLight3D" parent="."]
+rotation = Vector3(0.41887903, 0.6981317, 0)
+light_color = Color(0.79607844, 0.8392157, 0.87058824, 1)
+light_energy = 0.12
+
+[node name="RegisteredTopDownCamera" type="Camera3D" parent="."]
+position = Vector3(0, 0, 30)
+projection = 1
+current = true
+size = 9.0
+near = 0.05
+far = 60.0

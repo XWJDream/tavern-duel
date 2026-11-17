@@ -1,0 +1,40 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://original_board/shaders/source_water.gdshader" id="1_w1dd1"]
+[ext_resource type="Texture2D" path="res://scenes/board/desktop/textures/803a1888f5908338.res" id="2_necy2"]
+[ext_resource type="Texture2D" path="res://scenes/board/desktop/textures/35506e18b802c7d1.res" id="3_ab5ne"]
+
+[resource]
+resource_local_to_scene = true
+resource_name = "MOP_SiloWaterNew"
+render_priority = 0
+shader = ExtResource("1_w1dd1")
+shader_parameter/_MainTex = ExtResource("2_necy2")
+shader_parameter/_MaskTex = ExtResource("3_ab5ne")
+shader_parameter/_MainTex_ST = Vector4(1, 1, 0, 0)
+shader_parameter/_Color = Vector4(0.8980392, 0.8980392, 0.8980392, 1)
+shader_parameter/_UnitySHW = Vector3(0.85294116, 0.8341263, 0.8341263)
+shader_parameter/_MainLightColor = Vector3(0.275, 0.24233764, 0.18549019)
+shader_parameter/_SourceTime = null
+shader_parameter/_Intensity = 1.39
+shader_parameter/_ScrollMainX = 4.0
+shader_parameter/_ScrollMainY = 0.0
+shader_parameter/_UVOffsetMainU = 0.0
+shader_parameter/_UVOffsetMainV = 0.0
+shader_parameter/_ScaleMainX = 1.0
+shader_parameter/_ModIntensity = 2.8
+shader_parameter/_ScrollModX = 10.46
+shader_parameter/_ScrollModY = 1.39
+shader_parameter/_ScaleModX = 2.0
+shader_parameter/_ScaleModY = 2.0
+shader_parameter/_ScrollGMaskX = 0.0
+shader_parameter/_ScrollGMaskY = 0.0
+shader_parameter/_MaskModIntensity = 1.0
+shader_parameter/_UVOffsetModMaskU = -23.4
+shader_parameter/_UVOffsetModMaskV = 0.0
+shader_parameter/_ScrollMaskX = 0.0
+shader_parameter/_ScrollMaskY = 0.0
+shader_parameter/_ScaleMaskX = 0.05
+shader_parameter/_ScaleMaskY = 1.0
+shader_parameter/_LightingBlend = 0.0
+shader_parameter/_Seed = 0.0

@@ -1,0 +1,170 @@
+[gd_resource type="Resource" load_steps=29 format=3]
+
+[ext_resource type="Script" path="res://scripts/resources/board_layout.gd" id="1"]
+
+[ext_resource type="Script" path="res://scripts/resources/board_zone.gd" id="2"]
+
+[ext_resource type="Script" path="res://scripts/resources/board_bounds.gd" id="3"]
+
+[ext_resource type="Script" path="res://scripts/resources/board_mana_layout.gd" id="4"]
+
+[sub_resource type="Resource" id="Zone_0"]
+script = ExtResource("2")
+zone_name = &"Zone_Friendly_Play"
+pose = Transform3D(0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, -7.829999998211861, -0.04758995771408081, -5.600000023841858)
+bounds = AABB(-13.350000098347664, -0.5075899660587311, -6.5200000405311584, 11.040000200271606, 0.9200000166893005, 1.840000033378601)
+max_slots = 7
+width_modifiers = PackedFloat64Array(0.25, 0.25, 0.25, 0.25, 0.2199999988079071, 0.1899999976158142, 0.15000000596046448, 0.10000000149011612)
+card_scale = Vector3(1.057999997258186, 1.057999997258186, 1.057999997258186)
+
+[sub_resource type="Resource" id="Zone_1"]
+script = ExtResource("2")
+zone_name = &"Zone_Opposing_Play"
+pose = Transform3D(0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, 0.0, 0.0, 0.0, 0.9200000166893005, -7.829999998211861, -0.04758995771408081, -3.337172508239746)
+bounds = AABB(-13.350000098347664, -0.5075899660587311, -4.257172524929047, 11.040000200271606, 0.9200000166893005, 1.840000033378601)
+max_slots = 7
+width_modifiers = PackedFloat64Array(0.25, 0.25, 0.25, 0.25, 0.2199999988079071, 0.1899999976158142, 0.15000000596046448, 0.10000000149011612)
+card_scale = Vector3(1.057999997258186, 1.057999997258186, 1.057999997258186)
+
+[sub_resource type="Resource" id="Zone_2"]
+script = ExtResource("2")
+zone_name = &"Zone_Friendly_Hero"
+pose = Transform3D(1.1340478658676147, 0.0, 0.0, 0.0, 1.1340478658676147, 0.0, 0.0, 0.0, 1.1340478658676147, -7.772582054138184, 0.005591839551925659, -8.054015159606934)
+
+[sub_resource type="Resource" id="Zone_3"]
+script = ExtResource("2")
+zone_name = &"Zone_Opposing_Hero"
+pose = Transform3D(1.149999976158142, 0.0, 0.0, 0.0, 1.149999976158142, 0.0, 0.0, 0.0, 1.149999976158142, -7.75130558013916, 0.04003235697746277, -0.9254927635192871)
+
+[sub_resource type="Resource" id="Zone_4"]
+script = ExtResource("2")
+zone_name = &"Zone_Friendly_HeroPower"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -5.7866199016571045, 0.23254823684692383, -8.090191841125488)
+
+[sub_resource type="Resource" id="Zone_5"]
+script = ExtResource("2")
+zone_name = &"Zone_Opposing_HeroPower"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -5.763999938964844, 0.004194855690002441, -1.2290000915527344)
+
+[sub_resource type="Resource" id="Zone_6"]
+script = ExtResource("2")
+zone_name = &"Zone_Friendly_Deck"
+pose = Transform3D(2.75, 0.0, 0.0, 0.0, 2.75, 0.0, 0.0, 0.0, 2.75, -0.3914961814880371, -0.5539035797119141, -6.036420822143555)
+
+[sub_resource type="Resource" id="Zone_7"]
+script = ExtResource("2")
+zone_name = &"Zone_Opposing_Deck"
+pose = Transform3D(2.75, 0.0, 0.0, 0.0, 2.75, 0.0, 0.0, 0.0, 2.75, -0.3914961814880371, -0.5539035797119141, -2.700118064880371)
+
+[sub_resource type="Resource" id="Zone_8"]
+script = ExtResource("2")
+zone_name = &"Zone_Friendly_Weapon"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -9.799999952316284, 0.12060546875, -8.112070083618164)
+
+[sub_resource type="Resource" id="Zone_9"]
+script = ExtResource("2")
+zone_name = &"Zone_Opposing_Weapon"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -9.789999961853027, 0.07078641653060913, -1.3900001049041748)
+
+[sub_resource type="Resource" id="Zone_10"]
+script = ExtResource("2")
+zone_name = &"EndTurnButton"
+pose = Transform3D(1.2000000476837158, 0.0, 0.0, 0.0, 1.2000000476837158, 0.0, 0.0, 0.0, 1.2000000476837158, -1.0536317825317383, 0.24015170335769653, -4.3593668937683105)
+
+[sub_resource type="Resource" id="Zone_11"]
+script = ExtResource("2")
+zone_name = &"ManaCrystalMgr"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -3.6741020679473877, 0.06766414642333984, -10.031439781188965)
+
+[sub_resource type="Resource" id="Zone_12"]
+script = ExtResource("2")
+zone_name = &"ManaTrayPhone"
+pose = Transform3D(1.0700000524520874, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0700000524520874, -2.9800000190734863, 5.870626926422119, -4.3405280113220215)
+
+[sub_resource type="Resource" id="Zone_13"]
+script = ExtResource("2")
+zone_name = &"ManaTrayShownBone"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -2.9800000190734863, 5.870626926422119, -4.3405280113220215)
+
+[sub_resource type="Resource" id="Zone_14"]
+script = ExtResource("2")
+zone_name = &"ManaTrayHiddenBone"
+pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, -1.0, 5.870626926422119, -4.3405280113220215)
+
+[sub_resource type="Resource" id="collider_0_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+bounds = AABB(-0.949999988079071, 0.3500000238418579, -0.5099999904632568, 1.899999976158142, 0.5, 1.0199999809265137)
+enabled = true
+trigger = false
+
+[sub_resource type="Resource" id="collider_0_1"]
+script = ExtResource("3")
+relative_pose = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+bounds = AABB(-1.2024257183074951, -0.23000019788742065, -0.7544300556182861, 2.4048514366149902, 0.4600003957748413, 1.5088601112365723)
+enabled = true
+trigger = true
+
+[sub_resource type="Resource" id="collider_1_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-1.0, 0.0, -8.742277657347586e-08, 0.0, 1.0, 0.0, 8.742277657347586e-08, 0.0, -1.0, 0.0, 0.0, 0.0)
+bounds = AABB(-0.7641506195068359, -0.18234992027282715, -0.7606654167175293, 1.5310916900634766, 0.36469992995262146, 1.529263973236084)
+enabled = true
+trigger = false
+
+[sub_resource type="Resource" id="collider_2_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-0.9099090695381165, 0.0, -2.964860176898982e-07, 0.0, 0.9099090695381165, 0.0, 2.964860176898982e-07, 0.0, -0.9099090695381165, 0.0, 0.04450000077486038, 0.0)
+bounds = AABB(-0.9889781475067139, -0.0028291940689086914, -1.0911866426467896, 1.9700000286102295, 0.13620001077651978, 2.1600000858306885)
+enabled = true
+trigger = false
+
+[sub_resource type="Resource" id="collider_3_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-1.0, 0.0, -8.742277657347586e-08, 0.0, 1.0, 0.0, 8.742277657347586e-08, 0.0, -1.0, 0.0, 0.0, -0.032747238874435425)
+bounds = AABB(-0.6995446681976318, -0.06299445778131485, -0.95819491147995, 1.3990893363952637, 0.1259889155626297, 1.9163898229599)
+enabled = true
+trigger = false
+
+[sub_resource type="Resource" id="visual_0_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-1.0, 0.0, -8.742277657347586e-08, 0.0, 1.0, 0.0, 8.742277657347586e-08, 0.0, -1.0, 0.0, 0.0, -0.032747238874435425)
+bounds = AABB(-0.7706831693649292, 0.011145021766424179, -1.0499893426895142, 1.5057759881019592, 0.15284568443894386, 1.99072265625)
+
+[sub_resource type="Resource" id="visual_1_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-0.9099090695381165, 0.0, -2.964860176898982e-07, 0.0, 0.9099090695381165, 0.0, 2.964860176898982e-07, 0.0, -0.9099090695381165, 0.0, 0.04450000077486038, 0.0)
+bounds = AABB(-0.9323286414146423, -0.039416052401065826, -1.08290433883667, 1.8584904670715332, 0.18752902001142502, 2.1203365325927734)
+
+[sub_resource type="Resource" id="visual_2_0"]
+script = ExtResource("3")
+relative_pose = Transform3D(-1.0, 0.0, -8.742277657347586e-08, 0.0, 1.0, 0.0, 8.742277657347586e-08, 0.0, -1.0, 0.0, 0.0, 0.0)
+bounds = AABB(-0.8216374516487122, -0.03298377990722656, -0.8084579110145569, 1.6431441903114319, 0.23481903970241547, 1.6311642527580261)
+
+[sub_resource type="Resource" id="Mana"]
+script = ExtResource("4")
+friendly_counter_pose = Transform3D(-2.099999634940378, 0.0, -6.842667578088481e-07, 2.0224909013389007e-31, 2.100000199247553, -6.206980108287539e-25, 6.842669416834711e-07, 1.3584670035052524e-23, -2.100000199247553, -1.3890000619787202, 0.2590000046216135, -7.386000203678015)
+friendly_counter_animation = "Source calls Resource_Large_phone_Flip with speed+1 on show and -1 on hide (time=length if0). The recovered qualitylow Resource_Large_phone hierarchy contains no Animation component/clip, so flip clip remains unresolved; do not synthesize."
+opposing_counter_pose = Transform3D(-2.0999999046325684, 0.0, -6.842668456857209e-07, 2.980408351657537e-30, 2.100000468939816, -9.146807701861956e-24, 6.842670295603673e-07, 9.146807701861956e-24, -2.1000004689398155, -14.05629993416369, 0.2656003705784603, -1.947949036009614)
+opposing_counter_animation = "Source calls Resource_Large_phone_Flip with speed+1 on show and -1 on hide (time=length if0). The recovered qualitylow Resource_Large_phone hierarchy contains no Animation component/clip, so flip clip remains unresolved; do not synthesize."
+gem_pose = Transform3D(0.6476748048344033, -0.1435860626546758, 0.0, 0.1341925753420515, 0.6053035262476354, 0.0, 0.0, 0.0, 0.663400037622452, -3.001400019644201, 5.880627155303955, -5.472624768678557)
+gem_local_position = Vector3(-0.019999999552965164, 0.010000228881835938, -1.0580343008041382)
+gem_local_rotation = Quaternion(0.0, 0.0, 0.10886688530445099, 0.9940563440322876)
+gem_local_scale = Vector3(0.6200000047683716, 0.6200000047683716, 0.6200000047683716)
+crystal_spacing = 0.33000001311302185
+tray_reference_position = Vector3(-2.9800000190734863, 5.870626926422119, -4.3405280113220215)
+tray_shown_positions = PackedVector3Array(-2.5199999809265137, 5.870626926422119, -4.3405280113220215, -2.9800000190734863, 5.870626926422119, -4.3405280113220215, -2.190000057220459, 5.870626926422119, -4.740528106689453)
+tray_hidden_positions = PackedVector3Array(-1.7599999904632568, 5.870626926422119, -4.3405280113220215, -1.2000000476837158, 5.870626926422119, -4.3405280113220215, 1.100000023841858, 5.870626926422119, -4.740528106689453)
+show_duration = 0.5
+hide_duration = 0.25
+show_ease = "easeOutExpo16 (iTween.Defaults0x060000c7)"
+hide_ease = "linear21"
+
+[resource]
+script = ExtResource("1")
+zones = Array[Resource]([SubResource("Zone_0"), SubResource("Zone_1"), SubResource("Zone_2"), SubResource("Zone_3"), SubResource("Zone_4"), SubResource("Zone_5"), SubResource("Zone_6"), SubResource("Zone_7"), SubResource("Zone_8"), SubResource("Zone_9"), SubResource("Zone_10"), SubResource("Zone_11"), SubResource("Zone_12"), SubResource("Zone_13"), SubResource("Zone_14")])
+collider_profiles = {"EndTurnButton:-4134783282888560028": [SubResource("collider_0_0"), SubResource("collider_0_1")], "Card_Play_HeroPower:-8408782285185036916": [SubResource("collider_1_0")], "Card_Play_Hero:-2507336562026496370": [SubResource("collider_2_0")], "Card_Play_Ally:7379369862269225637": [SubResource("collider_3_0")]}
+visual_profiles = {"minion_in_play": [SubResource("visual_0_0")], "hero_in_play": [SubResource("visual_1_0")], "hero_power": [SubResource("visual_2_0")]}
+end_turn_pose = Transform3D(-0.9229999780654907, 0.0, -3.0303247632447965e-07, 0.0, 0.9300000071525574, 0.0, 3.0075157725750876e-07, 0.0, -0.9300000071525574, -1.0536317825317383, 0.24015170335769653, -4.3593668937683105)
+end_turn_state_contract = "Awake0x060053c1 false. Reset0x060053c9 true only IsPastBeginPhase && IsLocalSidePlayerTurn, else false. HandleGameStart0x060053dd same enable condition. OnTurnStartManagerFinished0x060053f1 enables; OnEndTurnRequested0x060053f3 disables (except2v2). IsInputBlocked must also gate interaction."
+mana = SubResource("Mana")
