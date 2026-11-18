@@ -73,7 +73,7 @@ python3 ci/test_windows_staging.py
 
 该 runner 直接调用引擎并固定使用 `--headless`，关闭显示与音频，逐项输出 PASS，完整日志写入 `build/`。图形 smoke 是另行显式运行的工具；后台测试不会验证像素、GPU 性能或实际声音。对局只清理自己持有的 Tween，重开/退出不再中断同树其他界面的动画。
 
-本轮资源编辑正确性和生命周期改造已增加到 Android 的后台回归列表。Windows 发布准备会在独立副本中选择 Compatibility 渲染器并只启用发布所需导出插件；开发项目的 Forward+ 配置保持原值。新工作目录构建可用 `--include-untracked`，正式 CI 默认只复制 Git 跟踪文件。
+本轮资源编辑正确性和生命周期改造已增加到 Android 的后台回归列表。开发项目的桌面与移动端默认统一使用 Compatibility 渲染器，各平台布局和输入策略保持独立。Windows 发布准备也使用 Compatibility，并在独立副本中只启用发布所需导出插件。新工作目录构建可用 `--include-untracked`，正式 CI 默认只复制 Git 跟踪文件。
 
 支持运行时编辑会增加少量 revision 检查成本；同进程 A/B 中空闲布局刷新中位数约从 11.1µs 变为 23.7µs，未逐帧重建布局几何。这是局部 CPU 检查结果，不能据此推断整体 FPS 或 Android 真机性能。
 
