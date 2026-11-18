@@ -76,6 +76,7 @@ func setup(owner_game: Node, viewport_size: Vector2i = Vector2i(1600, 900)) -> v
 func _setup_world() -> void:
 	var viewport := get_viewport()
 	if viewport is SubViewport:
+		preload("res://scripts/legacy_color_domain.gd").configure(viewport)
 		viewport.own_world_3d = true
 		viewport.transparent_bg = true
 		viewport.msaa_3d = Viewport.MSAA_4X
@@ -521,10 +522,15 @@ func _make_card_piece() -> Dictionary:
 	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 	face_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_add_cached(root, "card_face", _rectangle_face(1.64, 2.42, 0.034), face_material)
+	var face_draw_material: Material = face_material
+	if preload("res://scripts/legacy_color_domain.gd").enabled():
+		var encoded_face := ShaderMaterial.new()
+		encoded_face.shader = preload("res://shaders/legacy_baked_card.gdshader")
+		face_draw_material = encoded_face
+	_add_cached(root, "card_face", _rectangle_face(1.64, 2.42, 0.034), face_draw_material)
 	var glow_mesh := _add_cached(root, "card_ready", _outline_ring(_classic_card_outline(1.025), 0.02, 0.012, 0.006), _materials.card_glow)
 	glow_mesh.visible = false
-	return {"root": root, "face_material": face_material, "glow": glow_mesh, "key": ""}
+	return {"root": root, "face_material": face_material, "face_draw_material": face_draw_material, "glow": glow_mesh, "key": ""}
 
 func _sync_card_piece(piece: Dictionary, card: Dictionary, index: int, preview: bool) -> void:
 	var root: Node3D = piece.root
@@ -574,7 +580,7 @@ func _sync_card_piece(piece: Dictionary, card: Dictionary, index: int, preview: 
 		piece.erase("source_drag")
 	var material: StandardMaterial3D = piece.face_material
 	if piece.key != str(card.key) or material.albedo_texture != game.card_face_textures.get(card.key):
-		material.albedo_texture = game.card_face_textures.get(card.key)
+		_bind_card_face_texture(piece, game.card_face_textures.get(card.key))
 		piece.key = str(card.key)
 	var definition: Dictionary = game.definitions[card.key]
 	piece.glow.visible = false # Retired homemade ring; source mesh/material owns selection.
@@ -584,9 +590,15 @@ func refresh_card_face_textures() -> void:
 	# Same card ID can now refer to a replacement renderer's ViewportTexture.
 	# Rebind even hidden/preview pieces before retiring the old SubViewports.
 	for piece in card_pieces:
-		piece.face_material.albedo_texture = game.card_face_textures.get(piece.key)
+		_bind_card_face_texture(piece, game.card_face_textures.get(piece.key))
 	if not preview_piece.is_empty():
-		preview_piece.face_material.albedo_texture = game.card_face_textures.get(preview_piece.key)
+		_bind_card_face_texture(preview_piece, game.card_face_textures.get(preview_piece.key))
+
+func _bind_card_face_texture(piece: Dictionary, texture: Texture2D) -> void:
+	piece.face_material.albedo_texture = texture
+	var draw_material: Material = piece.get("face_draw_material")
+	if draw_material is ShaderMaterial:
+		draw_material.set_shader_parameter("card_texture", texture)
 
 func _classic_card_outline(factor: float = 1.0) -> PackedVector2Array:
 	var points: PackedVector2Array=game._card_surface_outline(factor)

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, fog_disabled;
 // Original Hero/AddMultiply/AddMultiplyFXRotation. Re-extracted original OSX platform14 Metal; see rays_evidence/platform14_0.txt.
 // Unity original blend One / OneMinusSrcAlpha; preserve nonzero RGB at alpha zero.
@@ -22,6 +23,8 @@ void fragment(){
  vec4 m=texture(main_tex,vec2(UV.x,1.0-UV.y));
  vec4 f=texture(fx_tex,vec2(uv1.x,1.0-uv1.y));
  ALBEDO=f.rgb*m.rgb*original_color.rgb*original_vertex_color.rgb;
- ALPHA=f.a*m.a*(original_color.a-m.a)*original_vertex_color.a;
-
+ ALPHA=LEGACY_COVERAGE(f.a*m.a*(original_color.a-m.a)*original_vertex_color.a);
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ ALBEDO=clamp(ALBEDO,vec3(0.0),vec3(1.0));
+#endif
 }

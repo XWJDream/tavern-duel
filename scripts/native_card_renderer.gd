@@ -129,7 +129,7 @@ func card_raster_scale() -> float:
 func build_card(key: String,d: Dictionary,portrait: Texture2D)->Texture2D:
 	if cards.has(key):return cards[key].get('cached_output',cards[key].get('output_viewport',cards[key].viewport).get_texture())
 	var minion=d.kind=='minion';var prof=profiles['minion_in_hand' if minion else 'spell_in_hand']
-	var vp=SubViewport.new();vp.name='NativeCard_'+key;vp.size=Vector2i(Vector2(328,484)*card_raster_scale());vp.transparent_bg=true;vp.own_world_3d=true;vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS;vp.msaa_3d=Viewport.MSAA_2X;add_child(vp)
+	var vp=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(vp);vp.name='NativeCard_'+key;vp.size=Vector2i(Vector2(328,484)*card_raster_scale());vp.transparent_bg=true;vp.own_world_3d=true;vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS;vp.msaa_3d=Viewport.MSAA_2X;add_child(vp)
 	var root=Node3D.new();vp.add_child(root);root.scale.z=-1
 	var nodes={}
 	for n in prof.nodes:
@@ -310,7 +310,7 @@ func _sync_card_mask(key):
 	for child in source.get_children():
 		var copy=child.duplicate();mask.add_child(copy);_convert_card_mask(copy)
 func _source_alpha_card(color_rt,key):
-	var mask=SubViewport.new();mask.size=color_rt.size;mask.transparent_bg=true;mask.own_world_3d=true;mask.msaa_3d=color_rt.msaa_3d;mask.render_target_update_mode=SubViewport.UPDATE_ALWAYS;add_child(mask)
+	var mask=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(mask);mask.size=color_rt.size;mask.transparent_bg=true;mask.own_world_3d=true;mask.msaa_3d=color_rt.msaa_3d;mask.render_target_update_mode=SubViewport.UPDATE_ALWAYS;add_child(mask)
 	var merged=SubViewport.new();merged.size=color_rt.size;merged.transparent_bg=true;merged.disable_3d=true;merged.render_target_update_mode=SubViewport.UPDATE_ALWAYS;add_child(merged)
 	var rect=ColorRect.new();rect.size=merged.size;var mat=ShaderMaterial.new();mat.shader=load(BASE+'source_alpha_merge.gdshader');mat.set_shader_parameter('rgb_rt',color_rt.get_texture());mat.set_shader_parameter('mask_rt',mask.get_texture());rect.material=mat;merged.add_child(rect)
 	cards[key].card_blend_targets={'rgb':color_rt,'mask':mask,'merged':merged};cards[key].output_viewport=merged
@@ -521,7 +521,7 @@ func _add_labels(nodes,prof,d,key):
 				fs-=1;width=0.0
 				for line in lines:width=maxf(width,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x)
 			label.font_size=fs;cards[key].description_size=fs
-		label.outline_size=0 if not spec.outline else 5;label.modulate=col(spec.color);label.outline_modulate=col(spec.outlineColor);label.no_depth_test=true;label.billboard=BaseMaterial3D.BILLBOARD_ENABLED;label.render_priority=20;nodes[spec.nodeId].add_child(label)
+		label.outline_size=0 if not spec.outline else 5;label.modulate=col(spec.color);label.outline_modulate=col(spec.outlineColor);preload("res://scripts/legacy_color_domain.gd").configure_label(label);label.no_depth_test=true;label.billboard=BaseMaterial3D.BILLBOARD_ENABLED;label.render_priority=20;nodes[spec.nodeId].add_child(label)
 		_audit_text(key,text,label.font)
 		if spec.role=='cost':cards[key].cost_label=label
 func _bind_verified_texture(material: ShaderMaterial, parameter: String, texture: Texture2D):
@@ -843,21 +843,27 @@ func _power_source_surface_material(md: Dictionary, main_texture: Texture2D) -> 
 	# Hero_Multiply_Multiply blob1/blob3 (texture + lit vertexColor*Color, DstColor Zero).
 	# Godot light inputs remain an explicit scene-light compatibility bridge, not Unity globals.
 	shader.code="""shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, fog_disabled, cull_back;
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST=vec4(1.0,1.0,0.0,0.0);
 uniform float _LightingBlend=1.0;
-uniform vec4 _Color=vec4(1.0);
+uniform vec4 _Color LEGACY_COLOR_VALUE=vec4(1.0);
 uniform vec3 _UnitySHW=vec3(1.0);
 uniform vec3 _MainLightColor=vec3(0.0);
 uniform vec3 _MainLightDirection=vec3(0.0,1.0,0.0);
 uniform vec3 _AdditionalLightContribution=vec3(0.0);
 varying vec3 source_world_normal;
 vec3 bridge(vec3 c){
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0);vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++){vec3 m=(lo+hi)*0.5;vec3 y=m*(m*(m*0.305306011+0.682171111)+0.012522878);vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);}
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 void vertex(){source_world_normal=MODEL_NORMAL_MATRIX*NORMAL;}
 void fragment(){

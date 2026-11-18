@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 // Output-merger compatibility input, not part of the original shader formula.
 // Same-build default camera and RTT use LDR/UNorm; explicit float targets may disable.
@@ -16,6 +17,9 @@ vec3 source_sh_gamma() {
  return clamp(pow(abs(_UnitySHW),vec3(0.416666657))*1.05499995-vec3(0.0549999997),vec3(0.0),vec3(1.0));
 }
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -24,6 +28,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 // resources.assets:160 Hidden/R2TAlphaClip. SrcAlpha/OneMinusSrcAlpha, LEqual, Cull Off.
 // _Cutoff is an EXPONENT, not a clip/discard threshold.
@@ -40,5 +46,5 @@ void fragment() {
  // D3D UNorm clamps source RGBA before blend factors, not after premultiplication.
  if (_SourceTargetUNorm) { result=clamp(result,vec4(0.0),vec4(1.0)); }
  ALBEDO = source_backend_inverse(clamp(result.rgb, vec3(0.0), vec3(1.0)));
- ALPHA = result.a;
+ ALPHA=LEGACY_COVERAGE(result.a);
 }

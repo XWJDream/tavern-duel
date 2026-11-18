@@ -84,6 +84,6 @@ func run():
  print("HAND_SAME_PARENT_PROJECTION_PASS max_error_pixels=",max_error,"; duplicate and mixed card instances isolated")
  var shader_source=FileAccess.get_file_as_string("res://shaders/native_hand_highlight.gdshader")
  assert(shader_source.contains("ALBEDO=source_backend_inverse(result.rgb)"))
- assert(shader_source.contains("uniform sampler2D _MainTex : source_color"))
- assert(shader_source.contains("uniform sampler2D _FlareTex : source_color"))
+ assert(shader_source.contains("uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR"))
+ assert(shader_source.contains("uniform sampler2D _FlareTex : LEGACY_SOURCE_COLOR"))
  spatial.free();renderer.free();view.queue_free();host.queue_free();quit()

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled;
 // Output-merger compatibility input, not part of the original shader formula.
 // Same-build default camera and RTT use LDR/UNorm; explicit float targets may disable.
@@ -8,7 +9,7 @@ uniform bool _SourceTargetUNorm = true;
 // Mesh UV and ST must already be Y-conjugated by the existing native asset adapter.
 // Original texture state: trilinear, repeat U/V/W, mip bias -0.5, one mip only.
 // Use bilinear without generated mip levels. _GlobalMipBias has no effect at one level.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST = vec4(1.0, 1.0, 0.0, 0.0);
 uniform float _GlobalMipBias = 0.0;
 uniform float _LightingBlend = 0.0;
@@ -22,6 +23,9 @@ vec3 source_sh_gamma() {
 }
 // Reuse the existing native_cards verified GL color bridge, separated from original formula.
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -30,6 +34,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 // Hero/Unlit_Transparent, path ID -1939901832466623549.
 // Source: SrcAlpha OneMinusSrcAlpha in BOTH RGB and alpha; ZTest LEqual,
@@ -45,5 +51,5 @@ void fragment() {
  // Output-merger UNorm conversion is separate from the recovered shader arithmetic.
  if (_SourceTargetUNorm) { result=clamp(result,vec4(0.0),vec4(1.0)); }
  ALBEDO=source_backend_inverse(clamp(result.rgb,vec3(0.0),vec3(1.0)));
- ALPHA=result.a;
+ ALPHA=LEGACY_COVERAGE(result.a);
 }

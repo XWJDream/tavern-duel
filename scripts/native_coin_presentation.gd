@@ -18,7 +18,7 @@ func setup(host):
  game=host
  camera_config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
  var config=camera_config
- viewport=SubViewport.new();viewport.name="SourceCoinViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED;add_child(viewport)
+ viewport=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(viewport);viewport.name="SourceCoinViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED;add_child(viewport)
  camera_root=Node3D.new();camera_root.transform=BoardProbe.raw_transform(config.unity_camera_root.data);viewport.add_child(camera_root)
  camera=Camera3D.new();camera_root.add_child(camera);camera.transform=BoardProbe.raw_transform(config.unity_camera.transform)
  var c=config.unity_camera.data
@@ -32,7 +32,7 @@ func setup(host):
  transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(viewport,player)
  background_copy=BackBufferCopy.new();background_copy.name="PreSourceCoinBackgroundCopy";background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;background_copy.z_index=5;game.world_canvas.add_child(background_copy)
  process_priority=100 # Run after host source/card/gather animation updates.
- sprite=Sprite2D.new();sprite.name="SourceCoinPresentation";sprite.texture=viewport.get_texture();sprite.visible=false;sprite.z_index=5;game.world_canvas.add_child(sprite)
+ sprite=Sprite2D.new();sprite.name="SourceCoinPresentation";sprite.texture=transmission.get_color_texture();sprite.visible=false;sprite.z_index=5;game.world_canvas.add_child(sprite)
  sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2)
  refresh_layout()
  set_active(false)

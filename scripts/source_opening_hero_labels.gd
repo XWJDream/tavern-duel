@@ -62,9 +62,10 @@ func _attach_available() -> void:
    label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
    label.modulate = Curves.color(raw.m_TextColor)
    label.outline_modulate = Curves.color(raw.m_OutlineColor)
+   preload("res://scripts/legacy_color_domain.gd").configure_label(label)
    label.outline_size = int(round(float(raw.m_OutlineSize)))
    label.render_priority = int(raw.m_RenderQueue)
-   label.outline_render_priority = label.render_priority
+   label.outline_render_priority = maxi(-128,label.render_priority-1)
    label.shaded = false
    label.double_sided = true
    label.billboard = BaseMaterial3D.BILLBOARD_DISABLED

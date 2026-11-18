@@ -1,4 +1,5 @@
 shader_type canvas_item;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix;
 // Exact selected rich-text outline SAMPLE ALGEBRA, not a complete Label renderer port.
 // Source: original Metal shader -439991501706543190; see outline_metal_excerpt.txt.
@@ -8,8 +9,8 @@ uniform vec4 source_main_st = vec4(1.0,1.0,0.0,0.0);
 uniform float outline_texels = 3.0;
 uniform bool outline_enabled = true;
 uniform bool alpha_mask_pass = false;
-uniform vec4 text_tint : source_color = vec4(1.0);
-uniform vec4 outline_color : source_color = vec4(0.0,0.0,0.0,1.0);
+uniform vec4 text_tint : LEGACY_EXISTING_COLOR = vec4(1.0);
+uniform vec4 outline_color : LEGACY_EXISTING_COLOR = vec4(0.0,0.0,0.0,1.0);
 uniform float source_mip_bias = 0.0;
 varying vec4 raw_vertex_color;
 void vertex() { raw_vertex_color = COLOR; }

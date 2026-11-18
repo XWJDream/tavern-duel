@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_always, cull_back, fog_disabled;
 // Original Windows build37.0.0.255130.254477 globalgamemanagers.assets:26
 // Hidden/ScreenEffectsMask pass5 GlowPrepass: original output RGBA=(0,0,0,0).

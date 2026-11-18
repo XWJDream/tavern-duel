@@ -48,9 +48,10 @@ def release_project(text: str) -> str:
     application = text[bounds[0]:bounds[1]] if bounds else ""
     if not re.search(r'(?m)^run/main_scene="res://main.tscn"[ \t]*$', application):
         raise ValueError("Windows release requires the production main.tscn")
-    # The development project uses Forward+. Windows release policy is explicit,
+    # The development project uses Mobile. Windows release policy is explicit,
     # and only this disposable staging copy changes rendering methods.
     text = project_value(text, "rendering", "renderer/rendering_method", '"gl_compatibility"')
+    text = project_value(text, "rendering", "renderer/rendering_method.mobile", '"gl_compatibility"')
     return project_value(text, "editor_plugins", "enabled", f'PackedStringArray("{EXPORT_PLUGIN}")')
 
 

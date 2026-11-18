@@ -115,6 +115,9 @@ func base_material_values(tx):
   assert(mirrored.albedo_texture==source.albedo_texture)
   assert(mirrored.shading_mode==BaseMaterial3D.SHADING_MODE_UNSHADED and not mirrored.emission_enabled)
   var color=source.albedo_color if source.blend_mode==BaseMaterial3D.BLEND_MODE_MUL else Color(0,0,0,source.albedo_color.a)
+  if source.blend_mode==BaseMaterial3D.BLEND_MODE_MUL and preload("res://scripts/legacy_color_domain.gd").enabled():
+   var linear=color.srgb_to_linear()
+   color=Color(linear.r*2,linear.g*2,linear.b*2,color.a).linear_to_srgb()
   assert(mirrored.albedo_color==color)
   for property in source.get_property_list():
    if (int(property.usage)&PROPERTY_USAGE_STORAGE)==0 or property.name in ["next_pass","resource_path","resource_name","script","shading_mode","emission_enabled","albedo_color"]:continue

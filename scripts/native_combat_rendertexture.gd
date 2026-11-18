@@ -8,6 +8,7 @@ const Curves = preload("res://scripts/native_summon_curves.gd")
 const BLOOM = preload("res://shaders/native_combat_r2t_bloom.gdshader")
 const BLUR = preload("res://shaders/native_combat_r2t_blur.gdshader")
 const COMBINE = preload("res://shaders/native_combat_r2t_combine.gdshader")
+const ColorDomain = preload("res://scripts/legacy_color_domain.gd")
 const SOURCE_TO_CAPTURE := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.UP)
 const EPSILON := 0.00001
 static var offscreen_sequence := 0
@@ -160,7 +161,7 @@ func _build_entry(record: Dictionary, owner_key: String, source_key: String) -> 
 func _capture(entry: Dictionary, size: Vector2i, clear: Color, label: String) -> Dictionary:
 	var result: Dictionary = {"label":label,"mirrors":{},"size":size}
 	for kind in ["color","alpha"]:
-		var view := SubViewport.new(); view.name=label+"_"+kind
+		var view := SubViewport.new(); ColorDomain.configure_capture(view); view.name=label+"_"+kind
 		view.size=size; view.own_world_3d=true; view.transparent_bg=false
 		view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 		view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
@@ -168,8 +169,7 @@ func _capture(entry: Dictionary, size: Vector2i, clear: Color, label: String) ->
 		root.add_child(view)
 		var env := WorldEnvironment.new(); env.environment=Environment.new()
 		env.environment.background_mode=Environment.BG_COLOR
-		env.environment.background_color=Color(clear.r,clear.g,clear.b,1) if kind=="color" else Color(clear.a,clear.a,clear.a,1)
-		env.environment.tonemap_mode=Environment.TONE_MAPPER_LINEAR
+		ColorDomain.configure_capture_environment(env.environment,Color(clear.r,clear.g,clear.b,1) if kind=="color" else Color(clear.a,clear.a,clear.a,1))
 		view.add_child(env)
 		var geometry := Node3D.new(); geometry.name="GeometryOnly"; view.add_child(geometry)
 		var camera := Camera3D.new(); camera.name="OriginalOrthoCamera"; view.add_child(camera)
@@ -178,6 +178,7 @@ func _capture(entry: Dictionary, size: Vector2i, clear: Color, label: String) ->
 	var combine := _pass(entry,size,COMBINE,result.color.view.get_texture(),label+"_RGBA")
 	combine.material.set_shader_parameter("_AlphaTex",result.alpha.view.get_texture())
 	combine.material.set_shader_parameter("_AddAlpha",false)
+	combine.material.set_shader_parameter("_LegacyBoundedCapture",ColorDomain.enabled())
 	result.combined=combine.view.get_texture()
 	entry.captures.append(result)
 	return result
@@ -245,13 +246,15 @@ func _plane_culling(material: Material, entry: Dictionary) -> Material:
 		material.shader=_capture_shader(material.shader,true)
 	return material
 
-func _capture_shader(shader: Shader, reverse_cull: bool) -> Shader:
-	if not reverse_cull:return shader
-	var id:=shader.get_instance_id()
+func _capture_shader(shader: Shader, reverse_cull: bool, bounded_capture: bool = false) -> Shader:
+	if not reverse_cull and not bounded_capture:return shader
+	var id:=str(shader.get_instance_id())+":"+str(reverse_cull)+":"+str(bounded_capture)
 	if not _capture_shader_cache.has(id):
 		# Share only immutable GLSL, never material parameters or viewport textures.
 		# Weak scope sharing coexists with the bounded immutable Shader cache.
-		var code:=shader.code.replace("cull_back","R2T_CULL_SWAP").replace("cull_front","cull_back").replace("R2T_CULL_SWAP","cull_front")
+		var code:=shader.code
+		if reverse_cull:code=code.replace("cull_back","R2T_CULL_SWAP").replace("cull_front","cull_back").replace("R2T_CULL_SWAP","cull_front")
+		if bounded_capture:code=ColorDomain.capture_shader_code(code)
 		for stale in _shared_capture_shaders.keys():
 			if _shared_capture_shaders[stale].get_ref()==null:_shared_capture_shaders.erase(stale)
 		var result:Shader=_shared_capture_shaders[code].get_ref() if _shared_capture_shaders.has(code) else null
@@ -275,7 +278,7 @@ func _bind_capture_material(base: Material, pair: Dictionary, kind: String, surf
 	var material: ShaderMaterial=pair.materials.get(key)
 	var reverse_cull:=mirror.transform.basis.determinant()<0
 	if material==null or material.get_meta("capture_base",0)!=base.get_instance_id() or material.get_meta("capture_reverse_cull",false)!=reverse_cull:
-		material=ShaderMaterial.new();material.shader=_capture_shader(base.shader,reverse_cull)
+		material=ShaderMaterial.new();material.shader=_capture_shader(base.shader,reverse_cull,ColorDomain.enabled())
 		material.set_meta("capture_base",base.get_instance_id());material.set_meta("capture_reverse_cull",reverse_cull);pair.materials[key]=material
 	var shader_id: int=base.shader.get_instance_id()
 	if not _capture_uniform_cache.has(shader_id):
@@ -596,4 +599,4 @@ func get_audit() -> Dictionary:
 		for capture in entry.captures:geometries+=capture.mirrors.size(); viewport_count+=2
 		viewport_count+=entry.passes.size()
 		components.append({"key":entry.key,"component_class":entry.record.get("class_name","RenderToTexture"),"source_key":entry.source_key,"owner_key":entry.owner_key,"size":[entry.size.x,entry.size.y],"bloom_size":[entry.get("bloom_size",Vector2i.ZERO).x,entry.get("bloom_size",Vector2i.ZERO).y],"material_mode":entry.data.get("m_RenderMaterial"),"source_geometry_count":geometries,"updates":entry.updates,"blur":entry.data.get("m_BlurAmount"),"tint":str(entry.data.get("m_TintColor")),"realtime_translation":bool(entry.data.get("m_RealtimeTranslation",false)),"generated_plane":entry.generated,"output_texture_bound":_output_texture_is_bound(entry),"output_material":_output_material_audit(entry)})
-	return {"owner_serial":owner_serial,"disposed":disposed,"shared_capture_shader_cache":shared_shader_audit(),"component_count":entries.size(),"pending_offscreen_start":pending_offscreen.size(),"components":components,"hidden_originals":hidden.size(),"live_viewports":viewport_count,"sync_count":sync_count,"age":age,"warnings":warnings.duplicate(),"capture_material_unsupported":capture_materials.unsupported.values() if capture_materials!=null else [],"capture_material_unsupported_keys":capture_materials.unsupported.duplicate() if capture_materials!=null else {},"quality_input":quality,"rgba":"opaque RGB capture + independent source framebuffer alpha, combine raw RGBA","source_formula":"same-build CIL and DXBC","source_projection":"local XZ capture; board projection removed once, final plane inherits once","native_pixel_equivalence":false,"compatibility":["Godot rasterization and depth; not original Unity runtime","Original scene quality and lighting globals not recovered","Source format 0/7 mapped to Godot RGBA8; native texture filter/wrap/gamma defaults not independently recovered","Godot render_priority compresses original queues into available range"]}
+	return {"owner_serial":owner_serial,"disposed":disposed,"shared_capture_shader_cache":shared_shader_audit(),"component_count":entries.size(),"pending_offscreen_start":pending_offscreen.size(),"components":components,"hidden_originals":hidden.size(),"live_viewports":viewport_count,"sync_count":sync_count,"age":age,"warnings":warnings.duplicate(),"capture_material_unsupported":capture_materials.unsupported.values() if capture_materials!=null else [],"capture_material_unsupported_keys":capture_materials.unsupported.duplicate() if capture_materials!=null else {},"quality_input":quality,"rgba":"opaque RGB capture + independent source framebuffer alpha, combine raw RGBA","source_formula":"same-build CIL and DXBC","source_projection":"local XZ capture; board projection removed once, final plane inherits once","native_pixel_equivalence":false,"compatibility":["Godot rasterization and depth; not original Unity runtime","Original scene quality and lighting globals not recovered","Source format 0/7 uses RGB10 UNorm capture on Mobile, RGBA8 on Compatibility, and RGBA8 combined output; native texture filter/wrap defaults not independently recovered","Godot render_priority compresses original queues into available range"]}

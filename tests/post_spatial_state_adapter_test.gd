@@ -6,11 +6,15 @@ class FakeViewport extends Node:
 	var texture:Texture2D
 	func get_texture()->Texture2D:return texture
 
+class FakeComposite extends FakeViewport:
+	func get_color_texture()->Texture2D:return texture
+
 class MatchFacts extends Node:
 	const W=1600.0
 	const H=900.0
 	var spatial_view:Node
 	var spatial_scene:Node
+	var native_transmission:Node
 	var source_projection:RefCounted
 	var presentation_offset=Vector2(120,10)
 	var presentation_size=Vector2(1840,920)
@@ -103,6 +107,13 @@ func _run():
 	game.source_projection=RefCounted.new()
 	adapter.update(game)
 	assert(view.has_spatial_layer and view.spatial_texture==viewport.texture)
+	var composite:=FakeComposite.new()
+	var bounded_image:=Image.create(2,2,false,Image.FORMAT_RGBA8);bounded_image.fill(Color.GREEN)
+	composite.texture=ImageTexture.create_from_image(bounded_image)
+	game.native_transmission=composite;adapter.update(game)
+	assert(view.spatial_texture==composite.texture and viewport.texture!=composite.texture,"Draw the selected color output without sampling the disabled source target")
+	game.native_transmission=null;composite.free();adapter.update(game)
+	assert(view.spatial_texture==viewport.texture,"A host without a compositor retains its original viewport output")
 	assert(view.spatial_rect==Rect2(-120,-10,1840,920),"Source projection expands the composite around the presentation offset")
 	assert(view.units[0].id==22 and view.units[1].id==11,"Unit order is the prepared presentation order")
 	game.source_projection=null

@@ -19,6 +19,10 @@ func variant(shader: Shader,bindings: Dictionary) -> Shader:
 		if found==null:continue # A stale serialized material slot is not a shader binding.
 		var before: String=found.get_string()
 		var hints: String=before.get_slice(":",1).trim_suffix(";").strip_edges()
+		# The renderer macro includes its own comma on Compatibility and is empty
+		# on Mobile. Keep it separate when rebuilding filter/wrap hints.
+		var legacy_color: bool=hints.contains("LEGACY_SOURCE_COLOR")
+		hints=hints.replace("LEGACY_SOURCE_COLOR", "").strip_edges()
 		var filter: int=int(spec.get("filter",1));var mips: int=int(spec.get("mip_count",1))
 		var filter_hint: String="filter_nearest" if filter==0 else "filter_linear"
 		if mips>1:filter_hint+="_mipmap"
@@ -28,7 +32,7 @@ func variant(shader: Shader,bindings: Dictionary) -> Shader:
 			var item: String=hint.strip_edges()
 			if not item.begins_with("filter_") and not item.begins_with("repeat_"):parts.append(item)
 		parts.append(filter_hint);parts.append(wrap)
-		code=code.replace(before,"uniform sampler2D "+str(property)+" : "+", ".join(parts)+";")
+		code=code.replace(before,"uniform sampler2D "+str(property)+" : "+("LEGACY_SOURCE_COLOR " if legacy_color else "")+", ".join(parts)+";")
 		if mips>1 and filter==1:
 			# Unity Bilinear uses a nearest mip level with bilinear texels. Godot's
 			# linear_mipmap hint is trilinear. Compatibility has no textureQueryLod,

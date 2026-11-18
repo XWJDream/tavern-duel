@@ -1,11 +1,12 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled;
 // Shader arithmetic transcribed from original 37.0.0.255130.254477 D3D11 SM4 bytecode.
 // Godot GL backend translation, not the original Unity runtime.
 // Mesh UV and ST are already Y-conjugated by native_summon_assets.gd.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST = vec4(1.0, 1.0, 0.0, 0.0);
-uniform vec4 _Color = vec4(1.0);
+uniform vec4 _Color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _LightingBlend = 0.0;
 // Neutral compatibility defaults ONLY. Actual original scene global values are not recovered.
 uniform vec3 _UnitySHW = vec3(1.0);
@@ -17,6 +18,9 @@ vec3 source_sh_gamma() {
 }
 // Reuse the existing native_cards verified GL color bridge, separated from original formula.
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -25,13 +29,15 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 // Exact Custom/Selection/Highlight, path ID -1327719733717699995.
 // This source shader is NOT AddMultiply. MainTex.r is a runtime silhouette binding.
 // Original RGB/alpha blend is SrcAlpha OneMinusSrcAlpha; apply the verified RT coverage bridge in production.
-uniform sampler2D _FlareTex : source_color, filter_linear, repeat_enable;
-uniform vec4 _Colorize = vec4(1.0);
-uniform vec4 _HiColor = vec4(1.0);
+uniform sampler2D _FlareTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform vec4 _Colorize LEGACY_COLOR_VALUE = vec4(1.0);
+uniform vec4 _HiColor LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _ColorIntensity = 1.0;
 uniform float _Intensity = 1.0;
 uniform float _FlareIntensity = 1.0;
@@ -63,5 +69,5 @@ void fragment() {
  float a=(1.0+_ColorAlphaWeight*(source_vertex_red-1.0))*k;
  vec4 result=vec4(rgb,a)*_Colorize;
  ALBEDO=source_backend_inverse(clamp(result.rgb,vec3(0.0),vec3(1.0)));
- ALPHA=result.a;
+ ALPHA=LEGACY_COVERAGE(result.a);
 }

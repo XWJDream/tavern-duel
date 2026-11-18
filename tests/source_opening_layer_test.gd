@@ -24,6 +24,9 @@ func run():
  var layer=load("res://scripts/native_opening_presentation.gd").new();game.add_child(layer);layer.setup(game)
  game.flow.visuals.source_opening=layer
  assert(layer.hero_labels.states.size()==2,"Original hero labels failed to attach")
+ for state in layer.ui.values():
+  for label in state.get("labels",{}).values():
+   assert(label.outline_render_priority<label.render_priority,"Separate Godot outline must precede the text face")
  for name in ["intro","deal","mulligan"]:
   game.flow.phase=name
   for t in [0.0,.1,.5,1.3,2.4,4.8]:

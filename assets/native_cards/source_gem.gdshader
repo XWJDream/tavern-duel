@@ -1,15 +1,16 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 // Selected source shader 9099378368919310605, Hero/Diffuse/DiffuseAlphaMaskScroller.
 // Translation of exported Metal pass, NOT native Unity runtime.
 // Opaque output: source MainTex alpha is effect mask, never coverage.
 render_mode unshaded, cull_disabled, depth_draw_opaque;
-uniform sampler2D main_tex : source_color, filter_linear, repeat_enable;
+uniform sampler2D main_tex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform sampler2D scrolling_tex : filter_linear, repeat_enable;
 uniform vec4 main_st = vec4(1.0,1.0,0.0,0.0);
 uniform vec2 scroll_scale = vec2(1.0);
 uniform vec2 scroll_speed = vec2(5.0,0.2);
-uniform vec3 effect_tint = vec3(1.0);
-uniform vec4 tint_color = vec4(1.0);
+uniform vec3 effect_tint LEGACY_COLOR_VALUE = vec3(1.0);
+uniform vec4 tint_color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform vec3 fade_rgb = vec3(1.0);
 uniform float intensity = 1.0;
 // Source _Time.x is Unity t/20; caller provides deterministic capture time.

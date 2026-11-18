@@ -76,7 +76,7 @@ func _make_result_view():
  var source_camera: Camera3D=game.spatial_scene.camera
  var source_view: Viewport=source_camera.get_viewport()
  dimensions=game.board_render_target_size
- result_view=SubViewport.new();result_view.name="OriginalResultColor";result_view.size=dimensions
+ result_view=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(result_view);result_view.name="OriginalResultColor";result_view.size=dimensions
  result_view.own_world_3d=true;result_view.transparent_bg=true;result_view.msaa_3d=source_view.msaa_3d
  result_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS;result_view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
  add_child(result_view)
@@ -91,8 +91,9 @@ func _make_result_view():
  _copy_camera(source_camera)
  transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(result_view,result_scene)
  overlay.size=game.presentation_size
- overlay.material.set_shader_parameter("_ResultColor",result_view.get_texture())
+ overlay.material.set_shader_parameter("_ResultColor",transmission.get_color_texture())
  overlay.material.set_shader_parameter("_ResultTransmission",transmission.get_texture())
+ overlay.material.set_shader_parameter("_LegacyBoundedWorld",preload("res://scripts/legacy_color_domain.gd").enabled())
  overlay.material.set_shader_parameter("_HasResult",true)
  allocated+=2
 

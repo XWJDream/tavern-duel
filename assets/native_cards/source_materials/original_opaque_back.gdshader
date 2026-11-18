@@ -2,26 +2,27 @@
 // Opaque RGB and numerical-alpha-mask passes: never assign ALPHA (would change Godot pipeline).
 // Original One/Zero overwrites RGBA. RGB pass alpha is intentionally discarded at final dualRT merge.
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, depth_draw_opaque, cull_back, fog_disabled;
 uniform int original_shader_kind = 0; // 0 banner/race,1 frame,2 portrait,3 second_texture,4 gem,5 back
 uniform bool alpha_mask_pass = false;
-uniform sampler2D main_tex : source_color, filter_linear, repeat_disable;
-uniform sampler2D main_tex_repeat : source_color, filter_linear, repeat_enable;
+uniform sampler2D main_tex : LEGACY_SOURCE_COLOR filter_linear, repeat_disable;
+uniform sampler2D main_tex_repeat : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform bool main_repeat = false;
-uniform sampler2D second_tex : source_color, filter_linear, repeat_disable;
-uniform sampler2D second_tex_repeat : source_color, filter_linear, repeat_enable;
+uniform sampler2D second_tex : LEGACY_SOURCE_COLOR filter_linear, repeat_disable;
+uniform sampler2D second_tex_repeat : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform bool second_repeat = false;
 uniform sampler2D scrolling_tex : filter_linear, repeat_enable;
 uniform sampler2D scrolling_tex_clamp : filter_linear, repeat_disable; // Original gem uses MAIN sampler state
 uniform vec4 main_st = vec4(1.0,1.0,0.0,0.0);
 uniform vec4 second_st = vec4(1.0,1.0,0.0,0.0);
-uniform vec4 original_color = vec4(1.0);
-uniform vec4 second_tint = vec4(1.0);
+uniform vec4 original_color LEGACY_COLOR_VALUE = vec4(1.0);
+uniform vec4 second_tint LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float blend_intensity = 0.0;
 uniform float lighting_blend = 0.0;
 uniform float enable_dual_class = 0.0;
 uniform float middle_value = 0.5;
-uniform vec4 tint_color = vec4(1.0);
+uniform vec4 tint_color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform vec3 scroll_tint = vec3(1.0);
 uniform vec3 fade_rgb = vec3(1.0);
 uniform float intensity = 0.0;
@@ -42,10 +43,15 @@ varying vec2 uv_second;
 varying vec2 uv_scroll;
 varying vec3 world_normal;
 vec3 mask_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++){vec3 m=(lo+hi)*.5;vec3 y=m*(m*(m*.305306011+.682171111)+.012522878);vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);}
  return mix((lo+hi)*.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 void vertex(){
  uv_main=UV*main_st.xy+main_st.zw;

@@ -1,10 +1,11 @@
 shader_type canvas_item;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded,blend_disabled;
 // SOURCE_TEXT_SHADOW: original Hidden/TextShadow, OSX globalgamemanagers.assets PathID44.
 // Original DstColor / OneMinusSrcAlpha replay against explicit pre-shadow RGB/alpha stage.
 uniform sampler2D destination_texture:filter_nearest,repeat_disable;
 uniform vec2 shadow_offset;
-uniform vec4 shadow_color=vec4(.1,.1,.1,.627451);
+uniform vec4 shadow_color LEGACY_COLOR_VALUE =vec4(.1,.1,.1,.627451);
 void fragment(){
  float s=texture(TEXTURE,UV+shadow_offset).a+texture(TEXTURE,UV-shadow_offset).a;
  s+=texture(TEXTURE,UV+vec2(shadow_offset.x,-shadow_offset.y)).a+texture(TEXTURE,UV+vec2(-shadow_offset.x,shadow_offset.y)).a;

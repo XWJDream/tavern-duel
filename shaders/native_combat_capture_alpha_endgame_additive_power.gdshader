@@ -1,11 +1,12 @@
 // Source framebuffer alpha captured into RGB.
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, fog_disabled;
 uniform bool _SourceTargetUNorm=true;
 // Original Hero/Additive/AdditivePower cab-c394926ba464822396a05cbfae08a8b3:9008632443258783399. See v33 source DXBC and uniform register maps.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST = vec4(1.0, 1.0, 0.0, 0.0);
-uniform vec4 _Color = vec4(1.0);
+uniform vec4 _Color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _LightingBlend = 0.0;
 // Neutral compatibility defaults ONLY. Actual original scene global values are not recovered.
 uniform vec3 _UnitySHW = vec3(1.0);
@@ -17,6 +18,9 @@ vec3 source_sh_gamma() {
 }
 // Reuse the existing native_cards verified GL color bridge, separated from original formula.
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -25,8 +29,10 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
-uniform sampler2D _Diffuse : source_color, filter_linear, repeat_enable;
+uniform sampler2D _Diffuse : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _Diffuse_ST=vec4(1.0,1.0,0.0,0.0);
 uniform float _Intensity=1.0;
 uniform float _power=1.0;
@@ -40,5 +46,5 @@ void fragment() {
 
  if (_SourceTargetUNorm) { result=clamp(result,vec4(0.0),vec4(1.0)); }
  ALBEDO=source_backend_inverse(vec3(clamp(result.a*result.a,0.0,1.0)));
- ALPHA=0.0;
+ ALPHA=LEGACY_COVERAGE(0.0);
 }

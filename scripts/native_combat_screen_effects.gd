@@ -6,6 +6,7 @@ extends Node
 const GLOW = preload('res://shaders/native_combat_screen_glow.gdshader')
 const COMBINE = preload('res://shaders/native_combat_r2t_combine.gdshader')
 const PREPASS = preload('res://shaders/native_combat_screen_mask_prepass.gdshader')
+const ColorDomain = preload("res://scripts/legacy_color_domain.gd")
 var game: Node
 var assets
 var registrations:Array=[]
@@ -50,19 +51,20 @@ func _make_graph(size:Vector2i,source_view:SubViewport)->void:
 	graph=Node.new();graph.name='ScreenEffectsScope_%d'%scope_serial;add_child(graph)
 	dimensions=size
 	for kind in ['color','alpha']:
-		var view:=SubViewport.new();view.name='SE_Mask_'+kind;view.size=size;view.own_world_3d=true
+		var view:=SubViewport.new();ColorDomain.configure_capture(view);view.name='SE_Mask_'+kind;view.size=size;view.own_world_3d=true
 		view.transparent_bg=false;view.msaa_3d=source_view.msaa_3d
 		view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS;view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
 		graph.add_child(view);views.append(view)
 		var world:=WorldEnvironment.new();world.environment=Environment.new()
 		world.environment.background_mode=Environment.BG_COLOR
-		world.environment.background_color=Color.BLACK if kind=='color' else Color.WHITE
-		world.environment.tonemap_mode=Environment.TONE_MAPPER_LINEAR;view.add_child(world)
+		ColorDomain.configure_capture_environment(world.environment,Color.BLACK if kind=='color' else Color.WHITE)
+		view.add_child(world)
 		var geometry:=Node3D.new();view.add_child(geometry)
 		var camera:=Camera3D.new();view.add_child(camera);camera.current=true
 		masks[kind]={'view':view,'geometry':geometry,'camera':camera}
 	var rgba:=_pass(COMBINE,masks.color.view.get_texture(),'SE_Mask_RGBA')
 	rgba.material.set_shader_parameter('_AlphaTex',masks.alpha.view.get_texture());rgba.material.set_shader_parameter('_AddAlpha',false)
+	rgba.material.set_shader_parameter('_LegacyBoundedCapture',ColorDomain.enabled())
 	var texture:Texture2D=rgba.view.get_texture()
 	for i in range(2):
 		var blur:=_pass(GLOW,texture,'SE_Blur_%d'%(i+1))
@@ -203,7 +205,7 @@ func _glow_depth_override(source:Material)->Material:
 	if not source is ShaderMaterial:return source
 	var id:=source.get_instance_id()
 	if not glow_materials.has(id):
-		var shader:=Shader.new();shader.code=source.shader.code.replace('depth_draw_never','depth_draw_always')
+		var shader:=Shader.new();shader.code=ColorDomain.capture_shader_code(source.shader.code.replace('depth_draw_never','depth_draw_always'))
 		var material:=ShaderMaterial.new();material.shader=shader;material.render_priority=0;glow_materials[id]=material
 	_copy(source,glow_materials[id]);glow_materials[id].render_priority=source.render_priority
 	return glow_materials[id]
@@ -236,7 +238,7 @@ func _depth_material(source:Material,kind:String)->Material:
 					var blend:=RegEx.new();blend.compile('blend_(mix|add|sub|mul|premul_alpha)')
 					code=blend.sub(code,'blend_premul_alpha',true)
 					if not code.contains('blend_premul_alpha'):code=code.replace('render_mode','render_mode blend_premul_alpha,')
-				var shader:=Shader.new();shader.code=code;depth_shaders[shader_key]=shader
+				var shader:=Shader.new();shader.code=ColorDomain.capture_shader_code(code);depth_shaders[shader_key]=shader
 			var material:=ShaderMaterial.new();material.shader=depth_shaders[shader_key];material.render_priority=-128;depth_materials[key]=material
 		_copy(source,depth_materials[key]);return depth_materials[key]
 	if not depth_materials.has(key):
@@ -246,6 +248,7 @@ func _depth_material(source:Material,kind:String)->Material:
 			cull=['cull_back','cull_front','cull_disabled'][source.cull_mode]
 			if source.no_depth_test:no_depth_test=', depth_test_disabled'
 		shader.code='shader_type spatial; render_mode unshaded,depth_draw_opaque,'+cull+no_depth_test+'; uniform sampler2D source_texture:filter_linear; uniform vec4 depth_source_color=vec4(1); uniform bool use_texture=false; uniform bool clip_alpha=false; uniform bool use_vertex_alpha=false; uniform float clip_threshold=.5; uniform vec4 source_uv=vec4(1,1,0,0); varying float depth_vertex_alpha; void vertex(){depth_vertex_alpha=COLOR.a;} void fragment(){float a=depth_source_color.a*(use_texture?texture(source_texture,UV*source_uv.xy+source_uv.zw).a:1.0)*(use_vertex_alpha?depth_vertex_alpha:1.0);if(clip_alpha&&a<clip_threshold)discard;ALBEDO=vec3('+('0.0' if kind=='color' else '1.0')+');}'
+		shader.code=ColorDomain.capture_shader_code(shader.code)
 		var material:=ShaderMaterial.new();material.shader=shader;material.render_priority=-128;depth_materials[key]=material
 	var material:ShaderMaterial=depth_materials[key]
 	if source is BaseMaterial3D:
@@ -279,4 +282,4 @@ func _warn(message:String)->void:
 	if not warnings.has(message):warnings.append(message)
 
 func get_audit()->Dictionary:
-	return {'enabled':enabled,'disposed':disposed,'scope_serial':scope_serial,'frame_serial':frame_serial,'active_components':active_components.duplicate(),'dimensions':[dimensions.x,dimensions.y],'source_format':'ARGB2101010 (raw8)','backend_format':'Godot Compatibility RGBA8, not original 10/10/10/2 precision','source_pass':'ScreenEffectsPass after transparents500, full-size 4tap offsets1/2, base+blur','depth_bridge':'Actual depth-writing production geometry mirrored with source visibility and clipping; no new board geometry','composite_bridge':'Glow RGB added after C+T*background exactly once, opaque final canvas alpha retained','counters':counters.duplicate(),'mirrors':mirrors.size(),'live_viewports':views.size(),'warnings':warnings.duplicate(),'native_pixel_equivalence':false}
+	return {'enabled':enabled,'disposed':disposed,'scope_serial':scope_serial,'frame_serial':frame_serial,'active_components':active_components.duplicate(),'dimensions':[dimensions.x,dimensions.y],'source_format':'ARGB2101010 (raw8)','backend_format':'Mobile RGB10 UNorm with decoded LDR transport; capture alpha uses RGB' if ColorDomain.enabled() else 'Godot Compatibility RGBA8, not original 10/10/10/2 precision','source_pass':'ScreenEffectsPass after transparents500, full-size 4tap offsets1/2, base+blur','depth_bridge':'Actual depth-writing production geometry mirrored with source visibility and clipping; no new board geometry','composite_bridge':'Glow RGB added after C+T*background exactly once, opaque final canvas alpha retained','counters':counters.duplicate(),'mirrors':mirrors.size(),'live_viewports':views.size(),'warnings':warnings.duplicate(),'native_pixel_equivalence':false}

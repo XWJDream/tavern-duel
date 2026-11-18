@@ -76,7 +76,7 @@ func setup(host):
  var source=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/OriginalCards/highlight_selection_evidence.json"))
  for profile in source.profiles:highlight_source[profile.label]=profile
  highlight_materials=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/opening_highlight_materials.json"))
- viewport=SubViewport.new();viewport.name="OriginalOpeningViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;add_child(viewport)
+ viewport=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(viewport);viewport.name="OriginalOpeningViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;add_child(viewport)
  var config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
  camera_root=Node3D.new();camera_root.transform=BoardProbe.raw_transform(config.unity_camera_root.data);viewport.add_child(camera_root)
  camera=Camera3D.new();camera_root.add_child(camera);camera.transform=BoardProbe.raw_transform(config.unity_camera.transform)
@@ -86,7 +86,7 @@ func setup(host):
  world=Node3D.new();world.basis=SourceProjection.REFLECTION;viewport.add_child(world)
  transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(viewport,world)
  background_copy=BackBufferCopy.new();background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;background_copy.z_index=4;game.world_canvas.add_child(background_copy)
- sprite=Sprite2D.new();sprite.name="OriginalOpeningPresentation";sprite.texture=viewport.get_texture();sprite.z_index=4;sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(sprite)
+ sprite=Sprite2D.new();sprite.name="OriginalOpeningPresentation";sprite.texture=transmission.get_color_texture();sprite.z_index=4;sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(sprite)
  _setup_tooltip_pass()
  weld=preload("res://scripts/source_opening_weld.gd").new();add_child(weld);weld.setup(game,assets,world);weld.play_source_audio=game.sound_enabled
  hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world);hero_labels.fade_out_start=.6+intro_extension
@@ -103,7 +103,7 @@ func _setup_tooltip_pass():
  # LayerMask=16384. X and replacement-label renderers are source layer14.
  # A separate source-camera framebuffer restores that cleared-depth pass.
  # Keep source geometry, ZTest and ZWrite, rather than lifting X over cards.
- tooltip_viewport=SubViewport.new();tooltip_viewport.name="OriginalTooltipPass"
+ tooltip_viewport=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(tooltip_viewport);tooltip_viewport.name="OriginalTooltipPass"
  tooltip_viewport.own_world_3d=true;tooltip_viewport.transparent_bg=true
  tooltip_viewport.msaa_3d=viewport.msaa_3d
  tooltip_viewport.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
@@ -121,7 +121,7 @@ func _setup_tooltip_pass():
  tooltip_background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT
  tooltip_background_copy.z_index=6;game.world_canvas.add_child(tooltip_background_copy)
  tooltip_sprite=Sprite2D.new();tooltip_sprite.name="OriginalOpeningTooltipPresentation"
- tooltip_sprite.texture=tooltip_viewport.get_texture();tooltip_sprite.z_index=6
+ tooltip_sprite.texture=tooltip_transmission.get_color_texture();tooltip_sprite.z_index=6
  tooltip_sprite.material=tooltip_transmission.make_composite_material()
  tooltip_sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(tooltip_sprite)
 

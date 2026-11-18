@@ -3,11 +3,12 @@
 // (_ADDITIONAL_LIGHTS_VERTEX), WITHOUT source main-light shadow-map sampling.
 // Shadowed variants remain a documented gap; do not silently label this full parity.
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled;
 
-uniform sampler2D _Diffuse : source_color, filter_linear, repeat_enable;
-uniform sampler2D _Mask : source_color, filter_linear, repeat_disable;
-uniform vec4 _Color = vec4(1.0);
+uniform sampler2D _Diffuse : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform sampler2D _Mask : LEGACY_SOURCE_COLOR filter_linear, repeat_disable;
+uniform vec4 _Color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _Xamount = 0.0;
 uniform float _YSpeed = 0.0;
 uniform float _UnityTimeX = 0.0; // Original Unity _Time.x, i.e. source seconds / 20.
@@ -42,6 +43,9 @@ vec2 source_uv(vec2 uv) {
 }
 
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
     vec3 target = pow((c + vec3(0.055)) / 1.055, vec3(2.4));
     vec3 lo = vec3(0.0);
     vec3 hi = vec3(1.0);
@@ -53,6 +57,8 @@ vec3 source_backend_inverse(vec3 c) {
         hi = mix(m, hi, take);
     }
     return mix((lo + hi) * 0.5, vec3(0.0), lessThanEqual(c, vec3(0.0)));
+
+#endif
 }
 
 vec3 source_additional_lighting(vec3 position, vec3 normal) {
@@ -99,5 +105,5 @@ void fragment() {
     if (_SourceTargetUNorm) { result = clamp(result, vec4(0.0), vec4(1.0)); }
     vec3 out_rgb = _CaptureMode == 1 ? vec3(result.a) : result.rgb;
     ALBEDO = _UseCompatibilityColorBridge ? source_backend_inverse(out_rgb) : out_rgb;
-    ALPHA = result.a;
+    ALPHA=LEGACY_COVERAGE(result.a);
 }

@@ -475,7 +475,7 @@ func _advance_initial_loading(dt:float):
 		original_board_bridge.advance(dt)
 		if is_instance_valid(original_board_bridge.probe):native_startup_timing.once("board_probe_ready_observed",str(original_board_bridge.generation),{"created_this_advance":not had_probe,"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0 if native_startup_timing.enabled else 0.0})
 	if native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
-	if preload("res://scripts/effect_material_preparer.gd").enabled and OS.get_name()=="Windows" and RenderingServer.get_current_rendering_method()=="forward_plus":
+	if preload("res://scripts/effect_material_preparer.gd").enabled and RenderingServer.get_current_rendering_method() in ["forward_plus", "mobile"]:
 		var was_done:bool=effect_material_preparer!=null and effect_material_preparer.done
 		if effect_material_preparer==null:
 			native_startup_timing.begin("effect_material_prepare_wall")

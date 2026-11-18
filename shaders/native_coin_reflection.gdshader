@@ -1,11 +1,12 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, cull_back, depth_draw_opaque, fog_disabled;
 // Original Custom/Card/UnlitTextureReflection, pathID2114911788129993780.
 // Exact D3D11 blob1/blob3 arithmetic; Godot world/UV/color bridge is explicit.
 // Opaque source pass: Src1 Dst0 ZWrite1 CullBack. No invented alpha/glow.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
-uniform sampler2D _SpecTex : source_color, filter_linear, repeat_enable;
-uniform sampler2D _ReflTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform sampler2D _SpecTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform sampler2D _ReflTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST=vec4(1.0,1.0,0.0,0.0);
 uniform float _ReflectionIntensity=1.2000000476837158;
 uniform float _ReflectionRotation=0.4000000059604645;
@@ -19,6 +20,9 @@ varying vec2 main_uv;
 varying vec2 reflection_uv;
 varying vec4 source_tint;
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -27,6 +31,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 
 void vertex(){

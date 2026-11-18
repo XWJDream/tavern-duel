@@ -5,6 +5,9 @@ vec3 source_backend_curve(vec3 x) {
 }
 
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired viewport.
+#else
  vec3 target = pow((c + vec3(0.055)) / 1.055, vec3(2.4));
  const float grid = 1048576.0;
  const float interval = 1.0 / grid;
@@ -46,4 +49,6 @@ vec3 source_backend_inverse(vec3 c) {
   }
  }
  return mix((low + high) * 0.5, vec3(0.0), lessThanEqual(c, vec3(0.0)));
+
+#endif
 }

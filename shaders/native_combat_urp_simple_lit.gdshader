@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled;
 // Output-merger compatibility input, not part of the original shader formula.
 // Same-build default camera and RTT use LDR/UNorm; explicit float targets may disable.
@@ -6,10 +7,10 @@ uniform bool _SourceTargetUNorm = true;
 // Original URP Particles/Simple Lit ForwardLit blobs 4/61, shader 7761990499585583733.
 // Variant _ADDITIONAL_LIGHTS + _SURFACE_TYPE_TRANSPARENT + _EMISSION.
 // Surface math is recovered; original per-draw lighting/global keyword state is not.
-uniform sampler2D _BaseMap : source_color, filter_linear, repeat_enable;
-uniform sampler2D _EmissionMap : source_color, filter_linear, repeat_enable;
-uniform vec4 _BaseColor = vec4(1.0);
-uniform vec4 _EmissionColor = vec4(0.0);
+uniform sampler2D _BaseMap : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform sampler2D _EmissionMap : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform vec4 _BaseColor LEGACY_COLOR_VALUE = vec4(1.0);
+uniform vec4 _EmissionColor LEGACY_COLOR_VALUE = vec4(0.0);
 uniform float _Surface = 1.0;
 // Neutral lighting defaults are explicit compatibility inputs, not recovered scene state.
 uniform vec4 _UnitySHAr = vec4(0.0,0.0,0.0,1.0);
@@ -35,6 +36,9 @@ varying vec3 source_position;
 varying vec3 source_normal;
 // Reuse the existing native_cards verified GL color bridge, separated from original formula.
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -43,6 +47,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 
 vec3 source_sh(vec3 n) {
@@ -80,5 +86,5 @@ void fragment() {
  // D3D UNorm clamps source RGBA before blend factors, not after premultiplication.
  if (_SourceTargetUNorm) { result=clamp(result,vec4(0.0),vec4(1.0)); }
  ALBEDO=source_backend_inverse(clamp(result.rgb,vec3(0.0),vec3(1.0)));
- ALPHA=result.a;
+ ALPHA=LEGACY_COVERAGE(result.a);
 }

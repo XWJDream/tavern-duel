@@ -41,6 +41,7 @@ func _request_build():
  waiting_for_cache=true;ready_cache_frames=0
 func _build_probe():
  waiting_for_cache=false;ready_cache_frames=0
+ preload("res://scripts/legacy_color_domain.gd").configure(viewport)
  viewport.size=render_size;viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
  probe=board_scene.instantiate()
  probe.host_driven=true;probe.interaction_audio_enabled=audio_enabled

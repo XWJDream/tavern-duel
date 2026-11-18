@@ -5,7 +5,10 @@ var view := State.new()
 
 func update(game: Node) -> State:
 	view.has_spatial_layer = is_instance_valid(game.spatial_view)
-	view.spatial_texture = game.spatial_view.get_texture() if view.has_spatial_layer else null
+	var composite=game.get("native_transmission")
+	view.spatial_texture=null
+	if view.has_spatial_layer:
+		view.spatial_texture=composite.get_color_texture() if is_instance_valid(composite) else game.spatial_view.get_texture()
 	view.spatial_rect = Rect2(-game.presentation_offset, game.presentation_size) if game.source_projection != null else Rect2(0, 0, game.W, game.H)
 	view.shake_offset = game.shake_offset
 	view.units.assign(game._presentation_units())

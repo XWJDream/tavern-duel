@@ -91,7 +91,7 @@ func _rgba(d):return Color(d.r,d.g,d.b,d.a)
 func _new_rt(size):
  var vp=SubViewport.new();vp.size=size;vp.disable_3d=true;vp.transparent_bg=true;vp.render_target_update_mode=SubViewport.UPDATE_ALWAYS;add_child(vp);return vp
 func _new_stage_rt(with_3d:bool):
- var vp=SubViewport.new();vp.size=IDLE_STAGE_SIZE;vp.disable_3d=not with_3d;vp.transparent_bg=true;vp.own_world_3d=with_3d;vp.render_target_update_mode=SubViewport.UPDATE_DISABLED;add_child(vp);return vp
+ var vp=SubViewport.new();vp.size=IDLE_STAGE_SIZE;vp.disable_3d=not with_3d;vp.use_hdr_2d=with_3d and preload("res://scripts/legacy_color_domain.gd").enabled();vp.transparent_bg=true;vp.own_world_3d=with_3d;vp.render_target_update_mode=SubViewport.UPDATE_DISABLED;add_child(vp);return vp
 func _build_text_layer(entry,canvas,scale_px):
  var spec=entry.ubertext;var width=float(spec.m_Width);var height=float(spec.m_Height)
  var rt_size=Vector2i(int(spec.m_Resolution),int(spec.m_Resolution*height/width))
@@ -121,7 +121,7 @@ func _build_text_layer(entry,canvas,scale_px):
  layer_targets[entry.name]={'rgb':rgb,'mask':mask,'merged':merged}
  var display=TextureRect.new();display.texture=merged.get_texture();display.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;display.size=Vector2(width,height)*scale_px
  var tr=entry.transform.m_LocalPosition;display.position=Vector2(STAGE_SIZE)*.5+Vector2(tr.x*scale_px,-tr.y*scale_px)-display.size*.5
- var aa=ShaderMaterial.new();aa.shader=load(BASE+'shaders/final_aa_gradient.gdshader');aa.set_shader_parameter('aa_offset',Vector2.ONE/Vector2(rt_size)*float(spec.m_AntiAliasAmount));aa.set_shader_parameter('aa_edge',spec.m_AntiAliasEdge)
+ var aa=ShaderMaterial.new();aa.shader=load(BASE+'shaders/final_aa_gradient.gdshader');aa.set_shader_parameter('legacy_text_texture',merged.get_texture());aa.set_shader_parameter('aa_offset',Vector2.ONE/Vector2(rt_size)*float(spec.m_AntiAliasAmount));aa.set_shader_parameter('aa_edge',spec.m_AntiAliasEdge)
  fade_materials.append(aa)
  aa.set_shader_parameter('upper_color',_rgba(spec.m_GradientLowerColor));aa.set_shader_parameter('lower_color',_rgba(spec.m_GradientUpperColor));display.material=aa
  if spec.m_Shadow:_add_shadow(canvas,merged,spec,display.position,display.size,scale_px)

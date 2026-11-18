@@ -1,14 +1,15 @@
 // Target-specific UNorm bridge; original vertex/pixel arithmetic unchanged.
 // Microsoft D3D11 Output-Merger Stage: preblend input range follows target format.
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mul, depth_draw_always, cull_back, fog_disabled;
 // Output-merger compatibility input, not part of the original shader formula.
 // Same-build default camera and RTT use LDR/UNorm; explicit float targets may disable.
 uniform bool _SourceTargetUNorm = true;
 // Source cab-c394926ba464822396a05cbfae08a8b3:5264888736503454533 Custom/FX/FX_HeroMask_VertColorOnly; original serialized state in remaining_shader_evidence.json.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
 uniform vec4 _MainTex_ST = vec4(1.0, 1.0, 0.0, 0.0);
-uniform vec4 _Color = vec4(1.0);
+uniform vec4 _Color LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _LightingBlend = 0.0;
 // Neutral compatibility defaults ONLY. Actual original scene global values are not recovered.
 uniform vec3 _UnitySHW = vec3(1.0);
@@ -20,6 +21,9 @@ vec3 source_sh_gamma() {
 }
 // Reuse the existing native_cards verified GL color bridge, separated from original formula.
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -28,6 +32,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 // RGB multiplicative pass. Must join the RGB-transmission route for outer canvas.
 void vertex() { source_vertex_color=vec4(1.0)+COLOR.a*(COLOR-vec4(1.0)); }
@@ -38,5 +44,5 @@ void fragment() {
  // D3D UNorm output merger clamps source RGBA before applying blend factors.
  result=clamp(result,vec4(0.0),vec4(1.0));
  ALBEDO=source_backend_inverse(clamp(result.rgb,vec3(0.0),vec3(1.0)));
- ALPHA=1.0;
+ ALPHA=LEGACY_COVERAGE(1.0);
 }

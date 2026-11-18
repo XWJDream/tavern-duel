@@ -1,12 +1,13 @@
 shader_type spatial;
+#include "res://shaders/legacy_color_domain.gdshaderinc"
 render_mode unshaded, blend_mix, cull_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 // Original Custom/Selection/Highlight arithmetic, static hand silhouette.
 // Original mesh registered to the existing card plane; verified Godot GL color bridge.
-uniform sampler2D _MainTex : source_color, filter_linear, repeat_enable;
-uniform sampler2D _FlareTex : source_color, filter_linear, repeat_enable;
-uniform vec4 _Color = vec4(1.0);
-uniform vec4 _Colorize = vec4(1.0);
-uniform vec4 _HiColor = vec4(1.0);
+uniform sampler2D _MainTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform sampler2D _FlareTex : LEGACY_SOURCE_COLOR filter_linear, repeat_enable;
+uniform vec4 _Color LEGACY_COLOR_VALUE = vec4(1.0);
+uniform vec4 _Colorize LEGACY_COLOR_VALUE = vec4(1.0);
+uniform vec4 _HiColor LEGACY_COLOR_VALUE = vec4(1.0);
 uniform float _ColorIntensity=1.0;
 uniform float _Intensity=1.0;
 uniform float _FlareIntensity=1.0;
@@ -26,6 +27,9 @@ void vertex(){
  COLOR=vec4(1.0);
 }
 vec3 source_backend_inverse(vec3 c) {
+#if CURRENT_RENDERER == RENDERER_MOBILE
+ return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.
+#else
  vec3 target=pow((c+vec3(0.055))/1.055,vec3(2.4));
  vec3 lo=vec3(0.0); vec3 hi=vec3(1.0);
  for(int i=0;i<20;i++) {
@@ -34,6 +38,8 @@ vec3 source_backend_inverse(vec3 c) {
   vec3 take=step(y,target);lo=mix(lo,m,take);hi=mix(m,hi,take);
  }
  return mix((lo+hi)*0.5,vec3(0.0),lessThanEqual(c,vec3(0.0)));
+
+#endif
 }
 void fragment(){
  float base=texture(_MainTex,UV).r*_Intensity*1.20000005;
@@ -44,5 +50,5 @@ void fragment(){
  vec3 rgb=(_Color.rgb+k*(_HiColor.rgb*k-_Color.rgb))*_ColorIntensity;
  float a=(1.0+_ColorAlphaWeight*(vertex_red-1.0))*k;
  vec4 result=clamp(vec4(rgb,a)*_Colorize,vec4(0.0),vec4(1.0));
- ALBEDO=source_backend_inverse(result.rgb); ALPHA=result.a;
+ ALBEDO=source_backend_inverse(result.rgb); ALPHA=LEGACY_COVERAGE(result.a);
 }

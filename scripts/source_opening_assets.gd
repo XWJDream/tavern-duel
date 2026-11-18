@@ -130,9 +130,12 @@ func _add_opening_labels(state: Dictionary) -> void:
   label.modulate = Curves.color(raw.m_TextColor)
   label.outline_modulate = Curves.color(raw.m_OutlineColor)
   label.outline_modulate.a *= label.modulate.a
+  preload("res://scripts/legacy_color_domain.gd").configure_label(label)
   label.outline_size = int(round(float(raw.m_OutlineSize))) if bool(raw.m_Outline) else 0
   label.render_priority = clampi(int(raw.get("m_RenderQueue", 0)), -128, 127)
-  label.outline_render_priority = label.render_priority
+  # Godot draws these as separate transparent surfaces. Equal priorities
+  # leave their order dependent on material IDs and can cover the text face.
+  label.outline_render_priority = maxi(-128,label.render_priority-1)
   # Bound fit uses Godot metrics, explicitly not the absent Unity glyph bounds.
   var fit: float = 1.0
   if bool(raw.get("m_ResizeToFit", false)):
