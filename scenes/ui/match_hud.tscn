@@ -1,0 +1,215 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/presentation/match_hud.gd" id="hud"]
+[ext_resource type="Script" path="res://scripts/presentation/match_hud_text.gd" id="baseline"]
+[ext_resource type="Script" path="res://scripts/presentation/match_hud_phone_names.gd" id="phone"]
+[ext_resource type="PackedScene" path="res://scenes/ui/match_hud_nameplate.tscn" id="nameplate"]
+[ext_resource type="FontFile" path="res://assets/native_cards/OriginalCards/Fonts/BlizzardGlobal__2407746389514081280.ttf" id="body_font"]
+[ext_resource type="FontFile" path="res://assets/title.ttf" id="title_font"]
+[ext_resource type="FontFile" path="res://assets/original_classic_v14/Belwe-Bold-official-web.ttf" id="latin_font"]
+
+[sub_resource type="Theme" id="HUDTheme"]
+default_font = ExtResource("body_font")
+default_font_size = 16
+Label/colors/font_color = Color(0.9607843, 0.89411765, 0.7411765, 1)
+Label/colors/font_shadow_color = Color(0.035, 0.02, 0.01, 0.65)
+Label/constants/shadow_offset_x = 0
+Label/constants/shadow_offset_y = 1
+
+[sub_resource type="StyleBoxFlat" id="CaptionStyle"]
+bg_color = Color(0.09, 0.07, 0.045, 0.9)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.64705884, 0.5568628, 0.39215687, 1)
+corner_radius_top_left = 12
+corner_radius_top_right = 12
+corner_radius_bottom_left = 12
+corner_radius_bottom_right = 12
+anti_aliasing = true
+anti_aliasing_size = 1.0
+
+[sub_resource type="StyleBoxFlat" id="TooltipStyle"]
+bg_color = Color(0.12, 0.075, 0.045, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.71294117, 0.58235294, 0.37411764, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_left = 10
+corner_radius_bottom_right = 10
+anti_aliasing = true
+anti_aliasing_size = 1.0
+
+[node name="MatchHUD" type="Control"]
+visibility_layer = 2
+layout_mode = 0
+offset_right = 1600.0
+offset_bottom = 900.0
+mouse_filter = 2
+theme = SubResource("HUDTheme")
+script = ExtResource("hud")
+latin_name_font = ExtResource("latin_font")
+title_name_font = ExtResource("title_font")
+
+[node name="DesktopNames" type="Control" parent="."]
+unique_name_in_owner = true
+visibility_layer = 2
+layout_mode = 0
+mouse_filter = 2
+
+[node name="OpponentName" parent="DesktopNames" instance=ExtResource("nameplate")]
+unique_name_in_owner = true
+offset_top = 9.0
+offset_bottom = 42.0
+
+[node name="FriendlyName" parent="DesktopNames" instance=ExtResource("nameplate")]
+unique_name_in_owner = true
+offset_top = 808.0
+offset_bottom = 841.0
+
+[node name="PhoneNames" type="Node2D" parent="."]
+unique_name_in_owner = true
+visible = false
+visibility_layer = 2
+script = ExtResource("phone")
+
+[node name="UnitTooltip" type="Panel" parent="."]
+unique_name_in_owner = true
+visible = false
+visibility_layer = 2
+layout_mode = 0
+offset_left = 1100.0
+offset_top = 650.0
+offset_right = 1400.0
+offset_bottom = 694.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("TooltipStyle")
+
+[node name="TitleBaseline" type="Control" parent="UnitTooltip"]
+visibility_layer = 2
+layout_mode = 0
+offset_left = 16.0
+offset_top = 28.0
+offset_right = 284.0
+offset_bottom = 28.0
+mouse_filter = 2
+
+[node name="TooltipTitle" type="Label" parent="UnitTooltip/TitleBaseline"]
+unique_name_in_owner = true
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 17
+script = ExtResource("baseline")
+
+[node name="TooltipRows" type="VBoxContainer" parent="UnitTooltip"]
+unique_name_in_owner = true
+visibility_layer = 2
+layout_mode = 0
+offset_left = 16.0
+offset_top = 51.0
+offset_right = 284.0
+offset_bottom = 51.0
+mouse_filter = 2
+theme_override_constants/separation = 0
+
+[node name="Caption" type="Panel" parent="."]
+unique_name_in_owner = true
+visible = false
+visibility_layer = 2
+layout_mode = 0
+offset_left = 390.0
+offset_top = 12.0
+offset_right = 1210.0
+offset_bottom = 52.0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("CaptionStyle")
+
+[node name="TextBaseline" type="Control" parent="Caption"]
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+offset_top = 27.0
+offset_bottom = 27.0
+mouse_filter = 2
+
+[node name="CaptionText" type="Label" parent="Caption/TextBaseline"]
+unique_name_in_owner = true
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+script = ExtResource("baseline")
+
+[node name="ToastBaseline" type="Control" parent="."]
+visibility_layer = 2
+layout_mode = 0
+offset_top = 289.0
+offset_right = 1600.0
+offset_bottom = 289.0
+mouse_filter = 2
+
+[node name="ToastText" type="Label" parent="ToastBaseline"]
+unique_name_in_owner = true
+visible = false
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.8745098, 0.6156863, 1)
+theme_override_font_sizes/font_size = 19
+horizontal_alignment = 1
+script = ExtResource("baseline")
+
+[node name="ResultFallback" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+visibility_layer = 2
+layout_mode = 0
+offset_right = 1600.0
+offset_bottom = 900.0
+mouse_filter = 2
+
+[node name="TitleBaseline" type="Control" parent="ResultFallback"]
+visibility_layer = 2
+layout_mode = 0
+offset_top = 440.0
+offset_right = 1600.0
+offset_bottom = 440.0
+mouse_filter = 2
+
+[node name="ResultTitle" type="Label" parent="ResultFallback/TitleBaseline"]
+unique_name_in_owner = true
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 48
+horizontal_alignment = 1
+script = ExtResource("baseline")
+
+[node name="HintBaseline" type="Control" parent="ResultFallback"]
+visibility_layer = 2
+layout_mode = 0
+offset_top = 490.0
+offset_right = 1600.0
+offset_bottom = 490.0
+mouse_filter = 2
+
+[node name="Hint" type="Label" parent="ResultFallback/HintBaseline"]
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.7921569, 0.64705884, 0.41568628, 1)
+theme_override_font_sizes/font_size = 21
+text = "按 R 再战一局"
+horizontal_alignment = 1
+script = ExtResource("baseline")

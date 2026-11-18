@@ -1,6 +1,10 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scripts/presentation/match_presentation.gd" id="script"]
+
+[ext_resource type="Script" path="res://scripts/presentation/world_canvas.gd" id="world_canvas"]
+
+[ext_resource type="Script" path="res://scripts/presentation/post_spatial_canvas.gd" id="post_canvas"]
 
 [ext_resource type="PackedScene" path="res://scenes/presentation/match_effects.tscn" id="effects"]
 
@@ -24,11 +28,13 @@
 
 [ext_resource type="FontFile" path="res://assets/original_classic_v14/Belwe-Bold-official-web.ttf" id="stat_font"]
 
+[ext_resource type="PackedScene" path="res://scenes/ui/match_hud.tscn" id="hud"]
+
 [sub_resource type="ShaderMaterial" id="CompositeMaterial"]
 resource_local_to_scene = true
 shader = ExtResource("composite")
 
-[node name="Presentation" type="Node" node_paths=PackedStringArray("world", "board", "background_copy", "post_spatial", "overlay", "hints", "cursor", "loading_error", "error_text", "player_hero", "enemy_hero", "hero_power", "friendly_row", "enemy_row", "layout", "board_bridge", "flow_audio", "actors_view", "actors", "rope", "turn_banner", "turn_ui", "summon", "combat", "damage", "death", "endgame", "targeting", "status", "highlight", "screen_effects", "transmission")]
+[node name="Presentation" type="Node" node_paths=PackedStringArray("world", "board", "background_copy", "post_spatial", "overlay", "hints", "hud", "cursor", "loading_error", "error_text", "player_hero", "enemy_hero", "hero_power", "friendly_row", "enemy_row", "layout", "board_bridge", "flow_audio", "actors_view", "actors", "rope", "turn_banner", "turn_ui", "summon", "combat", "damage", "death", "endgame", "targeting", "status", "highlight", "screen_effects", "transmission")]
 script = ExtResource("script")
 world = NodePath("WorldPresentation")
 board = NodePath("WorldPresentation/LiveOriginalBoard")
@@ -36,6 +42,7 @@ background_copy = NodePath("WorldPresentation/PreSpatialBackgroundCopy")
 post_spatial = NodePath("WorldPresentation/PostSpatialCanvas")
 overlay = NodePath("CompatibilityScreenOverlay")
 hints = NodePath("CompatibilityScreenOverlay/FixedCursorAndHints")
+hud = NodePath("CompatibilityScreenOverlay/FixedCursorAndHints/MatchHUD")
 cursor = NodePath("CompatibilityScreenOverlay/FixedCursorAndHints/Cursor")
 loading_error = NodePath("LoadingError")
 error_text = NodePath("LoadingError/Backdrop/Message")
@@ -84,6 +91,7 @@ position = Vector2(800, 496)
 position = Vector2(800, 340)
 
 [node name="WorldPresentation" type="Node2D" parent="."]
+script = ExtResource("world_canvas")
 material = SubResource("CompositeMaterial")
 
 [node name="LiveOriginalBoard" type="Sprite2D" parent="WorldPresentation"]
@@ -95,6 +103,7 @@ visible = false
 copy_mode = 2
 
 [node name="PostSpatialCanvas" type="Node2D" parent="WorldPresentation"]
+script = ExtResource("post_canvas")
 visible = false
 
 [node name="CompatibilityScreenOverlay" type="CanvasLayer" parent="."]
@@ -102,6 +111,8 @@ layer = 2
 
 [node name="FixedCursorAndHints" type="Node2D" parent="CompatibilityScreenOverlay"]
 visibility_layer = 2
+
+[node name="MatchHUD" parent="CompatibilityScreenOverlay/FixedCursorAndHints" instance=ExtResource("hud")]
 
 [node name="Cursor" type="Sprite2D" parent="CompatibilityScreenOverlay/FixedCursorAndHints"]
 visible = false

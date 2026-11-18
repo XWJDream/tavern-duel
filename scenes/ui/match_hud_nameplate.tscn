@@ -1,0 +1,35 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/presentation/match_hud_nameplate.gd" id="plate"]
+[ext_resource type="Script" path="res://scripts/presentation/match_hud_text.gd" id="baseline"]
+
+[node name="Nameplate" type="Control"]
+visibility_layer = 2
+layout_mode = 0
+offset_right = 112.0
+offset_bottom = 33.0
+mouse_filter = 2
+script = ExtResource("plate")
+
+[node name="Background" type="Polygon2D" parent="."]
+visibility_layer = 2
+polygon = PackedVector2Array(0, 0, 104, 0, 112, 19, 104, 33, 0, 33)
+color = Color(0.05, 0.045, 0.035, 0.8)
+
+[node name="TextBaseline" type="Control" parent="."]
+visibility_layer = 2
+layout_mode = 0
+offset_left = 7.0
+offset_top = 24.0
+offset_right = 105.0
+offset_bottom = 24.0
+mouse_filter = 2
+
+[node name="Text" type="Label" parent="TextBaseline"]
+visibility_layer = 2
+layout_mode = 0
+anchor_right = 1.0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.90588236, 0.8901961, 0.84313726, 1)
+theme_override_font_sizes/font_size = 16
+script = ExtResource("baseline")

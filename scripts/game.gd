@@ -3,6 +3,20 @@ extends Node2D
 ## Original game audio retains Blizzard copyright; unavailable character lines remain silent.
 ## All gameplay and rendering run in Godot, with a 1600 x 900 logical canvas.
 
+const CardGeometry = preload("res://scripts/presentation/card_geometry.gd")
+var card_geometry := CardGeometry.new()
+const ShadowRenderer = preload("res://scripts/presentation/shadow_renderer.gd")
+var shadow_renderer := ShadowRenderer.new()
+const CardViewAdapter = preload("res://scripts/presentation/card_view_adapter.gd")
+var _face_card_adapter := CardViewAdapter.new()
+var _face_card_renderer = preload("res://scripts/presentation/card_renderer.gd").new()
+const DrawPrimitives = preload("res://scripts/presentation/draw_primitives.gd")
+const DrawResources = preload("res://scripts/presentation/draw_resources.gd")
+var draw_primitives := DrawPrimitives.new()
+var draw_resources := DrawResources.new()
+var _panel_styles: Dictionary:
+	get: return draw_primitives.panel_styles
+var transient_effects = preload("res://scripts/presentation/transient_effects_view.gd").new()
 const W = 1600.0
 const H = 900.0
 const CARD_SIZE = Vector2(156, 232)
@@ -17,10 +31,17 @@ const BLUE = Color("58d6ff")
 const GREEN = Color("8eff87")
 const RED = Color("ff6250")
 
-const CARD_FACE_SCALE = Vector2(0.975, 0.938)
-const CARD_FACE_OFFSET = Vector2(0, -7.192)
+const CARD_FACE_SCALE = CardGeometry.CARD_FACE_SCALE
+const CARD_FACE_OFFSET = CardGeometry.CARD_FACE_OFFSET
 @export_enum("normal", "practice") var startup_mode = "normal"
 @export var presentation: Node
+const CardCatalog = preload("res://scripts/cards/card_catalog.gd")
+@export var card_catalog: CardCatalog = preload("res://resources/cards/classic_catalog.tres")
+var portrait_library = preload("res://scripts/cards/portrait_library.gd").new()
+const InputRouter = preload("res://scripts/input/input_router.gd")
+const InputRouterScene = preload("res://scenes/input/input_router.tscn")
+@export var input_router: InputRouter
+var _bound_input_router: InputRouter
 var flow
 var rules
 var opponent_policy = preload("res://scripts/match/opponent_policy.gd").new()
@@ -36,7 +57,6 @@ var face_render_key = ""
 var draw_target: CanvasItem = self
 var world_canvas: Node2D
 var fixed_canvas: Node2D
-var source_phone_name_banners
 var fixed_layer: CanvasLayer
 var screen_pointer=Vector2(800,500)
 var camera_shake=preload("res://scripts/native_camera_shake.gd").new()
@@ -105,11 +125,19 @@ var drag_pos = Vector2.ZERO
 var drag_velocity = Vector2.ZERO
 var source_held_motion = preload("res://scripts/native_held_motion.gd").new()
 # Touch is an explicit input route, not desktop mouse emulation.
-var touch_input_active: bool = OS.has_feature("android") or OS.has_feature("ios")
-var active_touch_index: int = -1
-var touch_press_window_pos := Vector2.ZERO
+var touch_input_active: bool:
+	get: return _ensure_input_router().touch_input_active
+	set(value): _ensure_input_router().touch_input_active = value
+var active_touch_index: int:
+	get: return _ensure_input_router().active_touch_index
+	set(value): _ensure_input_router().active_touch_index = value
+var touch_press_window_pos: Vector2:
+	get: return _ensure_input_router().touch_press_window_position
+	set(value): _ensure_input_router().touch_press_window_position = value
 var pressed_card = -1
-var mouse_down = false
+var mouse_down: bool:
+	get: return _ensure_input_router().pointer_down
+	set(value): _ensure_input_router().pointer_down = value
 var press_pos = Vector2.ZERO
 var press_screen_pos = Vector2.ZERO
 var unit_uid = 1
@@ -148,7 +176,6 @@ var last_hover = -2
 var tutorial_hint = true
 var headless = false
 var staged_cards: Array = []
-var impacts: Array = []
 var death_ghosts: Array = []
 var event_trace: Array = []
 var button_travel = 0.0
@@ -185,7 +212,10 @@ var native_startup_timing=preload("res://scripts/native_startup_timing.gd").new(
 var native_card_loader=preload("res://scripts/native_card_load_queue.gd").new()
 var native_load_guard=preload("res://scripts/native_load_guard.gd").new()
 var native_loading_error=""
-var native_initial_loading=false
+var native_initial_loading := false:
+	set(value):
+		native_initial_loading = value
+		if is_instance_valid(input_router): input_router.blocked = value
 var native_banner_pending=false
 var native_initial_sounds:Array=[]
 var effect_material_preparer:RefCounted
@@ -229,9 +259,9 @@ func _refresh_render_resolution():
 func get_render_resolution_audit() -> Dictionary:
 	return {"logical_size":[1600,900],"canvas_size":[presentation_size.x,presentation_size.y],"content_offset":[presentation_offset.x,presentation_offset.y],"window_size":[get_window().size.x,get_window().size.y],"offscreen_size":[render_target_size.x,render_target_size.y],"scenery_size":[board_render_target_size.x,board_render_target_size.y],"policy":"Compatibility expanded mobile canvas; centered gameplay, wider original scenery, density/pixel-budget bounded targets"}
 
-
 func _ready():
 	if face_render_mode: return
+	_ensure_input_router()
 	_ensure_presentation()
 	add_to_group("audio_shutdown_participants")
 	native_startup_timing.configure()
@@ -267,17 +297,12 @@ func _ready():
 	native_startup_timing.begin("portraits_cpu")
 	_load_portraits()
 	native_startup_timing.end("portraits_cpu")
-	for key in ["frame-minion-neutral","frame-spell-mage","name-banner-minion","name-banner-spell","cost-mana","attack-minion","health","armor","race-banner","frame-spell-priest","frame-spell-neutral","frame-minion-hunter","rarity-minion-common","elite-minion"]:
-		classic_ui[key] = load("res://assets/original_classic_v13/ui/"+key+".png")
-	for key in ["inplay_minion","inplay_minion_taunt","inplay_minion_hide_stats","hero_frame","hero_power","hero_power_exhausted","mana_crystal","secret_hunter","hearthstone-cursor","hearthstone-click","hearthstone-grab","reference-history-137s"]:
-		classic_ui[key] = load("res://assets/original_classic_v14/"+key+".png")
-	for key in ["frame-minion-mage","frame-minion-warlock","frame-spell-warlock"]:
-		var path="res://assets/original_classic_v13/ui/"+key+".png"
-		if ResourceLoader.exists(path): classic_ui[key]=load(path)
-	classic_ui["cardback"] = load("res://assets/original_classic_v13/cardback_classic.png")
-	sculpted_frame=load("res://assets/sculpted_oval_v10.png")
-	sculpted_shield=load("res://assets/sculpted_shield_v10.png")
-	sculpted_glows.assign([load("res://assets/sculpted_normal_glow_v10.png"),load("res://assets/sculpted_taunt_glow_v10.png")])
+	classic_ui = card_catalog.load_ui()
+	var sculpted: Dictionary = card_catalog.load_sculpted_textures()
+	sculpted_frame = sculpted.frame
+	sculpted_shield = sculpted.shield
+	sculpted_glows.assign(sculpted.glows)
+
 	native_startup_timing.begin("definitions_cpu")
 	_define_cards()
 	native_startup_timing.end("definitions_cpu")
@@ -309,12 +334,14 @@ func _ready():
 
 	native_startup_timing.end("effects_setup_cpu")
 	native_startup_timing.end("ready_cpu")
+	presentation.update_frame(self)
 	native_startup_timing.mark("ready_return",{"loading":native_initial_loading,"cards":definitions.size()})
 
 func shutdown_presentation_audio():
 	# WM_CLOSE/explicit shutdown only. Keep this scene and its audio sinks in
 	# the tree while AudioServer releases real playback ownership.
 	set_process(false);set_process_input(false);set_process_unhandled_input(false)
+	if is_instance_valid(input_router): input_router.input_enabled = false
 	if is_instance_valid(spatial_scene) and is_instance_valid(spatial_scene.phone_burn_renderer):
 		await spatial_scene.phone_burn_renderer.shutdown()
 	if is_instance_valid(native_rope_host):await native_rope_host.shutdown()
@@ -480,10 +507,10 @@ func _on_card_texture_ready(key: String,texture: Texture2D,owner_renderer: Node)
 	if is_instance_valid(spatial_scene):spatial_scene.refresh_card_face_textures()
 	if is_instance_valid(native_transmission):native_transmission.sync()
 	# Cache completion is asynchronous, including while game processing is paused.
-	# Invalidate the actual display canvases, not only the now-empty game root.
+	# Invalidate the actual display canvases; the root only draws face fixtures.
 	if is_instance_valid(world_canvas):world_canvas.queue_redraw()
 	if is_instance_valid(spatial_post):spatial_post.queue_redraw()
-	queue_redraw()
+	if face_render_mode:queue_redraw()
 
 func _retire_native_renderers():
 	for i in range(retired_native_renderers.size()-1,-1,-1):
@@ -508,72 +535,16 @@ func _setup_spatial_presentation():
 	presentation.setup_spatial(self)
 
 func _load_portraits():
-	portraits.clear();raw_portraits.clear();missing_portrait_indices.clear()
-	# Public original paintings; source and hashes are kept with the package.
-	var ids = ["HERO_08","HERO_01","CS2_179","CS2_189","CS2_120","CS2_029","CS2_023","CS2_024","CS2_179","CS2_189","EX1_015","EX1_556","CS2_124","CS2_182","CS2_120","skele21","CS2_023","HERO_09","HERO_05","CS1h_001","DS1h_292","CS2_034","CS2_102","CS1_112","EX1_396","CS1_129","GAME_005","CS2_236","EX1_561","EX1_531","CS2_125","CS1_113","NEW1_034","CS2_172","CS2_200","CS2_186"]
-	ids.append_array(preload("res://scripts/classic_flow_cards.gd").extra_portrait_ids())
-	# Consumers only bind/draw these textures; no later texture updates occur.
-	# Keep every indexed slot while sharing identical source-ID results.
-	var by_id:Dictionary={}
-	for id in ids:
-		if by_id.has(id):
-			var cached:Dictionary=by_id[id]
-			if cached.missing:
-				missing_portrait_indices.append(raw_portraits.size())
-				push_warning("Missing original portrait: "+id)
-			raw_portraits.append(cached.raw)
-			portraits.append(cached.cropped)
-			continue
-		var missing:=false
-		var path = "res://assets/original_classic_v13/art/" + id + ".png"
-		if not ResourceLoader.exists(path): path="res://assets/original_classic_v13/art/"+id+".webp"
-		var cell: Image
-		if ResourceLoader.exists(path): cell=(load(path) as Texture2D).get_image()
-		else:
-			missing=true
-			missing_portrait_indices.append(raw_portraits.size())
-			cell=Image.create(256,256,false,Image.FORMAT_RGBA8)
-			cell.fill(Color("302739"))
-			push_warning("Missing original portrait: "+id)
-
-		cell.convert(Image.FORMAT_RGBA8)
-		raw_portraits.append(ImageTexture.create_from_image(cell.duplicate()))
-		preload("res://scripts/portrait_circle_mask.gd").apply(cell)
-		portraits.append(ImageTexture.create_from_image(cell))
-		by_id[id]={"raw":raw_portraits.back(),"cropped":portraits.back(),"missing":missing}
+	portrait_library.load_catalog(card_catalog)
+	portraits.assign(portrait_library.portraits)
+	raw_portraits.assign(portrait_library.raw_portraits)
+	missing_portrait_indices.assign(portrait_library.missing_portrait_indices)
 
 func _define_cards():
-	# IDs and values are from HearthSim's archived client CardDefs, build 1.0.0.5834.
-	definitions = {
-		"CS2_179": {"name":"森金持盾卫士","cost":4,"atk":3,"hp":5,"art":8,"kind":"minion","keyword":"嘲讽","desc":["嘲讽"],"color":Color("749b94")},
-		"CS2_189": {"name":"精灵弓箭手","cost":1,"atk":1,"hp":1,"art":9,"kind":"minion","keyword":"战吼","battlecry":"damage1","desc":["战吼：造成1点伤害。","可选择其他角色。"],"color":Color("92b272")},
-		"EX1_015": {"name":"工程师学徒","cost":2,"atk":1,"hp":1,"art":10,"kind":"minion","keyword":"战吼","battlecry":"draw1","desc":["战吼：抽一张牌。"],"color":Color("d38eac")},
-		"EX1_556": {"name":"麦田傀儡","cost":3,"atk":2,"hp":3,"art":11,"kind":"minion","keyword":"亡语","deathrattle":"skele21","desc":["亡语：召唤一个2/1的","损坏的傀儡。"],"color":Color("be995b")},
-		"CS2_124": {"name":"狼骑兵","cost":3,"atk":3,"hp":1,"art":12,"kind":"minion","keyword":"冲锋","desc":["冲锋"],"color":Color("8ea4ac")},
-		"CS2_182": {"name":"冰风雪人","cost":4,"atk":4,"hp":5,"art":13,"kind":"minion","keyword":"","desc":[],"color":Color("a8c9d7")},
-		"CS2_120": {"name":"淡水鳄","race":"BEAST","race_name":"野兽","cost":2,"atk":2,"hp":3,"art":14,"kind":"minion","keyword":"","desc":[],"color":Color("73965d")},
-		"skele21": {"name":"损坏的傀儡","cost":1,"atk":2,"hp":1,"art":15,"kind":"minion","keyword":"","token":true,"desc":[],"color":Color("ad865b")},
-		"CS2_024": {"name":"寒冰箭","cost":2,"atk":0,"hp":0,"art":7,"kind":"spell","damage":3,"keyword":"冻结","desc":["造成3点伤害，并使","目标冻结。"],"color":Color("6aaedc")},
-		"CS2_029": {"name":"火球术","cost":4,"atk":0,"hp":0,"art":5,"kind":"spell","damage":6,"keyword":"","desc":["造成6点伤害。"],"color":Color("e8894b")},
-		"CS2_023": {"name":"奥术智慧","cost":3,"atk":0,"hp":0,"art":16,"kind":"spell","damage":0,"keyword":"","desc":["抽两张牌。"],"color":Color("9c79ce")}
-	}
-	if reference_fixture:
-		# Fixture-only cards reconstruct the visible 2013 film state; not the playable 5834 pool.
-		definitions.merge({
-			"CS1_112":{"name":"Holy Nova","cost":5,"atk":0,"hp":0,"art":23,"kind":"spell","keyword":"","desc":["Deal 2 damage to all enemies.","Restore 2 Health to all friends."],"color":GOLD,"frame":"frame-spell-priest"},
-			"EX1_396":{"name":"Mogu'shan Warden","cost":4,"atk":1,"hp":7,"art":24,"kind":"minion","keyword":"嘲讽","desc":["Taunt"],"color":GOLD},
-			"CS1_129":{"name":"Inner Fire","cost":1,"atk":0,"hp":0,"art":25,"kind":"spell","keyword":"","desc":["Change a minion's Attack","to be equal to its Health."],"color":GOLD,"frame":"frame-spell-priest"},
-			"GAME_005":{"name":"The Coin","cost":0,"atk":0,"hp":0,"art":26,"kind":"spell","keyword":"","desc":["Gain 1 Mana Crystal","this turn only."],"color":GOLD,"frame":"frame-spell-neutral"},
-			"CS2_236":{"name":"Divine Spirit","cost":2,"atk":0,"hp":0,"art":27,"kind":"spell","keyword":"","desc":["Double a minion's Health."],"color":GOLD,"frame":"frame-spell-priest"},
-			"EX1_561":{"name":"Alexstrasza","cost":9,"atk":8,"hp":8,"art":28,"kind":"minion","keyword":"","desc":["Battlecry: Set a hero's","remaining Health to 15."],"color":GOLD,"race_name":"Dragon"},
-			"EX1_531":{"name":"Scavenging Hyena","cost":2,"atk":2,"hp":2,"art":29,"kind":"minion","keyword":"","desc":["Whenever a friendly Beast","dies, gain +2/+1."],"color":GOLD,"race_name":"Beast","frame":"frame-minion-hunter"},
-			"CS2_125":{"name":"Ironfur Grizzly","cost":3,"atk":3,"hp":3,"art":30,"kind":"minion","keyword":"嘲讽","desc":["Taunt"],"color":GOLD,"race_name":"Beast"},
-			"CS1_113":{"name":"Mind Control","cost":8,"atk":0,"hp":0,"art":31,"kind":"spell","keyword":"","desc":["Take control of an","enemy minion."],"color":GOLD,"frame":"frame-spell-priest"},
-			"NEW1_034":{"name":"Huffer","cost":3,"atk":4,"hp":2,"art":32,"kind":"minion","keyword":"冲锋","desc":["Charge"],"color":GOLD,"race_name":"Beast","token":true}
-		})
-	for id in definitions: definitions[id].card_id=id
+	definitions = card_catalog.build_definitions(reference_fixture)
 
 func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1):
+	if is_instance_valid(input_router): input_router.reset_pointer()
 	native_history_events.reset()
 	if is_instance_valid(source_mana_controller):source_mana_controller.reset()
 	source_mana_proposal_id=-1
@@ -604,7 +575,7 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 	camera_shake.clear();shake_offset=Vector2.ZERO
 	if is_instance_valid(world_canvas):world_canvas.position=presentation_offset
 	combat_replay.cancel()
-	staged_cards.clear(); impacts.clear(); death_ghosts.clear(); event_trace.clear(); button_travel=0
+	staged_cards.clear(); death_ghosts.clear(); event_trace.clear(); button_travel=0
 	pending_battlecry.clear();death_queue.clear();fatigue=[0,0];hero_frozen=[false,false];side_turn=[1,0];hero_thaw_turn=[0,0]
 	rejections.clear(); interaction_state=Interaction.IDLE;tracked_drag=-1;spell_aim_latched=false;preview_index=-1;target_feedback={}
 	cards.clear(); allies.clear(); enemies.clear(); particles.clear(); floats.clear(); ripples.clear(); bolts.clear(); recent_log.clear()
@@ -630,9 +601,6 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 
 func restart_match():
 	start_match(flow.mode if flow.mode!="menu" else "normal",flow.seat_choice)
-
-func show_match_menu():
-	start_match("normal") # Legacy caller compatibility; never enter a menu phase.
 
 func _begin_normal_turn(side: int):
 	if game_over: return
@@ -688,6 +656,7 @@ func _process(dt):
 	_refresh_render_resolution()
 	if native_initial_loading:
 		_advance_initial_loading(maxf(dt,0.0))
+		if is_instance_valid(presentation):presentation.update_frame(self)
 		if profile_frame_stages:
 			stage_started=_profile_frame_stage("initial_loading",stage_started)
 			last_frame_stages["total_usec"]=Time.get_ticks_usec()-profile_started
@@ -785,9 +754,7 @@ func _process(dt):
 	if profile_frame_stages:stage_started=_profile_frame_stage("transmission_sync",stage_started)
 	if is_instance_valid(native_screen_effects):native_screen_effects.sync(native_combat.effect_player.effects,spatial_scene.camera)
 	if profile_frame_stages:stage_started=_profile_frame_stage("screen_effects_sync",stage_started)
-	if is_instance_valid(spatial_post):spatial_post.queue_redraw()
-	world_canvas.queue_redraw();fixed_canvas.queue_redraw()
-	queue_redraw()
+	if is_instance_valid(presentation):presentation.update_frame(self)
 	if profile_frame_stages:
 		stage_started=_profile_frame_stage("redraw_requests",stage_started)
 		last_frame_stages["total_usec"]=Time.get_ticks_usec()-profile_started
@@ -1007,93 +974,86 @@ func _update_units(dt):
 
 func _update_effects(dt):
 	button_travel=flow.visuals.button_press_depth*2.2
-	for collection in [impacts,death_ghosts,rejections]:
+	# Replay still reserves the historical death_ghosts channel. NativeDeath owns
+	# visible death actors; no handwritten ghost records are produced.
+	for collection in [death_ghosts,rejections]:
 		for i in range(collection.size()-1,-1,-1):
 			collection[i].life-=dt
 			if collection[i].life<=0: collection.remove_at(i)
-	for i in range(particles.size() - 1, -1, -1):
-		var p = particles[i]; p.life -= dt; p.p += p.v * dt; p.v.y += p.gravity * dt; p.v *= pow(0.985, dt * 60)
-		if p.life <= 0: particles.remove_at(i)
-	for i in range(floats.size() - 1, -1, -1):
-		floats[i].life -= dt
-		if floats[i].life <= 0: floats.remove_at(i)
-	for i in range(ripples.size() - 1, -1, -1):
-		ripples[i].life -= dt
-		if ripples[i].life <= 0: ripples.remove_at(i)
-	for i in range(bolts.size() - 1, -1, -1):
-		bolts[i].life -= dt
-		if bolts[i].life <= 0: bolts.remove_at(i)
+	transient_effects.advance(dt, particles, floats, ripples, bolts)
 
-func _unhandled_input(event):
+func _ensure_input_router() -> InputRouter:
+	if not is_instance_valid(input_router):
+		input_router = get_node_or_null("InputRouter")
+		if input_router == null:
+			input_router = InputRouterScene.instantiate()
+			add_child(input_router)
+	if _bound_input_router != input_router:
+		input_router.pointer_pressed.connect(_on_pointer_pressed)
+		input_router.pointer_moved.connect(_on_pointer_moved)
+		input_router.pointer_released.connect(_on_pointer_released)
+		input_router.pointer_cancelled.connect(_on_pointer_cancelled)
+		input_router.shortcut_requested.connect(_on_shortcut_requested)
+		input_router.blocked = native_initial_loading
+		_bound_input_router = input_router
+	return input_router
+
+func _unhandled_input(event: InputEvent):
+	# Production events are consumed by the child router. Direct fixture injection
+	# retains this entry point and uses the same signal adapters.
+	if _ensure_input_router().route_event(event):get_viewport().set_input_as_handled()
+
+func _on_pointer_pressed(position: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(position)
+	_update_hover();_pointer_press()
+
+func _on_pointer_moved(position: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(position)
+	if touch:
+		_update_touch_hand_preview(position)
+		if mouse_down and pressed_card >= 0 and drag_index < 0 and _touch_card_grab_allowed(position):
+			_begin_card_drag(pressed_card)
+	elif mouse_down and pressed_card >= 0 and drag_index < 0 and input_router.mouse_drag_allowed(_gesture_pointer(),press_screen_pos):
+		_begin_card_drag(pressed_card)
+
+func _on_pointer_released(position: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(position)
+	_pointer_release()
+	if touch: hover_card = -1;last_hover = -1;hover_unit = -1
+
+func _on_pointer_cancelled(position: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(position)
+	if touch and flow != null: flow.visuals.button_pressed = false
+	cancel_interaction()
+	if touch: hover_card = -1;last_hover = -1;hover_unit = -1
+
+func _on_shortcut_requested(action: StringName):
 	if native_initial_loading:
-		if not native_loading_error.is_empty() and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:SoundManager.request_shutdown()
-		get_viewport().set_input_as_handled();return
-	if event is InputEventKey and event.pressed:
-		match event.keycode:
-			KEY_ESCAPE:
-				if help_visible: help_visible = false
-				elif settings_visible: settings_visible = false
-				else: cancel_interaction()
-			KEY_SPACE:
-				if not help_visible and not settings_visible: end_turn()
-			KEY_H: show_toast("Space 结束回合 · M 音效 · B 音乐 · +/- 音乐音量 · [/] 音效音量")
-			KEY_M: sound_enabled = not sound_enabled; SoundManager.set_sfx_enabled(sound_enabled); show_toast("音效："+("开启" if sound_enabled else "静音"))
-			KEY_B: SoundManager.set_music_enabled(not SoundManager.music_enabled); show_toast("音乐："+("开启" if SoundManager.music_enabled else "静音"))
-			KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: SoundManager.set_music_volume(SoundManager.music_volume+0.1);show_toast("音乐音量 %d%%" % roundi(SoundManager.music_volume*100))
-			KEY_MINUS, KEY_KP_SUBTRACT: SoundManager.set_music_volume(SoundManager.music_volume-0.1);show_toast("音乐音量 %d%%" % roundi(SoundManager.music_volume*100))
-			KEY_BRACKETLEFT: SoundManager.set_sfx_volume(SoundManager.sfx_volume-0.1);show_toast("音效音量 %d%%" % roundi(SoundManager.sfx_volume*100))
-			KEY_BRACKETRIGHT: SoundManager.set_sfx_volume(SoundManager.sfx_volume+0.1);show_toast("音效音量 %d%%" % roundi(SoundManager.sfx_volume*100))
-			KEY_R:
-				if game_over: restart_match()
-			KEY_F12: save_screenshot()
+		if action == &"cancel" and not native_loading_error.is_empty(): SoundManager.request_shutdown()
 		return
-	if event is InputEventScreenTouch:
-		touch_input_active = true
-		if event.pressed:
-			if active_touch_index >= 0: return
-			active_touch_index = event.index
-			touch_press_window_pos = _touch_window_position(event.position)
-			_update_screen_pointer(event.position)
-			mouse_down = true
-			_update_hover(); _pointer_press()
-		elif event.index == active_touch_index:
-			_update_screen_pointer(event.position)
-			mouse_down = false
-			if event.canceled:
-				if flow!=null:flow.visuals.button_pressed=false
-				cancel_interaction()
-			else: _pointer_release()
-			active_touch_index = -1
-			hover_card = -1; last_hover = -1; hover_unit = -1
-		get_viewport().set_input_as_handled()
-		return
-	if event is InputEventScreenDrag:
-		if event.index != active_touch_index: return
-		_update_screen_pointer(event.position)
-		_update_touch_hand_preview(event.position)
-		if mouse_down and pressed_card >= 0 and drag_index < 0 and _touch_card_grab_allowed(event.position):
-			_begin_card_drag(pressed_card)
-		get_viewport().set_input_as_handled()
-		return
-	if event is InputEventMouseMotion or event is InputEventMouseButton:
-		# Godot may also emit a synthetic mouse event for the same finger.
-		if event.device == InputEvent.DEVICE_ID_EMULATION or active_touch_index >= 0: return
-		# Android must never inherit a stale desktop cursor/hover after release.
-		if OS.has_feature("android") or OS.has_feature("ios"): return
-		touch_input_active = false
-	if event is InputEventMouseMotion:
-		if not scripted_pointer: _update_screen_pointer(event.position)
-		if mouse_down and pressed_card >= 0 and drag_index < 0 and _gesture_pointer().distance_to(press_screen_pos) > 7:
-			_begin_card_drag(pressed_card)
-	if event is InputEventMouseButton:
-		if not scripted_pointer: _update_screen_pointer(event.position)
-		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			cancel_interaction(); return
-		if event.button_index != MOUSE_BUTTON_LEFT: return
-		mouse_down = event.pressed
-		if event.pressed:
-			_update_hover();_pointer_press()
-		else: _pointer_release()
+	match action:
+		&"cancel":
+			if help_visible: help_visible = false
+			elif settings_visible: settings_visible = false
+			else: cancel_interaction()
+		&"end_turn":
+			if not help_visible and not settings_visible: end_turn()
+		&"help": show_toast("Space 结束回合 · M 音效 · B 音乐 · +/- 音乐音量 · [/] 音效音量")
+		&"toggle_sfx":
+			sound_enabled = not sound_enabled
+			show_toast("音效："+("开启" if sound_enabled else "静音"))
+		&"toggle_music":
+			SoundManager.set_music_enabled(not SoundManager.music_enabled)
+			show_toast("音乐："+("开启" if SoundManager.music_enabled else "静音"))
+		&"music_up", &"music_down":
+			SoundManager.set_music_volume(SoundManager.music_volume+(0.1 if action == &"music_up" else -0.1))
+			show_toast("音乐音量 %d%%" % roundi(SoundManager.music_volume*100))
+		&"sfx_up", &"sfx_down":
+			SoundManager.set_sfx_volume(SoundManager.sfx_volume+(0.1 if action == &"sfx_up" else -0.1))
+			show_toast("音效音量 %d%%" % roundi(SoundManager.sfx_volume*100))
+		&"restart":
+			if game_over: restart_match()
+		&"screenshot": save_screenshot()
 
 func _update_touch_hand_preview(viewport_position: Vector2):
 	if _phone_hand_enabled():
@@ -1115,17 +1075,10 @@ func _update_touch_hand_preview(viewport_position: Vector2):
 		touch_press_window_pos.y = _touch_window_position(viewport_position).y
 
 func _touch_window_position(viewport_position: Vector2) -> Vector2:
-	# Godot already inverse-stretches input into viewport coordinates. Restore
-	# window pixels before applying Unity Input.mousePosition thresholds.
-	# This is NOT board coordinates, DPI normalization or physical-panel pixels.
-	return get_viewport().get_stretch_transform() * viewport_position
+	return _ensure_input_router().viewport_to_window(viewport_position)
 
 func _touch_card_grab_allowed(viewport_position: Vector2) -> bool:
-	var delta := _touch_window_position(viewport_position) - touch_press_window_pos
-	# Original HandleUpdateWhileLeftMouseButtonIsDown rectangular deadzone.
-	if absf(delta.x) < 20.0 and absf(delta.y) < 20.0: return false
-	# Original phone/tablet MIN_GRAB_Y: Unity positive Y points up.
-	return -delta.y > 80.0
+	return _ensure_input_router().touch_grab_allowed(viewport_position)
 
 func _gesture_pointer()->Vector2:
 	return board_to_screen(pointer) if scripted_pointer or demo_mode else screen_pointer
@@ -1192,7 +1145,6 @@ func _try_original_board_press():
 	if is_instance_valid(original_board_bridge):
 		board_gesture=original_board_bridge.try_pointer_press(pointer)
 		if board_gesture:get_viewport().set_input_as_handled()
-
 
 func _hand_occludes_scenery(point:Vector2)->bool:
 	if _phone_hand_enabled():
@@ -1746,9 +1698,6 @@ func _cast_dual_spell(key: String, target: Dictionary, side: int, source: Vector
 		var tw=_create_match_tween();tw.tween_interval(0.48);tw.tween_callback(resolve)
 		tw.tween_interval(0.35);tw.tween_callback(func():_history_complete(history_id);busy=false;_check_victory())
 
-func _cast_spell(key, t, source: Vector2 = Vector2(800,765)):
-	_cast_dual_spell(key,t,0 if player_turn else 1,source)
-
 func _cast_projectile(start, t, damage_amount, color, freezes):
 	busy = true
 	var audio_key = "CS2_024" if freezes else "CS2_034"
@@ -2123,523 +2072,56 @@ func _update_screen_pointer(point:Vector2):
 
 func _draw():
 	if face_render_mode:
-		draw_target=self
-		_draw_card({"key":face_render_key,"pos":Vector2(164,242),"angle":0.0,"scale":2.0,"lift":0.0},-2)
-
-func _draw_world():
-	draw_target=world_canvas
-	draw_target.draw_set_transform(shake_offset)
-	_draw_opponent_hand()
-	_draw_hero(1)
-	_draw_hero(0)
-	_draw_mana()
-	_draw_decks()
-	_draw_turn_button()
-	_draw_history()
-	_draw_drop_zone()
-	_draw_staged_ground_shadows()
-	for u in _presentation_units():
-		if not u.animating: _draw_unit(u)
-	for u in _presentation_units():
-		if u.animating: _draw_unit(u)
-	if is_instance_valid(spatial_view):
-		_draw_hand_underlay()
-	else:_draw_post_spatial()
-
-func _draw_post_spatial():
-	draw_target=spatial_post if is_instance_valid(spatial_post) else world_canvas
-	if is_instance_valid(spatial_view):
-		draw_target.draw_set_transform(Vector2.ZERO)
-		draw_target.draw_texture_rect(spatial_view.get_texture(), (Rect2(-presentation_offset,presentation_size) if source_projection!=null else Rect2(0,0,W,H)), false, Color(1,1,1,2))
-		for u in _presentation_units(): _draw_unit_status(u)
-	_draw_effects(false)
-	_draw_staged_cards()
-	if not pending_battlecry.is_empty() and not is_instance_valid(spatial_scene):
-		var preview_card=cards[pending_battlecry.index].duplicate()
-		preview_card.pos=pending_battlecry.pos;preview_card.scale=0.72;preview_card.angle=0;preview_card.lift=20
-		_draw_card(preview_card,-3)
-	for i in range(cards.size()):
-		if (pending_battlecry.is_empty() or i!=pending_battlecry.index) and i != hover_card and i != drag_index and not cards[i].get("drawing",false) and not cards[i].get("returning",false): _draw_card(cards[i], i)
-	if hover_card >= 0 and hover_card < cards.size() and hover_card != drag_index: _draw_card(cards[hover_card], hover_card)
-	for i in range(cards.size()):
-		if cards[i].get("drawing",false) or cards[i].get("returning",false): _draw_card(cards[i],-1)
-	if drag_index >= 0 and drag_index < cards.size():
-		_draw_card(cards[drag_index], drag_index)
-		_draw_held_card_rim(cards[drag_index])
-	draw_target.draw_set_transform(shake_offset)
-	_draw_hover_type_label()
-	_draw_targeting()
-	_draw_effects(true)
-	flow.draw_ui()
-
-func _draw_fixed_overlay():
-	draw_target=fixed_canvas
-	draw_target.draw_set_transform(Vector2.ZERO)
-	_draw_top_labels()
-	_draw_overlays()
-	draw_target.draw_set_transform(Vector2.ZERO)
-	if is_instance_valid(presentation):presentation.update_cursor(self)
-
-func _draw_top_labels():
-	if source_projection!=null:
-		if source_phone_name_banners==null:
-			source_phone_name_banners=preload("res://scripts/native_phone_name_banner.gd").new()
-		var name_mode=""
-		if flow.phase in ["intro","deal","mulligan","replace"] and not game_over:name_mode="mulligan"
-		elif flow.phase in ["coin","gather","playing"]:name_mode="gameplay"
-		var names={"opponent":"Gnomepunter" if reference_fixture else "酒馆老友","friendly":"HexFrog" if reference_fixture else "旅店法师"}
-		# Local heroes remain the existing mage/warlock. No rule/entity state changes.
-		source_phone_name_banners.prepare(name_mode,names,presentation_size,{"opponent":"术士","friendly":"法师"})
-		source_phone_name_banners.draw(draw_target,-presentation_offset)
-		return
-	for side in range(2):
-		var y = 28.0 if side==1 else 827.0
-		var label = ("Gnomepunter" if side==1 else "HexFrog") if reference_fixture else ("酒馆老友" if side==1 else "旅店法师")
-		var width = 138.0 if reference_fixture else 112.0
-		var poly = PackedVector2Array([Vector2(0,y-19),Vector2(width-8,y-19),Vector2(width,y),Vector2(width-8,y+14),Vector2(0,y+14)])
-		draw_target.draw_colored_polygon(poly,Color(0.05,0.045,0.035,0.8))
-		_text(label,Vector2(7,y+5),16,Color("e7e3d7"),false,reference_fixture)
-
-func _draw_opponent_hand():
-	if _phone_hand_enabled():return # Original Card_Hidden raw3D pass owns opposing hand.
-	var n = mini(enemy_hand.size(), 10 if flow.mode=="normal" else 9)
-	for i in range(n):
-		var off = i - (n - 1) * 0.5
-		draw_target.draw_set_transform(Vector2(800 + off * 50, 8 + off * off * 4), off * -0.09, Vector2(0.57, 0.57))
-		_card_back(Rect2(-78, -110, 156, 222))
-	draw_target.draw_set_transform(shake_offset)
-
-func _draw_hero(side):
-	if source_projection!=null:return # Original source 3D actors share the registered camera.
-	var p = PLAYER_HERO if side == 0 else ENEMY_HERO
-	var is_target = _is_aiming() and _target_is_legal({"type":"hero","side":side,"pos":p})
-	if not is_instance_valid(native_endgame) or native_endgame.hero_body_visible[side]:
-		draw_target.draw_set_transform(p + shake_offset)
-		var outline = _arch_shape(Vector2(64, 77))
-		var uv = PackedVector2Array()
-		for point in outline: uv.append((point + Vector2(70, 84)) / Vector2(140, 168))
-		draw_target.draw_polygon(outline, PackedColorArray([Color("dad4bd")]), uv, raw_portraits[(17 if side==0 else 18) if reference_fixture else ((0 if side==0 else 56) if flow.mode=="normal" else side)])
-		draw_target.draw_texture_rect(classic_ui["hero_frame"],Rect2(-76,-79,152,165),false)
-		if is_target and not is_instance_valid(native_highlight): draw_target.draw_polyline(outline + PackedVector2Array([outline[0]]), Color(1,0.74,0.26,0.85), 6, true)
-		# Damage is the original Actor spell7; do not layer a handwritten red flash.
-		if not is_instance_valid(native_endgame) or native_endgame.hero_details_visible[side]:
-			_health_badge(Vector2(60,66),22,"")
-			_stat_text(str(maxi(0,int(combat_replay.health[side] if combat_replay.playing else health[side]))),Vector2(59,73),29,Color.WHITE)
-	draw_target.draw_set_transform(shake_offset)
-	if is_instance_valid(native_endgame) and not native_endgame.hero_details_visible[side]:return
-	var power_center = Vector2(948, 690) if side == 0 else Vector2(948, 196)
-	draw_target.draw_set_transform(power_center+shake_offset)
-	var ready = side == 0 and player_turn and mana >= 2 and not power_used and not busy
-	if ready:
-		for i in range(7,0,-1): _arc_ellipse(Vector2(0,0),Vector2(54+i,54+i),Color(0.28,1.0,0.08,0.035),3.0)
-	var exhausted=(reference_fixture and side==1) or (side==0 and power_used) or (side==1 and flow.mode=="normal" and flow.enemy_power_used)
-	if not exhausted:
-		var art=19 if reference_fixture and side==0 else (20 if reference_fixture else (21 if side==0 else (57 if flow.mode=="normal" else 22)))
-		_portrait(art,Rect2(-43,-42,88,88),Color.WHITE)
-	draw_target.draw_texture_rect(classic_ui["hero_power_exhausted" if exhausted else "hero_power"],Rect2(-72,-84,144,144),false)
-	if not exhausted: _stat_text("2",Vector2(0,-49),25,Color.WHITE)
-	draw_target.draw_set_transform(shake_offset)
-	if reference_fixture and side==1 and reference_secret:
-		draw_target.draw_texture_rect(classic_ui["secret_hunter"],Rect2(ENEMY_HERO-Vector2(85,91),Vector2(170,170)),false)
-		_stat_text("?",ENEMY_HERO+Vector2(-3,-62),24,Color.WHITE)
-	if side == 0 and pointer.distance_to(power_center)<52 and drag_index<0 and not reference_fixture:
-		_tooltip(Rect2(1030,685,207,93),"火焰冲击",["英雄技能 · 2 费","造成 1 点伤害。"])
-
-func _draw_mana():
-	if source_projection!=null:return # Original mana meshes and font geometry in source scene.
-	var shown_max=mini(10,maxi(max_mana,mana))
-	var shown_enemy_max=mini(10,maxi(enemy_max_mana,enemy_mana))
-	_panel(Rect2(1014,813,81,33),Color("d8d9c8"),Color("6f7c7a"),16,2)
-	_panel(Rect2(1019,817,71,25),Color("3682aa"),Color("a8e1ee"),12,2)
-	_text(str(mana)+"/"+str(max_mana),Vector2(1055,838),20,Color("eff9ff"),true,true)
-	for i in range(shown_max):
-		var color=Color("4799c6") if i<mana else Color("183d57")
-		var gem=flow.visuals.mana_crystal_sample(i)
-		draw_target.draw_set_transform(gem.pos,gem.angle)
-		draw_target.draw_texture_rect(classic_ui["mana_crystal"],Rect2(-12,-16,24,32),false,Color((Color("a1efff") if i<mana else Color("38536c")),gem.alpha))
-		draw_target.draw_set_transform(Vector2.ZERO)
-		if i<mana:
-			_glow(gem.pos,17,Color("71dfff"),0.36*gem.alpha)
-	_panel(Rect2(980,38,76,31),Color("d1d8ca"),Color("627b7d"),14,2)
-	_panel(Rect2(985,42,66,23),Color("3b92bd"),Color("b0e3ed"),11,1)
-	_text(str(enemy_mana)+"/"+str(enemy_max_mana),Vector2(1018,61),18,Color("eff9ff"),true,true)
-
-func _draw_decks():
-	if source_projection!=null:return # Original ZoneDeck thickness actors, not guessed 2D stacks.
-	for side in range(2):
-		var p=Vector2(1344,286 if side==1 else 539)
-		var count=(deck.size() if side==0 else enemy_deck.size())
-		var height=clampi(ceili(count/3.0),0,11) if flow.mode=="normal" else 11
-		if height==0:
-			_panel(Rect2(p-Vector2(20,65),Vector2(40,130)),Color(0.12,0.07,0.03,0.4),Color("806641"),5,1)
-			continue
-		for i in range(height,-1,-1):
-			var x=p.x+float(i)*2.4
-			_panel(Rect2(x-18,p.y-65-i*0.9,38,129),Color("c5a744"),Color("e3d36d"),5,1)
-		draw_target.draw_set_transform(p+shake_offset,0.0,Vector2(0.23,0.55))
-		_card_back(Rect2(-78,-116,156,232))
-		draw_target.draw_set_transform(shake_offset)
-		if flow.mode=="normal" and pointer.distance_to(p)<80: _tooltip(Rect2(p+Vector2(-185,-35),Vector2(165,75)),"牌库",["剩余 %d 张" % count])
-
-func _draw_turn_button():
-	flow.visuals.draw_button()
-	flow.draw_rope()
-
-func _draw_history():
-	# HistoryManager assets now render in the shared source phone scene.
-	# Do not reintroduce screenshot fragments, guessed panels or label-based art.
-	return
-
-func _draw_drop_zone():
-	if source_projection!=null:return # Legacy guessed rings are not a source phone effect.
-	if interaction_state!=Interaction.PLACEMENT_PREVIEW or allies.is_empty(): return
-	var p=preview_position
-	var alpha=0.62+sin(elapsed*5)*0.10
-	_ellipse(p+Vector2(0,44),Vector2(53,18),Color(0.1,0.24,0.17,0.18))
-	_ellipse(p,Vector2(49,64),Color(0.38,0.72,0.9,0.08))
-	_arc_ellipse(p,Vector2(52,67),Color(0.53,0.85,1,alpha),3)
-	_arc_ellipse(p+Vector2(0,44),Vector2(48,16),Color(0.61,0.9,1,alpha*0.7),2)
+		var card := {"key": face_render_key, "pos": Vector2(164, 242), "angle": 0.0, "scale": 2.0, "lift": 0.0}
+		_face_card_renderer.draw_card(self, _face_card_adapter.prepare(self, card, -2), draw_primitives, get_draw_resources())
 
 # Outer-alpha silhouette sampled from the actual Sunwell frame; geometry data, not repainted art.
-var _card_surface_base:=PackedVector2Array()
 func _card_surface_outline(factor=1.0) -> PackedVector2Array:
-	# Compute the fixed frame/offset once; native packed-array scaling returns
-	# caller-owned points without caching unbounded animated lift factors.
-	if _card_surface_base.is_empty():
-		var points = PackedVector2Array([Vector2(-78.000,-90.840), Vector2(-77.112,-94.351), Vector2(-76.224,-96.398), Vector2(-75.040,-97.569), Vector2(-73.560,-99.032), Vector2(-72.080,-100.202), Vector2(-69.120,-101.665), Vector2(-66.159,-102.250), Vector2(-63.199,-102.250), Vector2(-60.239,-102.250), Vector2(-57.279,-102.250), Vector2(-54.319,-102.250), Vector2(-51.359,-102.250), Vector2(-48.398,-102.250), Vector2(-45.438,-102.250), Vector2(-42.478,-102.250), Vector2(-39.518,-102.250), Vector2(-36.558,-102.250), Vector2(-33.598,-102.250), Vector2(-30.638,-102.250), Vector2(-27.677,-104.883), Vector2(-24.717,-107.516), Vector2(-21.757,-109.271), Vector2(-18.797,-111.026), Vector2(-15.837,-112.489), Vector2(-12.877,-113.367), Vector2(-9.917,-114.537), Vector2(-6.956,-115.122), Vector2(-3.996,-115.415), Vector2(-1.036,-115.707), Vector2(1.924,-115.707), Vector2(4.884,-115.122), Vector2(7.844,-114.830), Vector2(10.805,-113.952), Vector2(13.765,-113.074), Vector2(16.725,-112.197), Vector2(19.685,-110.441), Vector2(22.645,-108.979), Vector2(25.605,-106.931), Vector2(28.565,-104.590), Vector2(31.526,-102.250), Vector2(34.486,-102.250), Vector2(37.446,-102.250), Vector2(40.406,-102.250), Vector2(43.366,-102.250), Vector2(46.326,-102.250), Vector2(49.287,-101.079), Vector2(52.247,-102.250), Vector2(55.207,-102.250), Vector2(58.167,-102.250), Vector2(61.127,-102.250), Vector2(64.087,-102.250), Vector2(67.047,-102.250), Vector2(70.008,-102.250), Vector2(72.968,-100.787), Vector2(74.448,-99.032), Vector2(75.928,-97.276), Vector2(77.112,-94.936), Vector2(77.704,-47.541), Vector2(77.704,-31.743), Vector2(77.112,107.516), Vector2(75.928,110.149), Vector2(74.448,112.197), Vector2(72.968,113.952), Vector2(70.008,114.830), Vector2(67.047,115.415), Vector2(64.087,115.415), Vector2(61.127,115.415), Vector2(58.167,115.415), Vector2(55.207,115.415), Vector2(52.247,115.415), Vector2(49.287,115.415), Vector2(46.326,115.415), Vector2(43.366,115.415), Vector2(40.406,115.415), Vector2(37.446,115.415), Vector2(34.486,115.415), Vector2(31.526,115.415), Vector2(28.565,115.415), Vector2(25.605,115.415), Vector2(22.645,115.415), Vector2(19.685,115.415), Vector2(16.725,115.415), Vector2(13.765,115.415), Vector2(10.805,115.415), Vector2(7.844,115.415), Vector2(4.884,115.415), Vector2(1.924,115.415), Vector2(-1.036,115.122), Vector2(-3.996,115.122), Vector2(-6.956,115.122), Vector2(-9.917,115.122), Vector2(-12.877,115.122), Vector2(-15.837,115.122), Vector2(-18.797,115.122), Vector2(-21.757,114.537), Vector2(-24.717,115.122), Vector2(-27.677,115.122), Vector2(-30.638,115.122), Vector2(-33.598,115.122), Vector2(-36.558,115.122), Vector2(-39.518,115.122), Vector2(-42.478,115.122), Vector2(-45.438,115.122), Vector2(-48.398,115.122), Vector2(-51.359,115.122), Vector2(-54.319,115.122), Vector2(-57.279,115.122), Vector2(-60.239,115.122), Vector2(-63.199,115.122), Vector2(-66.159,115.122), Vector2(-69.120,114.245), Vector2(-72.080,113.074), Vector2(-73.560,112.197), Vector2(-75.040,110.734), Vector2(-76.224,109.271), Vector2(-77.112,107.516), Vector2(-78.000,92.010)])
-		for i in range(points.size()):points[i]=points[i]*CARD_FACE_SCALE+CARD_FACE_OFFSET
-		_card_surface_base=points
-	return Transform2D(Vector2(factor,0),Vector2(0,factor),Vector2.ZERO)*_card_surface_base
+	return card_geometry.surface_outline(factor)
 
 # Ground projection measured from the official 2013 Grizzly excerpt. These are
 # screen-space approximations, not the unavailable original client light/shader.
 # A flat core and a narrow penumbra keep the readable silhouette seen in footage.
-const GROUND_SHADOW_COLOR = Color(0.13,0.115,0.065)
-const GROUND_SHADOW_LAYERS = 12
+const GROUND_SHADOW_COLOR = CardGeometry.GROUND_SHADOW_COLOR
+const GROUND_SHADOW_LAYERS = CardGeometry.GROUND_SHADOW_LAYERS
 
-func card_shadow_pose(c: Dictionary) -> Dictionary:
-	var height=maxf(0.0,float(c.get("lift",0.0)))
-	var board_weight=1.0 if c.has("phase") else smoothstep(760.0,600.0,float(c.pos.y))
-	var raised=clampf(height/55.0,0.0,1.0)
-	var staged_raise=smoothstep(55.0,70.0,height)
-	var hand_offset=Vector2(7+height*0.24,8+height*0.32)
-	# The held source shadow leans; the raised full face becomes straighter and
-	# shorter in table projection. A translated upright card made its crown
-	# 11px (held) / 24px (staged) too high at the 960x540 comparison scale.
-	var board_offset=Vector2(-2.05*height,14.0+height*0.98)
-	board_offset+=Vector2(lerpf(6.7,9.2,staged_raise),lerpf(11.0,18.3,staged_raise))*raised
-	var projection_weight=board_weight*raised
-	var velocity: Vector2=c.get("spring",Vector2.ZERO)
-	var motion_shear=clampf(velocity.y*0.0038,-0.18,0.18)
-	return {"center":c.pos+hand_offset.lerp(board_offset,board_weight),
-		"scale":Vector2(1.0,lerpf(1.0,lerpf(0.91,0.84,staged_raise),projection_weight))*float(c.scale),
-		"angle":float(c.angle)*lerpf(1.0,0.3,projection_weight),"shear":motion_shear*projection_weight,
-		"softness":lerpf(3.0,6.0,clampf(height/70.0,0.0,1.0)),
-		"opacity":lerpf(0.17,0.24,board_weight),"height":height}
+func card_shadow_pose(card: Dictionary) -> Dictionary:
+	return card_geometry.card_shadow_pose(card)
 
-func card_shadow_outline(c: Dictionary, spread: float = 0.0) -> PackedVector2Array:
-	var pose=card_shadow_pose(c)
-	var path=_card_surface_outline()
-	# Apply the live card's in-plane tilt BEFORE the oblique table projection.
-	# This preserves the frame silhouette while pitching/shearing the shadow;
-	# it is neither an oval nor an enlarged upright rectangular sprite.
-	for i in range(path.size()):
-		var point=(path[i].rotated(pose.angle))*pose.scale
-		point.x+=point.y*pose.shear
-		if not is_zero_approx(spread):
-			point*=Vector2(1.0+spread/(78.0*maxf(0.1,pose.scale.x)),1.0+spread/(116.0*maxf(0.1,pose.scale.y)))
-		path[i]=point
-	return path
+func card_shadow_outline(card: Dictionary, spread: float = 0.0) -> PackedVector2Array:
+	return card_geometry.card_shadow_outline(card, spread)
 
-func unit_shadow_pose(u: Dictionary) -> Dictionary:
-	var height=maxf(0.0,float(u.get("lift",0.0)))
-	var raised=clampf(height/54.0,0.0,1.0)
-	# During the final descent the source oval briefly turns/narrows in projection.
-	# Apply this only to a summon; ordinary attack recoil keeps a stable footprint.
-	var descent=sin(PI*raised) if u.get("summon_shadow",false) else 0.0
-	# The shadow stays out to the left while the physical body starts falling,
-	# then runs into the contact point in the last frames (source +3.20–3.40s).
-	var projected_height=54.0*pow(raised,0.25) if u.get("summon_shadow",false) else height
-	var size=float(u.get("scale",1.0))
-	return {"center":u.pos+Vector2(-5.0-projected_height*2.95,10.0+projected_height*0.96),
-		"radii":Vector2(49.0-24.0*descent,61.0)*size,
-		"angle":float(u.get("rotation",0.0))-0.95*descent,
-		"softness":lerpf(2.0,5.5,raised),
-		"opacity":lerpf(0.32,0.245,raised),"height":height}
-
-func _draw_projected_card_shadow(c: Dictionary):
-	var pose=card_shadow_pose(c)
-	draw_target.draw_set_transform(pose.center+shake_offset)
-	var alpha=1.0-pow(1.0-pose.opacity,1.0/GROUND_SHADOW_LAYERS)
-	for layer in range(GROUND_SHADOW_LAYERS,0,-1):
-		var spread=pose.softness*(2.0*float(layer-1)/float(GROUND_SHADOW_LAYERS-1)-1.0)
-		draw_target.draw_colored_polygon(card_shadow_outline(c,spread),Color(GROUND_SHADOW_COLOR,alpha))
-	draw_target.draw_set_transform(shake_offset)
+func unit_shadow_pose(unit: Dictionary) -> Dictionary:
+	return card_geometry.unit_shadow_pose(unit)
 
 # Exactly twelve settled footprints, retained for CanvasItem command lifetimes.
 # Lift/scale animation and any other geometry stay on the original polygon path.
 var unit_shadow_mesh_enabled := true
-var _static_unit_shadow_meshes: Dictionary={}
+var _static_unit_shadow_meshes: Dictionary:
+	get: return card_geometry.unit_shadow_meshes
 func _unit_shadow_mesh_eligible(u: Dictionary,pose: Dictionary)->bool:
-	return unit_shadow_mesh_enabled and float(u.get("lift",0.0))==0.0 and float(u.get("scale",1.0))==1.0 and pose.radii==Vector2(49,61) and pose.softness==2.0
+	return ShadowRenderer.unit_mesh_eligible(u, pose, unit_shadow_mesh_enabled)
 
-func _static_unit_shadow_mesh(layer:int)->ArrayMesh:
-	assert(layer>=1 and layer<=GROUND_SHADOW_LAYERS)
-	if _static_unit_shadow_meshes.has(layer):return _static_unit_shadow_meshes[layer]
-	var spread=2.0*float(layer)/GROUND_SHADOW_LAYERS
-	var radii=Vector2(49,61)+Vector2.ONE*spread
-	var points=PackedVector2Array()
-	for i in range(64):
-		var a=i*TAU/64
-		points.append(Vector2.ZERO+Vector2(cos(a)*radii.x,sin(a)*radii.y))
-	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=points
-	arrays[Mesh.ARRAY_INDEX]=Geometry2D.triangulate_polygon(points)
-	var mesh=ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_2D_VERTICES)
-	_static_unit_shadow_meshes[layer]=mesh
-	return mesh
+func _static_unit_shadow_mesh(layer: int) -> ArrayMesh:
+	return card_geometry.unit_shadow_mesh(layer)
 
 func _draw_projected_unit_shadow(u: Dictionary):
-	if u.get("native_summon_hidden",false):return
-	# The old fitted 2013 airborne oval is not an original 37.0 shadow.
-	# Do not overlay it onto a migrated Actor transform. Source scene shadows
-	# remain an explicit rendering gap; settled contact treatment is unchanged.
-	if u.has("native_summon_position") or u.get("hidden",false): return
-	var pose=unit_shadow_pose(u)
-	draw_target.draw_set_transform(pose.center+shake_offset,pose.angle)
-	var alpha=1.0-pow(1.0-pose.opacity,1.0/GROUND_SHADOW_LAYERS)
-	var cached=_unit_shadow_mesh_eligible(u,pose)
-	for layer in range(GROUND_SHADOW_LAYERS,0,-1):
-		if cached:
-			draw_target.draw_mesh(_static_unit_shadow_mesh(layer),null,Transform2D.IDENTITY,Color(GROUND_SHADOW_COLOR,alpha))
-		else:
-			var spread=pose.softness*float(layer)/GROUND_SHADOW_LAYERS
-			_ellipse(Vector2.ZERO,pose.radii+Vector2.ONE*spread,Color(GROUND_SHADOW_COLOR,alpha))
-	draw_target.draw_set_transform(shake_offset)
-
-func _draw_staged_ground_shadows():
-	if source_projection!=null:return # Raw source actors own their presentation; no legacy screen-space duplicate.
-	# When the oval is revealed it owns the sole ground shadow immediately.
-	# The dissolving cyan card shell must not leave a second rectangular shadow.
-	for c in staged_cards:
-		if c.phase == "card" or c.phase == "outline": _draw_projected_card_shadow(c)
+	shadow_renderer.draw_unit(draw_target, u, card_geometry, draw_primitives, shake_offset, unit_shadow_mesh_enabled)
 
 # Only the five resting-hand layers are cached. Animated lift keeps the exact
 # polygon path; persistent mesh references outlive the CanvasItem draw commands.
-var _static_hand_shadow_meshes:Dictionary={}
-func _static_hand_shadow_mesh(layer:int)->ArrayMesh:
-	assert(layer>=1 and layer<=5)
-	if _static_hand_shadow_meshes.has(layer):return _static_hand_shadow_meshes[layer]
-	var points=_card_surface_outline(1+layer*0.018)
-	var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX]=points
-	arrays[Mesh.ARRAY_INDEX]=Geometry2D.triangulate_polygon(points)
-	var mesh=ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays,[],{},Mesh.ARRAY_FLAG_USE_2D_VERTICES)
-	_static_hand_shadow_meshes[layer]=mesh
-	return mesh
+var _static_hand_shadow_meshes: Dictionary:
+	get: return card_geometry.hand_shadow_meshes
+func _static_hand_shadow_mesh(layer: int) -> ArrayMesh:
+	return card_geometry.hand_shadow_mesh(layer)
 
 func _draw_hand_underlay():
-	if source_projection!=null:return # Raw source actors own their presentation; no legacy screen-space duplicate.
-	for i in range(cards.size()):
-		var c = cards[i]
-		if not pending_battlecry.is_empty() and i == pending_battlecry.index: continue
-		if i == drag_index or c.get("returning",false):
-			_draw_projected_card_shadow(c)
-		else:
-			# Keep the established hand/hover treatment; board shadows belong to held cards.
-			var lift = c.get("lift",0.0)
-			draw_target.draw_set_transform(c.pos+Vector2(7+lift*0.24,8+lift*0.32)+shake_offset,c.angle,Vector2.ONE*c.scale)
-			for j in range(5,0,-1):
-				if lift==0.0:
-					draw_target.draw_mesh(_static_hand_shadow_mesh(j),null,Transform2D.IDENTITY,Color(0.018,0.015,0.012,0.035))
-				else:
-					draw_target.draw_colored_polygon(_card_surface_outline(1+j*0.018+lift*0.0005),Color(0.018,0.015,0.012,0.035))
-		draw_target.draw_set_transform(c.pos+shake_offset,c.angle,Vector2.ONE*c.scale)
-		# Hand readiness/hover now uses original selection mesh and static mask.
-	draw_target.draw_set_transform(shake_offset)
-
-# Selection is a separate state from affordable-hand green and attack-ready green.
-# The official held Grizzly has a narrow cyan upper/sides rim; its lower stat
-# medallions remain mostly unlit until the committed full-face transformation.
-const HELD_RIM_BLUE = Color("469dcc")
-const HELD_RIM_CYAN = Color("62e5ff")
-const HELD_RIM_LIGHT = Color("c1ffff")
-
-func held_card_rim_paths(minion: bool = true) -> Array:
-	var upper := PackedVector2Array()
-	var lower := PackedVector2Array()
-	if minion:
-		# Independent traced contour from held source frames, normalized to the face.
-		# A narrower crown, straighter shoulders and tight upper corners replace
-		# the uniformly expanded silhouette sampled from the replacement artwork.
-		upper=PackedVector2Array([Vector2(-78,78),Vector2(-78,68),Vector2(-78,45),Vector2(-78,-45),Vector2(-78,-65),Vector2(-78,-82),Vector2(-78,-96),Vector2(-76,-100),Vector2(-72,-102),Vector2(-32,-102),Vector2(-27,-104),Vector2(-22,-108),Vector2(-15,-112),Vector2(-7,-115),Vector2(0,-116),Vector2(7,-115),Vector2(15,-111),Vector2(22,-107),Vector2(29,-103),Vector2(34,-102),Vector2(72,-102),Vector2(76,-100),Vector2(78,-96),Vector2(78,-68),Vector2(78,45),Vector2(78,68),Vector2(78,78)])
-		for i in range(upper.size()): upper[i]=upper[i]*CARD_FACE_SCALE+CARD_FACE_OFFSET
-		# Bottom contour follows the attack medallion and health-drop silhouette.
-		lower=PackedVector2Array([Vector2(77.7,78),Vector2(78.8,98),Vector2(77.0,108),Vector2(73,114),Vector2(65,118),Vector2(57,117),Vector2(49,113),Vector2(-44,113),Vector2(-51,117),Vector2(-62,118),Vector2(-72,114),Vector2(-78,107),Vector2(-80,96),Vector2(-78,78)])
-	else:
-		# Spell card frames do not carry the minion portrait crown/stat badges.
-		upper=PackedVector2Array([Vector2(-78,92),Vector2(-78,-94),Vector2(-75,-100),Vector2(-69,-103),Vector2(69,-103),Vector2(75,-100),Vector2(78,-94),Vector2(78,92)])
-		for i in range(upper.size()): upper[i]=upper[i]*CARD_FACE_SCALE+CARD_FACE_OFFSET
-		lower=PackedVector2Array([Vector2(78,92),Vector2(78,108),Vector2(73,114),Vector2(-73,114),Vector2(-78,108),Vector2(-78,92)])
-	for i in range(lower.size()): lower[i]=lower[i]*CARD_FACE_SCALE+CARD_FACE_OFFSET
-	return [upper,lower]
-
-func held_card_rim_style(transform_progress: float = 0.0) -> Dictionary:
-	var t=clampf(transform_progress,0.0,1.0)
-	return {"blue":HELD_RIM_BLUE,"cyan":HELD_RIM_CYAN,"light":HELD_RIM_LIGHT,
-		"width":lerpf(4.8,6.2,t),"lower_alpha":lerpf(0.055,1.0,t),"bloom":lerpf(1.0,1.32,t)}
+	if source_projection != null: return
+	var excluded_index: int = pending_battlecry.get("index", -1)
+	shadow_renderer.draw_hand(draw_target, cards, excluded_index, drag_index, card_geometry, shake_offset)
 
 func selected_card_face_pose(c: Dictionary) -> Dictionary:
-	if c.has("source_held_face_pose") and not c.has("phase"):return c.source_held_face_pose
-	# Match the selected face's observed projection without changing physical
-	# position, hit testing, motion/timings or the separately calibrated v16 shadow.
-	var staged=float(c.get("phase_t",0.0)) if c.get("phase","")=="card" else (1.0 if c.has("phase") else 0.0)
-	var t=clampf(staged,0.0,1.0)
-	return {"pos":c.pos+Vector2(-1.2,2.75).lerp(Vector2(-2.8,7.5),t),
-		"scale":Vector2(0.95,0.97).lerp(Vector2(0.92,1.0),t)*float(c.scale),
-		"angle":float(c.angle)*0.4}
-
-func held_card_rim_strength(point: Vector2, minion: bool, progress: float = 0.0) -> float:
-	if not minion: return 1.0
-	var local=(point-CARD_FACE_OFFSET)/CARD_FACE_SCALE
-	var bottom=1.0-smoothstep(62.0,80.0,local.y)
-	# The mana medallion interrupts the bright lip; keep its surrounding blue bloom.
-	var mana=1.0-0.88*smoothstep(-48.0,-68.0,local.x)*smoothstep(-63.0,-87.0,local.y)
-	return lerpf(bottom*mana,1.0,clampf(progress,0.0,1.0))
-
-func _draw_held_card_rim(_c: Dictionary, _transform_progress: float = 0.0, _opacity: float = 1.0):
-	# Retired traced cyan polylines. Held card uses original state6/7/8 selection
-	# in classic_spatial; committed hand-out uses NativeSummonPlayer assets.
-	pass
-
-func _draw_card(c, index):
-	if not face_render_mode and is_instance_valid(spatial_scene) and index >= -1: return
-	var d = definitions[c.key]
-	var face_pose=selected_card_face_pose(c) if c.has("phase") else {"pos":c.pos,"scale":Vector2.ONE*c.scale,"angle":c.angle}
-	var card_transform=Transform2D(face_pose.angle, CARD_FACE_SCALE*face_pose.scale, 0.0, face_pose.pos+(CARD_FACE_OFFSET*face_pose.scale).rotated(face_pose.angle)+shake_offset)
-	draw_target.draw_set_transform_matrix(card_transform)
-	if not face_render_mode and card_face_textures.has(c.key):
-		draw_target.draw_texture_rect(card_face_textures[c.key],Rect2(-82,-121,164,242),false)
-		draw_target.draw_set_transform(shake_offset)
-		return
-	var minion = d.kind == "minion"
-	var rect = Rect2(-78,-116,156,232)
-	# Original neutral stone / mage spell material, not a generated gold frame.
-	if minion:
-		_portrait(d.art, Rect2(-51,-112,102,136),d.color)
-	else:
-		draw_target.draw_texture_rect(raw_portraits[d.art],Rect2(-65,-101,130,122),false)
-	var frame_key=d.get("frame","frame-minion-neutral" if minion else "frame-spell-mage")
-	if classic_ui.has(frame_key): draw_target.draw_texture_rect(classic_ui[frame_key],rect,false)
-	else:
-		draw_target.draw_texture_rect(classic_ui["frame-minion-neutral" if minion else "frame-spell-neutral"],rect,false,Color("b99bc7"))
-		_text("职业框待补",Vector2(0,102),9,Color("873d4e"),true)
-	if missing_portrait_indices.has(d.art): _text("原画待补",Vector2(0,-46),12,Color.WHITE,true)
-	var name_key = "name-banner-minion" if minion else "name-banner-spell"
-	draw_target.draw_texture_rect(classic_ui[name_key],Rect2(-63,-6,126,34),false)
-	_card_title(d.name,Vector2(0,13),card_transform,minion)
-	var lines = d.desc
-	var first_y = 69 if lines.size()<2 else 61
-	for k in range(lines.size()): _text(lines[k],Vector2(0,first_y+k*16),11,Color("29241e"),true)
-	if d.has("race_name"):
-		draw_target.draw_texture_rect(classic_ui["race-banner"],Rect2(-46,94,92,17),false)
-		_stat_text(d.race_name,Vector2(0,106),9,Color.WHITE)
-	_gem(Vector2(-61,-88),15,Color("2263af"),str(reference_hand_costs.get(c.key,d.cost)),25)
-	if minion:
-		_attack_badge(Vector2(-62,99),16,str(d.atk))
-		_health_badge(Vector2(62,99),16,str(d.hp))
-	draw_target.draw_set_transform(shake_offset)
-
-func _draw_hover_type_label():
-	if hover_card<0 or hover_card>=cards.size() or drag_index>=0: return
-	var c=cards[hover_card]
-	if c.scale<1.7: return
-	var d=definitions[c.key]
-	var p=c.pos+Vector2(0,(116*CARD_FACE_SCALE.y+CARD_FACE_OFFSET.y)*c.scale+3)
-	var rect=Rect2(p+Vector2(-94,0),Vector2(188,30))
-	_panel(rect,Color("7faad0"),Color("494c45"),4,3)
-	draw_target.draw_line(rect.position+Vector2(6,4),rect.position+Vector2(182,4),Color("c1d1d4"),2,true)
-	var label=("Minion" if d.kind=="minion" else "Spell") if reference_fixture else ("随从" if d.kind=="minion" else "法术")
-	_text(label,p+Vector2(0,24),25,Color("1f2834"),true,true)
-
-func _card_title(label: String, baseline: Vector2, card_transform: Transform2D, minion: bool):
-	var latin = label.to_utf8_buffer().size() == label.length()
-	var f = stat_font if latin else font
-	var size=13
-	while f.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>114 and size>9: size-=1
-	var width=f.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
-	var x=-width*0.5
-	for i in range(label.length()):
-		var letter=label.substr(i,1)
-		var advance=f.get_string_size(letter,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
-		var u=(x+advance*0.5)/63.0
-		var rise=-3.8*u+3.2*u*u if minion else 3.0*u*u
-		var slope=(-3.8+6.4*u)/63.0 if minion else 6.0*u/63.0
-		var at=baseline+Vector2(x,rise)
-		draw_target.draw_set_transform_matrix(card_transform*Transform2D(atan(slope),at))
-		draw_target.draw_string_outline(f,Vector2.ZERO,letter,HORIZONTAL_ALIGNMENT_LEFT,-1,size,2,Color("231d17"))
-		draw_target.draw_string(f,Vector2.ZERO,letter,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color("fffbed"))
-		x+=advance
-	draw_target.draw_set_transform_matrix(card_transform)
-
-func _draw_unit(u):
-	if source_projection!=null:return # Raw source actors own their presentation; no legacy screen-space duplicate.
-	if u.get("hidden",false): return
-	var d=definitions[u.key]
-	var p=u.pos
-	var ready=has_attack_ready_glow(u)
-	var targetable=_is_aiming() and _target_is_legal({"type":"unit","unit":u,"pos":u.pos})
-	var s=u.scale*0.9
-	var lift=u.get("lift",0.0)
-	_draw_projected_unit_shadow(u)
-	draw_target.draw_set_transform(p+Vector2(0,-lift)+shake_offset,u.rotation,Vector2.ONE*s)
-	if ready and not is_instance_valid(native_highlight): _draw_attack_ready_glow(u,d)
-	if selected_unit==u.id and not is_instance_valid(native_highlight): _arc_ellipse(Vector2(0,0),Vector2(65,80),Color(1,0.78,0.36,0.9),3)
-	if targetable and not is_instance_valid(native_highlight):
-		var radii=Vector2(80,103) if d.keyword=="嘲讽" else Vector2(68,85)
-		_arc_ellipse(Vector2(0,0),radii+Vector2(2,2),Color(1,0.55,0.1,0.22),8)
-		_arc_ellipse(Vector2(0,0),radii,Color(1,0.76,0.29,0.95 if hover_unit==u.id else 0.76),3)
-	if is_instance_valid(spatial_scene):
-		draw_target.draw_set_transform(shake_offset)
-		return
-	if d.keyword=="嘲讽": _draw_classic_taunt_shield()
-	# A sculpted, round-edged collar seats the portrait inside the domed shield.
-	_ellipse(Vector2(0,-1),Vector2(52,67),Color("181d20"))
-	_portrait(d.art,Rect2(-50.5,-67,101,132),d.color)
-	draw_target.draw_texture_rect(sculpted_frame,Rect2(-100,-108,200,224),false)
-	if u.flash>0: _ellipse(Vector2.ZERO,Vector2(49,63),Color(1,0.94,0.72,u.flash*0.7))
-	if u.frozen and not is_instance_valid(native_status):
-		_ellipse(Vector2.ZERO,Vector2(54,69),Color(0.2,0.7,1,0.3))
-		for a in range(6):
-			var v=Vector2(cos(a*PI/3),sin(a*PI/3)); draw_target.draw_line(-v*43,v*43,Color(0.7,0.95,1,0.7),2,true)
-	if _unit_label_is_visible(u.pos+Vector2(-36,40)): _attack_badge(Vector2(-40,44),14,str(u.atk))
-	if _unit_label_is_visible(u.pos+Vector2(36,40)): _health_badge(Vector2(40,44),14,str(maxi(0,u.hp)),Color("ffb5a0") if u.hp<u.max_hp else Color.WHITE)
-	if d.get("deathrattle", "")!="" and not is_instance_valid(native_status): _text("☠",Vector2(0,79),20,CREAM,true)
-	# CS2_063e has no persistent play/lifetime/death visual binding.
-	# Its rule flag persists; original finite skull impact is the combat route.
-	if has_summoning_sleep(u) and not is_instance_valid(native_status): _draw_summoning_sleep(u)
-	draw_target.draw_set_transform(shake_offset)
-
-func _draw_unit_status(u):
-	if source_projection!=null:return # Raw source actors own their presentation; no legacy screen-space duplicate.
-	if u.get("native_summon_hidden",false):return
-	if u.get("hidden",false): return
-	var d = definitions[u.key]
-	draw_target.draw_set_transform(u.pos+Vector2(0,-u.get("lift",0.0))+shake_offset,u.rotation,Vector2.ONE*u.scale*0.9)
-	if u.frozen and not is_instance_valid(native_status):
-		_ellipse(Vector2.ZERO,Vector2(51,67),Color(0.2,0.7,1,0.22))
-		for a in range(6):
-			var v=Vector2(cos(a*PI/3),sin(a*PI/3))
-			draw_target.draw_line(-v*43,v*43,Color(0.7,0.95,1,0.72),2,true)
-	if (not is_instance_valid(spatial_scene) or not spatial_scene.pieces.get(u.id,{}).get("native_actor",false)) and _unit_label_is_visible(u.pos+Vector2(-36,40)): _stat_text(str(u.atk),Vector2(-34,49),27,Color.WHITE)
-	if (not is_instance_valid(spatial_scene) or not spatial_scene.pieces.get(u.id,{}).get("native_actor",false)) and _unit_label_is_visible(u.pos+Vector2(36,40)): _stat_text(str(maxi(0,u.hp)),Vector2(34,49),27,Color("ffb5a0") if u.hp<u.max_hp else Color.WHITE)
-	if d.get("deathrattle", "")!="" and not is_instance_valid(native_status): _text("☠",Vector2(0,79),20,CREAM,true)
-	# CS2_063e has no persistent play/lifetime/death visual binding.
-	# Its rule flag persists; original finite skull impact is the combat route.
-	if has_summoning_sleep(u) and not is_instance_valid(native_status): _draw_summoning_sleep(u)
-	draw_target.draw_set_transform(shake_offset)
+	return CardViewAdapter.selected_card_face_pose(c)
 
 func _unit_label_is_visible(point: Vector2) -> bool:
 	for i in range(cards.size()):
@@ -2673,279 +2155,26 @@ func sleep_z_samples(u: Dictionary, at_time: float = -1.0) -> Array:
 			"scale":0.62+age*0.58,"alpha":alpha,"tilt":-0.11+sin(age*PI+phase)*0.09})
 	return samples
 
-func _draw_summoning_sleep(u: Dictionary):
-	var scale_amt=u.scale*0.9
-	var origin=u.pos+Vector2(0,-u.get("lift",0.0))+shake_offset
-	for z in sleep_z_samples(u):
-		if z.alpha<0.005: continue
-		draw_target.draw_set_transform(origin+z.pos.rotated(u.rotation)*scale_amt,u.rotation+z.tilt,Vector2.ONE*scale_amt*z.scale)
-		var baseline=Vector2(-title_font.get_string_size("Z",HORIZONTAL_ALIGNMENT_LEFT,-1,23).x*0.5,0)
-		draw_target.draw_string_outline(title_font,baseline,"Z",HORIZONTAL_ALIGNMENT_LEFT,-1,23,3,Color(0.08,0.18,0.035,z.alpha*0.8))
-		draw_target.draw_string(title_font,baseline,"Z",HORIZONTAL_ALIGNMENT_LEFT,-1,23,Color(0.60,0.91,0.24,z.alpha))
-
-func _classic_shield_outline() -> PackedVector2Array:
-	# Traced proportions from official 2013 footage: shallow top, broad shoulders,
-	# near-vertical upper sides and an unlit lower point. No crown/spikes.
-	var spans=[
-		[Vector2(-68,-79),Vector2(-45,-82),Vector2(-23,-85),Vector2(0,-85)],
-		[Vector2(0,-85),Vector2(23,-85),Vector2(45,-82),Vector2(68,-79)],
-		[Vector2(68,-79),Vector2(69,-47),Vector2(69,4),Vector2(61,34)],
-		[Vector2(61,34),Vector2(54,60),Vector2(25,83),Vector2(0,96)],
-		[Vector2(0,96),Vector2(-25,83),Vector2(-54,60),Vector2(-61,34)],
-		[Vector2(-61,34),Vector2(-69,4),Vector2(-69,-47),Vector2(-68,-79)]]
-	var points=PackedVector2Array()
-	for span in spans:
-		for i in range(12):points.append(span[0].bezier_interpolate(span[1],span[2],span[3],float(i)/12.0))
-	points.append(points[0])
-	return points
-
-func _draw_classic_taunt_shield():
-	# Original 2.5D relief asset: domed steel, rolled perimeter, recessed gutter,
-	# rounded portrait collar and rear extrusion. See tools/build_sculpted_frames.py.
-	draw_target.draw_texture_rect(sculpted_shield,Rect2(-100,-108,200,224),false)
-
-func ready_glow_sample(_u: Dictionary, at_time: float = -1.0) -> Dictionary:
-	# Native temporal samples do not justify v8's expanding ellipse, contour wobble
-	# or orbiting highlight. Keep a stable frame-bound edge; sleep Zs remain animated.
-	return {"time":indicator_time if at_time<0.0 else at_time,
-		"energy":1.0,"width":1.0,"expand":0.0}
-
-func ready_glow_outline(u: Dictionary, _sample: Dictionary, inset: float = 0.0) -> PackedVector2Array:
-	var points=PackedVector2Array()
-	if definitions[u.key].keyword=="嘲讽":
-		# Open contour from left stat badge, over shield shoulders, to right badge.
-		var spans=[
-			[Vector2(-63,52),Vector2(-76,27),Vector2(-76,-43),Vector2(-75,-78)],
-			[Vector2(-75,-78),Vector2(-75,-83),Vector2(-74,-85),Vector2(-69,-86)],
-			[Vector2(-69,-86),Vector2(-44,-89),Vector2(-22,-91),Vector2(0,-91)],
-			[Vector2(0,-91),Vector2(22,-91),Vector2(44,-89),Vector2(69,-86)],
-			[Vector2(69,-86),Vector2(74,-85),Vector2(75,-83),Vector2(75,-78)],
-			[Vector2(75,-78),Vector2(76,-43),Vector2(76,27),Vector2(63,52)]]
-		for span in spans:
-			for i in range(24):
-				var p=span[0].bezier_interpolate(span[1],span[2],span[3],float(i)/24.0)
-				points.append(p+p.normalized()*inset)
-		points.append(Vector2(63,52)+Vector2(63,52).normalized()*inset)
-	else:
-		# About 265 degrees: lower portrait rim deliberately remains unlit.
-		var start=PI-asin(51.0/83.0)
-		var end=TAU+asin(51.0/83.0)
-		for i in range(97):
-			var angle=lerpf(start,end,float(i)/96.0)
-			points.append(Vector2(cos(angle)*(66.0+inset),sin(angle)*(83.0+inset)-1.0))
-	return points
-
-func ready_glow_opacity(p: Vector2) -> float:
-	# Official edge disappears into the stat badges, well before the lower tip.
-	return 1.0-smoothstep(24.0,53.0,p.y)
-
-func _draw_attack_ready_glow(_u: Dictionary,d: Dictionary):
-	# Signed-distance color ramp follows the actual sculpted surface silhouette:
-	# pale yellow/lime inner crest -> rich green body -> dark diffuse outer falloff.
-	# Local anchored highlights vary by position; the frame masks the inside half.
-	var index=1 if d.keyword=="嘲讽" else 0
-	var contour_scale = 0.90 if index == 1 else 0.86
-	draw_target.draw_texture_rect(sculpted_glows[index],Rect2(Vector2(-100,-108)*contour_scale,Vector2(200,224)*contour_scale),false)
-
-func _draw_targeting():
-	# v34 uses only recovered original targeting meshes and CIL motion.
-	if is_instance_valid(native_targeting):return
-	if _is_aiming():
-		var origin=_aim_origin()
-		var endpoint=target_feedback.get("pos",pointer) if target_feedback.get("status","")=="valid" else pointer
-		_draw_segmented_arrow(origin,endpoint,1.0,target_feedback.get("status","")=="invalid",target_feedback.get("status","")=="valid")
-		if target_feedback.get("status","")=="valid":
-			_draw_target_reticle(endpoint,1.0)
-		elif target_feedback.get("status","")=="invalid":
-			_draw_prohibited(pointer,0.85,1.0+sin(elapsed*9)*0.04)
-	for rejection in rejections:
-		var t=1.0-rejection.life/rejection.max
-		var alpha=1.0-t
-		var p=rejection.p+Vector2(sin(t*38)*7*(1-t),0)
-		if rejection.origin!=Vector2.ZERO and t<0.32:
-			_draw_segmented_arrow(rejection.origin,rejection.origin.lerp(rejection.p,1.0-t/0.32),alpha*0.65,true)
-		_draw_prohibited(p,alpha,1.0+sin(t*PI)*0.25)
-
-func _draw_target_reticle(p: Vector2,alpha: float):
-	draw_target.draw_arc(p+Vector2(3,4),32,0,TAU,48,Color(0.25,0.07,0.03,alpha*0.7),9,true)
-	draw_target.draw_arc(p,32,0,TAU,48,Color(0.8,0.13,0.08,alpha),8,true)
-	draw_target.draw_arc(p+Vector2(-1,-1),32,PI,PI*1.8,24,Color(1,0.39,0.18,alpha),2,true)
-	draw_target.draw_arc(p,12,0,TAU,32,Color(0.88,0.2,0.12,alpha),3,true)
-
-func _draw_prohibited(p: Vector2,alpha: float,scale_amt: float):
-	var r=29*scale_amt
-	draw_target.draw_circle(p,r+5,Color(0.13,0.035,0.02,0.92*alpha))
-	draw_target.draw_arc(p,r,0,TAU,48,Color(1,0.24,0.15,alpha),5,true)
-	draw_target.draw_line(p+Vector2(-r*0.7,r*0.7),p+Vector2(r*0.7,-r*0.7),Color(1,0.69,0.51,alpha),8,true)
-	draw_target.draw_arc(p+Vector2(-1,-1),r,PI,PI*1.55,12,Color(1,0.72,0.45,alpha),2,true)
-
-func _draw_segmented_arrow(origin: Vector2,destination: Vector2,alpha: float,invalid: bool = false,locked: bool = false):
-	var delta=destination-origin
-	if delta.length()<38:return
-	var dir=delta.normalized()
-	var normal=Vector2(-dir.y,dir.x)
-	var count=maxi(0,int((delta.length()-80)/51))
-	var flow=fmod(elapsed*1.6,1.0)
-	var body=Color("a52c25") if invalid else Color("cf3d29")
-	body.a=alpha
-	var border=Color(0.29,0.1,0.055,alpha)
-	for i in range(count):
-		var t=(float(i)+flow)/maxf(count,1)
-		var p=origin+delta.normalized()*(20+(i+flow)*(delta.length()-90)/maxf(count,1))+normal*sin(t*PI)*12
-		var width=lerpf(24,15,t)
-		var poly=PackedVector2Array([p-dir*17-normal*width,p+dir*17-normal*width,p+dir*17+normal*width,p-dir*17+normal*width])
-		var shadow=PackedVector2Array()
-		for point in poly: shadow.append(point+Vector2(3,5))
-		draw_target.draw_colored_polygon(shadow,Color(0.28,0.055,0.025,alpha))
-		draw_target.draw_colored_polygon(poly,body);draw_target.draw_polyline(poly+PackedVector2Array([poly[0]]),border,2,true)
-		draw_target.draw_line(p-dir*14-normal*(width-2),p+dir*14-normal*(width-2),Color(1,0.48,0.25,alpha),3,true)
-	var tip=destination-dir*27 if locked else destination
-	var head=PackedVector2Array([tip+dir*8,tip-dir*29+normal*26,tip-dir*18,tip-dir*29-normal*26])
-	draw_target.draw_colored_polygon(head,body);draw_target.draw_polyline(head+PackedVector2Array([head[0]]),border,3,true)
-	draw_target.draw_line(head[0],head[1],Color(1,0.69,0.4,alpha),3,true)
-
-func _drag_spell():
-	return interaction_state==Interaction.SPELL_AIM
-
-func _draw_effects(front):
-	if not front:
-		for r in ripples:
-			var t = 1 - r.life / r.max
-			var col = r.color; col.a = (1 - t) * 0.7
-			draw_target.draw_arc(r.p, 12 + r.radius * t, 0, TAU, 64, col, 5 * (1 - t) + 1, true)
-		for b in bolts:
-			var t = 1 - b.life / b.max
-			var pos = b.start.lerp(b.end, t) + Vector2(0, -sin(t * PI) * 100)
-			for i in range(7):
-				var tt = maxf(0, t - i * 0.025)
-				var pp = b.start.lerp(b.end, tt) + Vector2(0, -sin(tt * PI) * 100)
-				draw_target.draw_circle(pp, 18 - i * 2, Color(b.color, 0.8 - i * 0.1))
-			_glow(pos, 35, b.color, 0.5)
-			draw_target.draw_circle(pos, 9, Color("fff7df"))
-	else:
-		_draw_contact_and_death()
-		for p in particles:
-			var col = p.color; col.a = p.life / p.max
-			if p.get("shape",0)==1:
-				draw_target.draw_line(p.p,p.p-p.v.normalized()*p.size*3,col,1.5,true)
-			elif p.get("shape",0)==2:
-				var z=maxf(0.8,p.size*(p.life/p.max))
-				draw_target.draw_colored_polygon(PackedVector2Array([p.p+Vector2(-z,-z*0.3),p.p+Vector2(z,-z),p.p+Vector2(z*0.7,z),p.p+Vector2(-z*0.6,z)]),col)
-			else: draw_target.draw_circle(p.p,p.size*(0.5+p.life/p.max*0.5),col)
-		for f in floats:
-			var t = 1 - f.life / f.max
-			var pos = f.p + Vector2(0, -maxf(0,t-0.6)*35)
-			var scale_amt = 0.88 + sin(minf(1,t*5)*PI)*0.22
-			draw_target.draw_set_transform(pos + shake_offset, 0, Vector2.ONE * scale_amt)
-			var star = PackedVector2Array()
-			for i in range(16):
-				var a = i * TAU / 16
-				star.append(Vector2(cos(a), sin(a)) * (40 if i % 2 == 0 else 29))
-			draw_target.draw_colored_polygon(star, Color(0.92,0.63,0.16,minf(1,f.life*4)))
-			draw_target.draw_polyline(star+PackedVector2Array([star[0]]),Color(0.28,0.16,0.04,minf(1,f.life*4)),3,true)
-			_stat_text(f.text,Vector2(0,12),32,Color(f.color,minf(1,f.life*4)))
-			draw_target.draw_set_transform(shake_offset)
-
-func _draw_overlays():
-	if hover_unit>=0 and not _is_aiming() and drag_index<0:
-		var u=unit_by_id(hover_unit)
-		if not u.is_empty():
-			var d=definitions[u.key]
-			var lines=PackedStringArray(["%d费  %d攻 / %d生命" % [d.cost,d.atk,d.hp]])
-			for line in d.desc: lines.append(line)
-			lines.append(d.card_id)
-			_tooltip(Rect2(1100,650,300,44+lines.size()*23),d.name,lines)
-	if not demo_caption.is_empty():
-		_panel(Rect2(390,12,820,40),Color(0.09,0.07,0.045,0.9),Color("a58e64"),12,2)
-		_text(demo_caption,Vector2(800,39),16,CREAM,true)
-	# Original TurnStartIndicator owns its entry/exit timeline, triggered at turn start.
-	if toast_time > 0:
-		_text(toast, Vector2(800, 289), 19, Color("ffdf9d"), true)
-	if game_over and not combat_replay.playing and not is_instance_valid(native_endgame):
-		_text("平局" if game_tied else ("胜利！" if won else "对局结束"),Vector2(800,440),48,CREAM,true)
-		_text("按 R 再战一局",Vector2(800,490),21,GOLD,true)
-
-func _modal_base(title, subtitle):
-	draw_target.draw_rect(Rect2(0, 0, W, H), Color(0.045, 0.026, 0.017, 0.8))
-	_panel(Rect2(365, 225, 870, 620), Color("35251b"), GOLD.darkened(0.15), 24, 4)
-	_text(title, Vector2(800, 292), 36, CREAM, true)
-	_text(subtitle, Vector2(800, 326), 16, GOLD, true)
-	draw_target.draw_line(Vector2(420, 344), Vector2(1180, 344), GOLD.darkened(0.5), 1)
-
 func _button(rect, label):
 	_panel(rect, Color("bd9555") if rect.has_point(pointer) else Color("967140"), Color("e0bd7d"), 10, 3)
 	_text(label, rect.get_center() + Vector2(0, 9), 23, Color("fff0c5"), true)
 
-func _tooltip(rect, title, lines):
-	_panel(rect, Color(0.12, 0.075, 0.045, 0.96), GOLD.darkened(0.1), 10, 2)
-	_text(title, rect.position + Vector2(16, 28), 17, CREAM)
-	for i in range(lines.size()): _text(lines[i], rect.position + Vector2(16, 51 + i * 22), 13, GOLD)
+func get_draw_resources() -> DrawResources:
+	# Bind live references: fixtures and editor overrides can replace these assets.
+	draw_resources.bind(font, title_font, stat_font, classic_ui, portraits)
+	return draw_resources
 
-var _panel_styles:Dictionary={}
 func _panel(rect, color, border, radius, width):
-	# Internal immutable draw resources; rect/transform remain per-call inputs.
-	# Bound animated-color/style diversity instead of retaining it indefinitely.
-	var key=[color,border,int(radius),int(width)]
-	var style:StyleBoxFlat=_panel_styles.get(key)
-	if style==null:
-		if _panel_styles.size()>=64:_panel_styles.clear()
-		style=StyleBoxFlat.new()
-		style.bg_color=color;style.border_color=border
-		style.set_corner_radius_all(radius);style.set_border_width_all(width)
-		style.anti_aliasing=true;style.anti_aliasing_size=1.0
-		_panel_styles[key]=style
-	draw_target.draw_style_box(style,rect)
+	draw_primitives.panel(draw_target, rect, color, border, radius, width)
 
 func _text(txt, baseline, size, color, center = false, serif = false):
-	var f = (stat_font if txt.to_utf8_buffer().size()==txt.length() else title_font) if serif else font
-	var pos = baseline
-	if center: pos.x -= f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5
-	# Tiny dark letterpress shadow keeps type crisp against illustrated textures.
-	draw_target.draw_string(f, pos + Vector2(0, 1), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(0.035, 0.02, 0.01, color.a * 0.65))
-	draw_target.draw_string(f, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
-
-func _ellipse(center, radii, color):
-	var points = PackedVector2Array()
-	for i in range(64):
-		var a = i * TAU / 64
-		points.append(center + Vector2(cos(a) * radii.x, sin(a) * radii.y))
-	draw_target.draw_colored_polygon(points, color)
-
-func _arc_ellipse(center, radii, color, width):
-	var points = PackedVector2Array()
-	for i in range(65):
-		var a = i * TAU / 64
-		points.append(center + Vector2(cos(a) * radii.x, sin(a) * radii.y))
-	draw_target.draw_polyline(points, color, width, true)
-
-func _portrait(index, rect, fallback):
-	if index < portraits.size(): draw_target.draw_texture_rect(portraits[index], rect, false)
-	else:
-		_ellipse(rect.get_center(), rect.size * 0.5, fallback.darkened(0.4))
-		_ellipse(rect.get_center() + Vector2(0, -10), rect.size * Vector2(0.22, 0.25), fallback)
-		_ellipse(rect.get_center() + Vector2(0, 32), rect.size * Vector2(0.34, 0.3), fallback.darkened(0.2))
-
-func _gem(p, radius, color, label, text_size, text_color = Color.WHITE):
-	if classic_ui.has("cost-mana") and label != "?":
-		draw_target.draw_texture_rect(classic_ui["cost-mana"],Rect2(p-Vector2(radius,radius*1.04),Vector2(radius*2,radius*2.08)),false)
-		_stat_text(label,p+Vector2(0,text_size*0.32),text_size,text_color)
-		return
-	draw_target.draw_circle(p + Vector2(2, 3), radius + 2, Color(0.08, 0.04, 0.025, 0.65))
-	draw_target.draw_circle(p, radius + 1, Color("3d2d22"))
-	draw_target.draw_circle(p, radius - 1, Color("cbb583"))
-	draw_target.draw_circle(p, radius - 4, color)
-	draw_target.draw_arc(p, radius - 5, PI * 1.06, PI * 1.83, 24, color.lightened(0.4), 3, true)
-	draw_target.draw_circle(p + Vector2(-radius * 0.25, -radius * 0.35), radius * 0.22, Color(1, 1, 1, 0.12))
-	_text(label, p + Vector2(0, text_size * 0.35), text_size, text_color, true, true)
+	draw_primitives.text(draw_target, get_draw_resources(), txt, baseline, size, color, center, serif)
 
 func _glow(p, radius, color, alpha):
-	for i in range(8, 0, -1):
-		var ratio = i / 8.0
-		draw_target.draw_circle(p, radius * ratio, Color(color, alpha * (1 - ratio) * 0.3))
+	draw_primitives.glow(draw_target, p, radius, color, alpha)
 
 func _card_back(rect):
-	if classic_ui.has("cardback"): draw_target.draw_texture_rect(classic_ui.cardback,rect,false)
-	else: _panel(rect,Color("385179"),Color("c3a14e"),7,3)
+	draw_primitives.card_back(draw_target, get_draw_resources(), rect)
 
 func _next_audio_scope(kind: String) -> String:
 	_audio_action_sequence += 1
@@ -3074,25 +2303,6 @@ func _audio_missile_flight(key: String, scope: String) -> float:
 	# OnMissileSpellStateFinished only starts FireMissileOnPath after Birth.
 	return birth_wait + SoundManager.original_audio.random.randf_range(float(setting.get("path_duration_min",0)),float(setting.get("path_duration_max",0)))
 
-func _audio_missile_sequence(key: String, scope: String, observed: Dictionary, elapsed_since_launch: float):
-	var settings = SoundManager.original_audio.catalog.cards.get(key,{}).get("missile_sequence",{})
-	var minimum = float(settings.get("path_duration_min",0.5)); var maximum = float(settings.get("path_duration_max",0.7))
-	var arrival = 0.0
-	var death_delays = {}
-	for i in range(observed.targets.size()):
-		var target = observed.targets[i]
-		var shot_scope = scope if i == 0 else scope + ":missile:" + str(i)
-		if i > 0: _spell_audio(key,"launch",shot_scope,{"delay_sec":maxf(0,arrival-elapsed_since_launch),"event_token":"launch:"+str(i),"skip_spawn_delay":true})
-		if i == observed.targets.size()-1: _spell_audio(key,"release",scope,{"delay_sec":maxf(0,arrival-elapsed_since_launch)})
-		arrival += SoundManager.original_audio.random.randf_range(minimum,maximum)
-		var delay = maxf(0,arrival-elapsed_since_launch)
-		_audio_hit_targets(key,shot_scope,[target],delay)
-		for entry in observed.deaths:
-			if entry.damage_index == i: death_delays[entry.id] = delay
-		SoundManager.original_audio.finish_scope(shot_scope)
-	_audio_flush_deaths(observed.deaths,death_delays)
-	_finish_spell_scope(scope)
-
 func _announce_attack_audio(unit: Dictionary):
 	if _audio_selected_attack_id == unit.id: return
 	_audio_selected_attack_id = unit.id
@@ -3179,131 +2389,6 @@ func _demo():
 	elif demo_step==14 and not busy:
 		pointer=Vector2(1120,780);demo_step=15
 
-func _arch_shape(r):
-	var pts=PackedVector2Array([Vector2(-r.x,r.y),Vector2(-r.x,-r.y*0.23)])
-	for i in range(25):
-		var a=PI+PI*i/24
-		pts.append(Vector2(cos(a)*r.x,-r.y*0.23+sin(a)*r.y*0.77))
-	pts.append(Vector2(r.x,r.y))
-	return pts
-
-func _health_badge(p,r,label,col=Color.WHITE):
-	if classic_ui.has("health"):
-		draw_target.draw_texture_rect(classic_ui["health"],Rect2(p-Vector2(r*0.85,r*1.38),Vector2(r*1.7,r*2.45)),false)
-		_badge_number(label,p+Vector2(0,r*0.54),r,col)
-		return
-	# Classic health reads as an upward-pointed drop, with a full rounded base.
-	# Smooth curves and directional vertex colours give the small gem real volume.
-	var edge=_stat_drop_contour(p,r)
-	var inset=_stat_drop_contour(p,r*0.86)
-	var shadow=PackedVector2Array()
-	for v in edge: shadow.append(v+Vector2(r*0.07,r*0.12))
-	draw_target.draw_colored_polygon(shadow,Color(0.04,0.025,0.018,0.72))
-	draw_target.draw_colored_polygon(edge,Color("20221c"))
-	_stat_bevel_ring(edge,inset,p,r,Color("c6b894"),Color("343b30"))
-	_stat_domed_face(inset,p+Vector2(-r*0.16,r*0.16),Color("fa4e26"),Color("7b1014"),Color("a91814"),p,r)
-	# A darker ruby tip and a soft amber reflection low on the left, as in the
-	# reference's sculpted gem; neither is an independent animated state effect.
-	var shine=PackedVector2Array()
-	for i in range(29,43): shine.append(inset[i])
-	draw_target.draw_polyline(shine,Color(1.0,0.53,0.23,0.72),maxf(0.9,r*0.075),true)
-	var glint=PackedVector2Array()
-	for i in range(34,39): glint.append(inset[i]+Vector2(r*0.055,0))
-	draw_target.draw_polyline(glint,Color(1.0,0.86,0.55,0.8),maxf(0.8,r*0.055),true)
-	_badge_number(label,p+Vector2(0,r*0.54),r,col)
-
-func _attack_badge(p,r,label):
-	if classic_ui.has("attack-minion"):
-		draw_target.draw_texture_rect(classic_ui["attack-minion"],Rect2(p-Vector2(r*1.07,r*1.2),Vector2(r*2.14,r*2.4)),false)
-		_badge_number(label,p+Vector2(0,r*0.54),r,Color.WHITE)
-		return
-	# Rounded gold medallion with the two diagonal metal spurs visible on the
-	# classic icon. The old eight-point flat star deliberately is not reused.
-	var edge=PackedVector2Array()
-	var inset=PackedVector2Array()
-	for i in range(64):
-		var a=TAU*i/64.0
-		edge.append(p+Vector2(cos(a),sin(a)*0.98)*r)
-		inset.append(p+Vector2(cos(a),sin(a)*0.98)*r*0.79)
-	_ellipse(p+Vector2(r*0.08,r*0.12),Vector2(r*1.04,r),Color(0.045,0.03,0.018,0.76))
-	draw_target.draw_colored_polygon(edge,Color("24271d"))
-	_stat_bevel_ring(edge,inset,p,r,Color("c2b993"),Color("434632"))
-	_stat_domed_face(inset,p+Vector2(-r*0.22,r*0.14),Color("fff3a1"),Color("bc8416"),Color("e9b82c"),p,r)
-	# Convex inner gold reflection, with an irregularly lit dark-gold bezel.
-	draw_target.draw_arc(p,r*0.72,PI*0.70,PI*1.06,16,Color(1.0,0.91,0.39,0.92),maxf(1.1,r*0.10),true)
-	draw_target.draw_arc(p,r*0.72,-PI*0.42,-PI*0.08,16,Color(0.50,0.31,0.055,0.76),maxf(0.9,r*0.065),true)
-	for flip in [-1.0,1.0]:
-		var spur=PackedVector2Array([p+Vector2(0.58,0.42)*r*flip,p+Vector2(0.96,0.35)*r*flip,p+Vector2(1.02,1.03)*r*flip,p+Vector2(0.42,0.81)*r*flip])
-		draw_target.draw_colored_polygon(spur,Color("24271e"))
-		var a=p+Vector2(0.61,0.48)*r*flip
-		var b=p+Vector2(0.89,0.42)*r*flip
-		var tip=p+Vector2(0.92,0.92)*r*flip
-		var c=p+Vector2(0.50,0.76)*r*flip
-		draw_target.draw_polygon(PackedVector2Array([a,b,tip]),PackedColorArray([Color("d2c9a8"),Color("8c8d73"),Color("bfc2a3")]))
-		draw_target.draw_polygon(PackedVector2Array([a,tip,c]),PackedColorArray([Color("aea98b"),Color("565e4d"),Color("3d4436")]))
-	_badge_number(label,p+Vector2(0,r*0.54),r,Color.WHITE)
-
-func _stat_drop_contour(p,r):
-	var pts=PackedVector2Array()
-	var segments=[
-		[Vector2(0.10,-1.43),Vector2(0.18,-0.93),Vector2(0.77,-0.39),Vector2(0.77,0.19)],
-		[Vector2(0.77,0.19),Vector2(0.78,0.73),Vector2(0.43,0.96),Vector2(0.0,0.96)],
-		[Vector2(0.0,0.96),Vector2(-0.49,0.96),Vector2(-0.79,0.72),Vector2(-0.77,0.19)],
-		[Vector2(-0.77,0.19),Vector2(-0.76,-0.37),Vector2(-0.16,-0.98),Vector2(0.10,-1.43)]
-	]
-	for seg in segments:
-		for i in range(12):
-			var t=i/12.0
-			var q=1.0-t
-			pts.append(p+r*(seg[0]*q*q*q+3.0*seg[1]*q*q*t+3.0*seg[2]*q*t*t+seg[3]*t*t*t))
-	return pts
-
-func _stat_bevel_ring(edge,inset,p,r,light,shade):
-	for i in range(edge.size()):
-		var j=(i+1)%edge.size()
-		var direction=((edge[i]+edge[j])*0.5-p).normalized()
-		var lit=clampf((direction.dot(Vector2(-0.63,-0.78))+1.0)*0.5,0.0,1.0)
-		var outer=shade.darkened(0.43).lerp(light,lit*0.77)
-		var inner=shade.lerp(light,lit*0.56+0.17)
-		draw_target.draw_polygon(PackedVector2Array([edge[i],edge[j],inset[j],inset[i]]),PackedColorArray([outer,outer,inner,inner]))
-	# Hairline inner crevice makes the metal rim sit above the coloured glass.
-	draw_target.draw_polyline(inset+PackedVector2Array([inset[0]]),Color(0.075,0.052,0.021,0.85),maxf(0.75,r*0.045),true)
-
-func _stat_domed_face(edge,center,bright,dark,mid,p,r):
-	# A triangle fan interpolates the highlights continuously rather than piling
-	# up flat discs, so all scales retain the same softly rounded shading.
-	for i in range(edge.size()):
-		var j=(i+1)%edge.size()
-		var ca=_stat_face_edge(edge[i],p,r,dark,mid)
-		var cb=_stat_face_edge(edge[j],p,r,dark,mid)
-		draw_target.draw_polygon(PackedVector2Array([center,edge[i],edge[j]]),PackedColorArray([bright,ca,cb]))
-
-func _stat_face_edge(v,p,r,dark,mid):
-	var d=(v-p)/r
-	var light=clampf(0.35-d.x*0.38+d.y*0.24,0.0,1.0)
-	return dark.lerp(mid,light)
-
-func _badge_number(label,pos,r,col):
-	var size=int(round(r*1.88))
-	var f=stat_font if stat_font else title_font
-	while size>12 and f.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x>r*1.58:
-		size-=1
-	_stat_text(label,pos,size,col)
-
-func _stat_text(txt,pos,size,col):
-	var f=(font if txt.to_utf8_buffer().size()!=txt.length() else stat_font) if stat_font else title_font
-	var sz=f.get_string_size(txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size)
-	var v=pos-Vector2(sz.x*0.5,0)
-	var outline=maxi(2,int(round(size*0.07)))
-	# Belwe from the official current website; not verified as the 2013 font file.
-	# Dark relief, an ivory face, and a narrow upper lip keep the numbers legible.
-	var face=Color("fff4d8") if col.is_equal_approx(Color.WHITE) else col
-	face.a=col.a
-	draw_target.draw_string_outline(f,v+Vector2(0,size*0.045),txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,outline+1,Color(0.045,0.026,0.013,col.a))
-	draw_target.draw_string_outline(f,v,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,outline,Color(0.075,0.040,0.019,col.a))
-	draw_target.draw_string(f,v,txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,face.darkened(0.28))
-	draw_target.draw_string(f,v+Vector2(-size*0.009,-size*0.025),txt,HORIZONTAL_ALIGNMENT_LEFT,-1,size,face)
-
 func _event(name):
 	# Rule heal() has an explicit side/amount event after its presentation append.
 	# Bridge that presentation only, without editing the historical rules module.
@@ -3316,58 +2401,6 @@ func _event(name):
 				native_damage.record({"type":"hero","side":side,"pos":PLAYER_HERO if side==0 else ENEMY_HERO},-amount,int(health[side])-amount,int(health[side]),{"kind":"heal"})
 	event_trace.append({"time":snappedf(elapsed,0.001),"event":name,"frame":Engine.get_process_frames()})
 
-func _draw_staged_cards():
-	for c in staged_cards:
-		var phase: String=c.phase
-		var t: float=c.phase_t
-		if phase=="card" or phase=="outline":
-			_draw_card(c,-3)
-			# Preserve the recognizable face throughout the blue transformation.
-			var face_pose=selected_card_face_pose(c)
-			draw_target.draw_set_transform(face_pose.pos+shake_offset,face_pose.angle,face_pose.scale)
-			var path=_card_surface_outline()
-			var age=maxf(0.0,elapsed-float(c.get("release_started",elapsed)))
-			var light=smoothstep(0.06,0.28,age)
-			if card_face_textures.has(c.key):
-				draw_target.draw_texture_rect(card_face_textures[c.key],Rect2(-82,-121,164,242),false,Color(0.78,1.40,1.75,light))
-			draw_target.draw_colored_polygon(path,Color(0.10,0.53,1.0,0.12*light))
-			_draw_held_card_rim(c,t)
-		elif phase=="morph":
-			# Oval is already visible at full size; only its former card shell dissolves.
-			var face_pose=selected_card_face_pose(c)
-			draw_target.draw_set_transform(face_pose.pos+shake_offset,face_pose.angle,face_pose.scale)
-			var path=_card_surface_outline()
-			if card_face_textures.has(c.key): draw_target.draw_texture_rect(card_face_textures[c.key],Rect2(-82,-121,164,242),false,Color(0.60,0.95,1.0,0.08*(1-t)))
-			draw_target.draw_colored_polygon(path,Color(0.70,0.98,1.0,0.025*(1-t)))
-			_draw_held_card_rim(c,1.0,0.55*(1-t))
-		elif phase=="impact":
-			draw_target.draw_set_transform(c.pos+shake_offset)
-			_arc_ellipse(Vector2.ZERO,Vector2(51,66),Color(0.30,0.83,1.0,0.22*(1-t)),3*(1-t)+1)
-			_arc_ellipse(Vector2(0,-1),Vector2(49,64),Color(0.82,1.0,1.0,0.16*(1-t)),1)
-		draw_target.draw_set_transform(shake_offset)
-
-func _draw_contact_and_death():
-	for f in impacts:
-		var t=1-f.life/f.max
-		var dir=f.dir;var n=Vector2(-dir.y,dir.x)
-		var scale_amt=1+sin(t*PI)*0.35
-		var shape=PackedVector2Array([f.p-dir*70*scale_amt,f.p-dir*10-n*12,f.p-n*45*scale_amt,f.p+dir*13-n*7,f.p+dir*77*scale_amt,f.p+dir*8+n*9,f.p+n*38*scale_amt,f.p-dir*12+n*8])
-		draw_target.draw_colored_polygon(shape,Color(1,0.96,0.72,(1-t)*0.95))
-	for g in death_ghosts:
-		var t=1-g.life/g.max
-		for i in range(12):
-			var a=TAU*i/12;var b=TAU*(i+1)/12
-			var center=Vector2(sin(i*13.7+g.seed)*9,cos(i*9.3+g.seed)*8)
-			var local=PackedVector2Array([center,Vector2(cos(a)*53,sin(a)*66),Vector2(cos(b)*53,sin(b)*66)])
-			var uv=PackedVector2Array()
-			for point in local:uv.append((point+Vector2(54,67))/Vector2(108,134))
-			var velocity=Vector2(cos((a+b)*0.5)*(52+fmod(i*31.7,49)),sin((a+b)*0.5)*(35+fmod(i*23.3,30))-25)
-			draw_target.draw_set_transform(g.p+velocity*t+Vector2(0,t*t*95)+shake_offset,(i%3-1)*t*0.8,Vector2.ONE*0.9)
-			draw_target.draw_polygon(local,PackedColorArray([Color(0.75,0.71,0.61,1-t)]),uv,raw_portraits[g.art])
-			draw_target.draw_line(local[1],local[2],Color(0.4,0.42,0.34,1-t),3,true)
-		draw_target.draw_set_transform(shake_offset)
-
-# Android Back cancels the active gesture instead of losing the match.
 func _notification(what):
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		cancel_interaction()

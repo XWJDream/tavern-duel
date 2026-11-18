@@ -28,4 +28,6 @@ func run():
   if not capture_center.is_equal_approx(Vector2(effect.board_view.size)*0.5):failed+=1
   print("INTEGRATION ",output," result_center=",result_center," expected=",expected," errors=",failed)
  effect.dispose();game.queue_free();await process_frame
- print("MOBILE_INTEGRATION_FAILURES=",failed);quit(failed)
+ print("MOBILE_INTEGRATION_FAILURES=",failed)
+ if failed==0:print("MOBILE_INTEGRATION_PASS")
+ quit(failed)

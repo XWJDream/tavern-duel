@@ -29,7 +29,10 @@ func run():
  check(game.allies.size()==2 and game.enemies.size()==2,"Practice rules still initialize")
  await process_frame
  check(presentation.board.position==board_position,"Draw preserves editor-authored board position")
+ game.input_router.active_touch_index = 4
+ game.input_router.pointer_down = true
  game.start_match("practice")
+ check(game.active_touch_index == -1 and not game.mouse_down,"Restart releases old hardware ownership")
  await process_frame
  await process_frame
  check(game.native_combat==presentation.combat,"Restart reuses scene services")
