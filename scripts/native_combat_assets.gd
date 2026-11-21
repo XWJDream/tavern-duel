@@ -9,6 +9,7 @@ var manifest: Dictionary = {}
 var objects: Dictionary = {}
 var mesh_cache: Dictionary = {}
 var texture_cache: Dictionary = {}
+var _prepared_materials: Dictionary = {}
 var clips: Dictionary = {}
 var missing: Array = []
 var material_audit: Array = []
@@ -17,9 +18,17 @@ var remaining_shaders: Dictionary={}
 var mesh_color_channels: Dictionary={}
 var source_render_queues: Array=[]
 var source_sorting_orders: Array=[]
+var rendertexture_records: Array[Dictionary]=[]
+## Initialized render-server shaders for this asset owner's spell captures.
+var prepared_capture_shaders: Dictionary = {}
+var highlight_mesh_keys: Dictionary = {}
+var _keys_by_path_id: Dictionary={}
 var samplers=preload("res://scripts/native_combat_samplers.gd").new()
 
 func setup(card_renderer: Node = null, source_base: String = BASE) -> void:
+	prepared_capture_shaders.clear()
+	_prepared_materials.clear()
+	highlight_mesh_keys.clear()
 	base_path=source_base
 	renderer=card_renderer
 	mesh_color_channels=JSON.parse_string(FileAccess.get_file_as_string("res://references/combat_v32/mesh_color_channels.json")).get("meshes",{})
@@ -47,17 +56,28 @@ func _source_queue(record: Dictionary) -> int:
 
 func _prepare_render_order():
 	source_render_queues=[3000];source_sorting_orders=[0]
-	for record in objects.values():
+	rendertexture_records.clear()
+	_keys_by_path_id.clear()
+	for key in objects:
+		var record: Dictionary=objects[key]
+		# Preserve the first match for references that only carry a path ID.
+		var path_id: String=str(key).get_slice(":",1)
+		if not _keys_by_path_id.has(path_id):_keys_by_path_id[path_id]=key
 		if record.type=="Material":
 			var queue:=_source_queue(record)
 			if not source_render_queues.has(queue):source_render_queues.append(queue)
 		elif record.type in ["MeshRenderer","ParticleSystemRenderer","TrailRenderer"]:
 			var order: int=int(record.data.get("m_SortingOrder",0))
 			if not source_sorting_orders.has(order):source_sorting_orders.append(order)
+		elif record.get("class_name","") in ["RenderToTexture","OffScreenRenderFX"]:
+			rendertexture_records.append(record)
 		elif record.get("class_name","")=="SetRenderQue":
 			var order: int=int(record.data.get("queue",1))
 			if not source_sorting_orders.has(order):source_sorting_orders.append(order)
 	source_render_queues.sort();source_sorting_orders.sort()
+
+func source_key_for_path_id(path_id: String) -> String:
+	return _keys_by_path_id.get(path_id,"")
 
 func apply_render_order(material: Material,sorting_order: int=0):
 	if material==null:return
@@ -123,6 +143,8 @@ func geometry(key: String) -> ArrayMesh:
 	for c in source_colors:colors.append(Color(float(c[0])/divisor,float(c[1])/divisor,float(c[2])/divisor,float(c[3])/divisor))
 	if colors.size()!=ps.size():colors.resize(ps.size());colors.fill(Color.WHITE)
 	var mesh:=ArrayMesh.new()
+	var retain_highlight: bool = highlight_mesh_keys.has(key)
+	var highlight_indices: Array[PackedInt32Array] = []
 	for surface in d.triangles:
 		var ix:=PackedInt32Array()
 		for tri in surface:ix.append_array(PackedInt32Array([tri[0],tri[1],tri[2]]))
@@ -132,6 +154,10 @@ func geometry(key: String) -> ArrayMesh:
 		if normals.size()==ps.size():a[Mesh.ARRAY_NORMAL]=normals
 		a[Mesh.ARRAY_COLOR]=colors
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+		if retain_highlight: highlight_indices.append(ix)
+	mesh.set_meta("immutable_source_mesh",true)
+	if retain_highlight:
+		mesh.set_meta("highlight_source_geometry", {"vertices": ps, "indices": highlight_indices})
 	mesh_cache[key]=mesh
 	return mesh
 
@@ -150,6 +176,24 @@ func _apply_source_samplers(mat: ShaderMaterial,record: Dictionary):
 	mat.shader=samplers.variant(mat.shader,bindings)
 
 func material(key: String, texture_override: Texture2D = null) -> Material:
+	if texture_override == null and _prepared_materials.has(key):
+		var instances: Array = _prepared_materials[key]
+		var prepared: Material = instances.pop_back()
+		if instances.is_empty():
+			_prepared_materials.erase(key)
+		return prepared
+	return _build_material(key, texture_override)
+
+func prepare_material_instance(key: String) -> bool:
+	var prepared := _build_material(key, null)
+	if prepared == null:
+		return false
+	if not _prepared_materials.has(key):
+		_prepared_materials[key] = []
+	_prepared_materials[key].append(prepared)
+	return true
+
+func _build_material(key: String, texture_override: Texture2D) -> Material:
 	var record: Dictionary=objects.get(key,{})
 	if record.is_empty():return null
 	var source: Dictionary=record.data.get("m_SavedProperties",{})

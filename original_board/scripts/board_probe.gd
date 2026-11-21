@@ -221,7 +221,7 @@ func _build_mesh(key):
 func _process(dt):
  if host_driven:return
  advance_host(dt)
-func advance_host(dt):
+func advance_host(dt,defer_particles:=false):
  if closed:return
  elapsed_seconds+=dt;process_count+=1
  if material_factory!=null:material_factory.advance(elapsed_seconds)
@@ -232,7 +232,7 @@ func advance_host(dt):
  if is_instance_valid(pumpkin_interaction):pumpkin_interaction.advance(dt)
  if is_instance_valid(bush_interactions):bush_interactions.advance(dt)
  if is_instance_valid(water_interactions):water_interactions.advance(dt)
- if is_instance_valid(water_particles):water_particles.advance(dt)
+ if is_instance_valid(water_particles):water_particles.advance(dt,defer_particles)
  if quit_after_frames>0 and process_count>=quit_after_frames:
   if not audit_path.is_empty():write_audit(audit_path)
   close_probe();await get_tree().process_frame;get_tree().quit()

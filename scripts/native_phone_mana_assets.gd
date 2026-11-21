@@ -76,6 +76,7 @@ func geometry(key: String) -> ArrayMesh:
 		if normals.size()==ps.size():a[Mesh.ARRAY_NORMAL]=normals
 		a[Mesh.ARRAY_COLOR]=colors
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+	mesh.set_meta("immutable_source_mesh", true)
 	mesh_cache[key]=mesh
 	return mesh
 

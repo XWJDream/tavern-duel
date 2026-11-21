@@ -3,6 +3,10 @@ extends Node
 const SourceDictionary=preload("res://scripts/native_source_manifest.gd")
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
+const RenderTexture = preload("res://scripts/native_combat_rendertexture.gd")
+const SpellGpuParticles = preload("res://scripts/spell_gpu_particles.gd")
+const BakedParticles = preload("res://scripts/baked_combat_particles.gd")
+const MaterialFrame = preload("res://scripts/native_combat_material_frame.gd")
 const PROJECTION_SCALE=0.78*0.9
 var game: Node
 var assets
@@ -22,6 +26,7 @@ var shake_update_delta:=0.0
 var minion_shake=preload("res://scripts/native_combat_minion_shake.gd").new()
 
 var profile_rows:Array=[]
+var _prepared_spell_scenes:Dictionary={}
 
 func setup(owner_game: Node,source_assets):
 	game=owner_game;assets=source_assets;visual_rng.seed=320947;minion_shake.setup(game)
@@ -191,7 +196,12 @@ func spell_launch(entry: Dictionary):
 		if not root.is_empty():root.expires=1.0
 
 func spell_impact(entry: Dictionary):
-	if entry.has("missile_effect") and effects.has(entry.missile_effect):_start_event(entry.missile_effect,"Death",float(entry.missile_effect.age))
+	if entry.has("missile_effect") and effects.has(entry.missile_effect):
+		var missile: Dictionary = entry.missile_effect
+		if bool(entry.get("_impact_particle_sample_follows", false)):
+			missile._defer_impact_geometry = true
+		_start_event(missile, "Death", float(missile.age))
+		missile.erase("_defer_impact_geometry")
 	if routes.has(str(entry.key)+"/impact"):
 		if entry.key=="CS2_032":
 			for unit in (game.enemies if int(entry.side)==0 else game.allies):
@@ -231,6 +241,8 @@ func _spawn_route(route_id: String,anchor: Vector2,event: String,owner_serial: i
 	if not routes.has(route_id):return {}
 	var effect=_spawn(str(routes[route_id].root_key),anchor,route_id,owner_serial)
 	if not effect.is_empty():
+		if bool(context.get("_impact_particle_sample_follows", false)):
+			effect._defer_impact_geometry = true
 		effect.context={"key":context.get("key",""),"side":context.get("side",0),"source":context.get("source",anchor),"target":context.get("target",{}).duplicate()}
 		var projection=SourceProjection.from_game(game)
 		if projection!=null:
@@ -241,28 +253,51 @@ func _spawn_route(route_id: String,anchor: Vector2,event: String,owner_serial: i
 		_start_event(effect,"__start__",0.0)
 		_start_event(effect,"None",0.0)
 		_start_event(effect,event,0.0)
+		effect.erase("_defer_impact_geometry")
 	return effect
 
-func _take_prepared_scene(_root_key:String)->Dictionary:
-	return {}
+func prepare_spell_scene(root_key:String)->bool:
+	if game.headless or not assets.objects.has(root_key):return false
+	# Each instance owns its mutable render state. It enters the scene tree only at spawn.
+	var container:=Node3D.new()
+	container.visible=false
+	var projection:=Node3D.new()
+	container.add_child(projection)
+	var state:Dictionary=assets.instantiate(root_key,projection)
+	if not _prepared_spell_scenes.has(root_key):_prepared_spell_scenes[root_key]=[]
+	_prepared_spell_scenes[root_key].append({"container":container,"projection":projection,"state":state})
+	return true
+
+func _take_prepared_scene(root_key:String)->Dictionary:
+	var available:Array=_prepared_spell_scenes.get(root_key,[])
+	if available.is_empty():return {}
+	return available.pop_back()
+
+func _exit_tree():
+	for available in _prepared_spell_scenes.values():
+		for prepared in available:prepared.container.free()
+	_prepared_spell_scenes.clear()
 
 func _spawn(root_key: String,anchor: Vector2,route_id: String,owner_serial: int) -> Dictionary:
 	if not assets.objects.has(root_key):return {}
 	var profile_started:int=Time.get_ticks_usec() if game!=null and bool(game.get("profile_frame_stages")) else -1
 	serial+=1
-	var effect: Dictionary={"serial":serial,"owner_serial":owner_serial,"root_key":root_key,"route_id":route_id,"anchor":anchor,"age":0.0,"container":null,"projection":null,"state":{},"schedules":[],"clips":{},"particles":{},"variables":{},"animations":[],"continuous":[],"events":[],"unsupported":[],"observed_materials":{},"expires":0.0,"source_event":"","shakes":[],"restores":[]}
+	var effect: Dictionary={"serial":serial,"owner_serial":owner_serial,"root_key":root_key,"route_id":route_id,"anchor":anchor,"age":0.0,"container":null,"projection":null,"state":{},"schedules":[],"clips":{},"particles":{},"gpu_particles":{},"variables":{},"animations":[],"continuous":[],"events":[],"unsupported":[],"observed_materials":{},"expires":0.0,"source_event":"","shakes":[],"restores":[]}
 	for entries in routes.get(route_id,{}).get("variables",{}).values():
 		if entries is Array:
 			for variable in entries:
 				if variable is Dictionary and variable.has("name"):effect.variables[variable.name]=variable.get("value")
+	var used_prepared_scene:=false
 	if not game.headless:
 		var source_projection=SourceProjection.from_game(game)
 		var prepared:Dictionary=_take_prepared_scene(root_key)
-		var container:Node3D=prepared.container if not prepared.is_empty() else Node3D.new()
-		if not prepared.is_empty():
+		used_prepared_scene=not prepared.is_empty()
+		var container:Node3D=prepared.container if used_prepared_scene else Node3D.new()
+		if container.get_parent()==null:game.spatial_scene.add_child(container)
+		else:
 			container.visible=false
-			container.reparent(game.spatial_scene,false);effect.prepared_scene=prepared
-		else:game.spatial_scene.add_child(container)
+			container.reparent(game.spatial_scene,false)
+		if used_prepared_scene:effect.prepared_scene=prepared
 		container.name="OriginalCombat_%d"%serial;container.visible=source_projection==null;effect.container=container
 		if source_projection==null:container.position=game.spatial_scene.screen_to_world(anchor+game.shake_offset)
 		var projection:Node3D=prepared.projection if not prepared.is_empty() else Node3D.new()
@@ -280,9 +315,15 @@ func _spawn(root_key: String,anchor: Vector2,route_id: String,owner_serial: int)
 	for particle_key in effect.state.get("particles",{}):
 		var spec: Dictionary=effect.state.particles[particle_key]
 		if bool(spec.system.data.get("playOnAwake",false)) and spec.node.is_visible_in_tree():_particles(effect,particle_key,0.0,false,true)
-	if not game.headless and ResourceLoader.exists("res://scripts/native_combat_rendertexture.gd"):
-		var rt=load("res://scripts/native_combat_rendertexture.gd").new();add_child(rt);rt.setup(effect.state,assets,effect.projection,owner_serial);effect.rendertexture=rt
-	if profile_started>=0:_profile_effect_row(effect,"spawn",profile_started,{})
+	if not game.headless:
+		for record in assets.rendertexture_records:
+			if effect.state.nodes.has(record.refs.get(".m_GameObject","")):
+				var rt := RenderTexture.new()
+				add_child(rt)
+				rt.setup(effect.state,assets,effect.projection,owner_serial)
+				effect.rendertexture=rt
+				break
+	if profile_started>=0:_profile_effect_row(effect,"spawn",profile_started,{"prepared_scene":int(used_prepared_scene)})
 	return effect
 
 func _setup_source_lights(effect: Dictionary):
@@ -366,9 +407,7 @@ func _target_key(effect: Dictionary,action: Dictionary) -> String:
 	var target=params.get("gameObject",params.get("m_GameObject",{}))
 	if int(target.get("ownerOption",0))==0:return effect.root_key
 	var id: String=str(target.get("gameObject",{}).get("value",{}).get("m_PathID","0"))
-	for key in assets.objects:
-		if str(key).get_slice(":",1)==id:return key
-	return ""
+	return assets.source_key_for_path_id(id)
 
 func _run_schedules(effect: Dictionary):
 	for schedule in effect.schedules:
@@ -434,7 +473,10 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 				if not spec.is_empty():
 					if not effect.particles.has(key):
 						spec.autoplay=false
-						var particle=particle_script.new();_setup_particle(particle,spec,effect);effect.particles[key]={"node":particle,"start":moment};effect.state.materials[key]=[particle.material]
+						var particle=particle_script.new()
+						_setup_particle(particle,spec,effect)
+						effect.particles[key]={"node":particle,"start":moment}
+						_set_particle_material(effect,key,particle.material)
 						if effect.has("components"):effect.components.on_particle_created(key,effect.particles[key])
 					var player: Dictionary=effect.particles[key]
 					if player.node.has_method("emit_count"):player.node.emit_count(int(_value(effect,params.get("m_Count"),0)),moment-float(player.start))
@@ -508,7 +550,23 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 func _setup_particle(node,spec:Dictionary,effect:Dictionary):
 	if bool(effect.get("_sampling_particle_setup",false)) and get_script().resource_path=="res://scripts/native_death_effects.gd" and node.get_script().resource_path=="res://scripts/native_death_particles.gd":
 		node.defer_initial_geometry=true
-	node.setup(spec,assets,effect.projection,effect.serial*391+effect.particles.size())
+	if bool(effect.get("_defer_impact_geometry", false)):
+		spec = spec.duplicate()
+		spec.defer_impact_geometry = true
+	node.setup(spec,assets,effect.projection,_particle_seed(effect))
+
+func _particle_seed(effect: Dictionary) -> int:
+	return int(effect.serial) * 391 + effect.particles.size() + effect.get("gpu_particles", {}).size()
+
+func _new_particle(_key: String, _effect: Dictionary) -> Node3D:
+	return particle_script.new()
+
+func _handle_shared_particle(_effect: Dictionary, _key: String, _play: bool) -> bool:
+	return false
+
+func _set_particle_material(effect: Dictionary, key: String, material: Material) -> void:
+	effect.state.materials[key] = [material]
+	MaterialFrame.invalidate(effect.state)
 
 func _particles(effect: Dictionary,key: String,moment: float,include_children: bool,play: bool):
 	effect.events.append({"event":"particle_play" if play else "particle_stop","source_key":key,"time":moment})
@@ -517,14 +575,38 @@ func _particles(effect: Dictionary,key: String,moment: float,include_children: b
 	if include_children:targets=_descendants(key)
 	for target_key in targets:
 		if not effect.state.particles.has(target_key):continue
+		if _handle_shared_particle(effect, target_key, play):continue
+		var gpu_particles: Dictionary = effect.get("gpu_particles", {})
+		if gpu_particles.has(target_key):
+			if not play:gpu_particles[target_key].emitting=false
+			continue
 		if play:
 			if effect.particles.has(target_key):continue
-			var node=particle_script.new();_setup_particle(node,effect.state.particles[target_key],effect)
+			var spec: Dictionary = effect.state.particles[target_key]
+			var emitter := SpellGpuParticles.create_emitter(game,effect,target_key,spec,assets,_particle_seed(effect))
+			if emitter!=null:
+				gpu_particles[target_key]=emitter
+				_set_particle_material(effect,target_key,emitter.material_override)
+				continue
+			var node: Node3D
+			var clip := BakedParticles.find_clip(game, effect, spec.system.key)
+			if not clip.is_empty():
+				var baked := BakedParticles.new()
+				if baked.setup_clip(spec, clip, effect, assets): node = baked
+				else: baked.free()
+			if node == null:
+				node = _new_particle(target_key, effect)
+				_setup_particle(node, spec, effect)
 			effect.particles[target_key]={"node":node,"start":moment}
-			effect.state.materials[target_key]=[node.material]
+			_set_particle_material(effect,target_key,node.material)
 			if effect.has("components"):effect.components.on_particle_created(target_key,effect.particles[target_key])
 		else:
-			if effect.particles.has(target_key):effect.particles[target_key].node.stop_emitting(moment-float(effect.particles[target_key].start))
+			if effect.particles.has(target_key):
+				var player: Dictionary = effect.particles[target_key]
+				if bool(effect.get("_defer_impact_geometry", false)) and player.node.get_script() == particle_script:
+					player.node.stop_emitting(moment - float(player.start), true)
+				else:
+					player.node.stop_emitting(moment - float(player.start))
 
 func _animation_event(effect: Dictionary,player: Dictionary,event: Dictionary,moment: float):
 	var name: String=event.functionName
@@ -687,7 +769,11 @@ func _sample(effect: Dictionary):
 	if profiling:stage_started=_profile_effect_stage(stages,"animations",stage_started)
 	for player in effect.clips.values():
 		var time: float=maxf(0.0,(float(effect.age)-float(player.start))*float(player.speed))
-		assets.sample_clip(effect.state,player.clip,time,player.path)
+		var baked_player: AnimationPlayer = player.get("baked_player")
+		if is_instance_valid(baked_player):
+			baked_player.seek(time, true, true)
+		else:
+			assets.sample_clip(effect.state,player.clip,time,player.path)
 		if float(player.get("blend",0.0))>0.0 and float(effect.age)-float(player.start)<float(player.blend):
 			var previous: Dictionary=player.previous
 			assets.sample_float_crossfade(effect.state,player.clip,time,player.path,previous,(float(effect.age)-float(previous.get("start",effect.age)))*float(previous.get("speed",1.0)),clampf((float(effect.age)-float(player.start))/float(player.blend),0.0,1.0),player.initial_pose)
@@ -696,18 +782,31 @@ func _sample(effect: Dictionary):
 			while int(player.event_cursor)<events.size() and float(events[int(player.event_cursor)].time)<=time+0.0000001:
 				var event: Dictionary=events[int(player.event_cursor)];_animation_event(effect,player,event,float(player.start)+float(event.time)/float(player.speed));player.event_cursor+=1
 	if profiling:stage_started=_profile_effect_stage(stages,"clips",stage_started)
-	for action in effect.continuous:_apply_continuous(effect,action)
+	for action in effect.continuous:_apply_continuous(effect,action,true)
 	if profiling:stage_started=_profile_effect_stage(stages,"continuous",stage_started)
 	if effect.has("components"):effect.components.late_update(float(effect.age))
 	if profiling:stage_started=_profile_effect_stage(stages,"components_late",stage_started)
+	if is_instance_valid(effect.get("rendertexture")):
+		effect.rendertexture.prepare_particle_axes(effect.particles)
+	var queued := {}
+	# These routes have several expensive independent emitters. Start
+	# their numerical work together, then publish every mesh in source order.
+	if effect.route_id in ["CS2_029/start", "CS2_029/missile", "EX1_277/missile",
+			"EX1_277/impact", "EX1_308/missile", "EX1_308/impact"]:
+		for player in effect.particles.values():
+			var pending = player.node.queue_leaf_seek(float(effect.age) - float(player.start))
+			if pending != null:
+				queued[player.node] = pending
 	for player in effect.particles.values():
-		player.node.seek(float(effect.age)-float(player.start))
-		if is_instance_valid(player.node.source_node):player.node.mesh_instance.visible=player.node.source_node.is_visible_in_tree()
+		if queued.has(player.node):
+			player.node.finish_leaf_seek(queued[player.node])
+		else:
+			player.node.seek(float(effect.age)-float(player.start))
+		if not player.node is BakedParticles and is_instance_valid(player.node.source_node):
+			player.node.mesh_instance.visible = player.node.source_node.is_visible_in_tree()
 	effect.erase("_sampling_particle_setup")
 	if profiling:stage_started=_profile_effect_stage(stages,"particles",stage_started)
-	for node_materials in effect.state.get("materials",{}).values():
-		for mat in node_materials:
-			if mat is ShaderMaterial:mat.set_shader_parameter("_UnityTimeX",clock_seconds*0.05)
+	_sync_material_clock(effect)
 	if profiling:stage_started=_profile_effect_stage(stages,"materials",stage_started)
 	if effect.has("trails"):effect.trails.advance(float(effect.age))
 	if profiling:stage_started=_profile_effect_stage(stages,"trails",stage_started)
@@ -725,6 +824,11 @@ func _sample(effect: Dictionary):
 	if profiling:
 		stage_started=_profile_effect_stage(stages,"audit",stage_started)
 		_profile_effect_row(effect,"sample",profile_started,stages)
+
+func _sync_material_clock(effect: Dictionary):
+	for node_materials in effect.state.get("materials",{}).values():
+		for mat in node_materials:
+			if mat is ShaderMaterial:mat.set_shader_parameter("_UnityTimeX",clock_seconds*0.05)
 
 func _bind_scene_inputs(effect: Dictionary):
 	if game.headless or not is_instance_valid(game.spatial_scene):return
@@ -806,7 +910,7 @@ func _alpha(mat: Material) -> float:
 		return color.a if color is Color else 1.0
 	return mat.albedo_color.a if mat is StandardMaterial3D else 1.0
 
-func _apply_continuous(effect: Dictionary,action: Dictionary):
+func _apply_continuous(effect: Dictionary,action: Dictionary,particle_sample_follows: bool=false):
 	var params: Dictionary=action.params
 	if action.kind=="light":
 		if effect.state.get("lights",{}).has(action.key):effect.state.lights[action.key].light_energy=float(_value(effect,params.lightIntensity,0.0))
@@ -834,9 +938,8 @@ func _apply_continuous(effect: Dictionary,action: Dictionary):
 			elif action.kind=="SetMaterialFloat":assets.set_material_float(mat,str(_value(effect,params.get("namedFloat"),"_Intensity")),float(_value(effect,params.get("floatValue"),0.0)))
 			else:assets.set_material_float(mat,"_Color.a",float(_value(effect,params.m_Alpha,1.0)))
 	elif action.kind=="property":
-		var target: Dictionary={}
-		for key in assets.objects:
-			if str(key).get_slice(":",1)==str(action.target_id):target=assets.objects[key];break
+		var target_key: String=assets.source_key_for_path_id(action.target_id)
+		var target: Dictionary=assets.objects.get(target_key,{})
 		if target.get("class_name","")=="RenderToTexture" and effect.has("rendertexture"):
 			var value=_value(effect,params.get("ColorParameter"),{}) if str(params.PropertyName)=="m_TintColor" else _value(effect,params.get("FloatParameter"),0.0)
 			effect.rendertexture.set_source_property(str(target.key),str(params.PropertyName),value)
@@ -847,7 +950,8 @@ func _apply_continuous(effect: Dictionary,action: Dictionary):
 				if str(params.PropertyName)=="playbackSpeed":
 					if effect.has("components"):effect.components.set_particle_speed(key,float(_value(effect,params.FloatParameter,1.0)),float(effect.age))
 					else:player.node.set_playback_speed(float(_value(effect,params.FloatParameter,1.0)),float(effect.age)-float(player.start))
-				elif str(params.PropertyName)=="emissionRate":player.node.set_emission_rate(float(_value(effect,params.FloatParameter,0.0)),float(effect.age)-float(player.start))
+				elif str(params.PropertyName)=="emissionRate":
+					player.node.set_emission_rate(float(_value(effect,params.FloatParameter,0.0)),float(effect.age)-float(player.start),particle_sample_follows)
 				elif str(params.PropertyName)=="enableEmission" and not bool(_value(effect,params.BoolParameter,true)):player.node.stop_emitting(float(effect.age)-float(player.start))
 				else:
 					if not effect.unsupported.has("property:"+str(params.PropertyName)):effect.unsupported.append("property:"+str(params.PropertyName))
@@ -873,6 +977,9 @@ func _record_materials(effect: Dictionary):
 func _audit(effect: Dictionary) -> Dictionary:
 	var particles: Array=[]
 	for player in effect.particles.values():particles.append(player.node.get_audit())
+	for key in effect.get("gpu_particles", {}):
+		var emitter: GPUParticles3D = effect.gpu_particles[key]
+		particles.append({"source_key":effect.state.particles[key].system.key,"backend":"GPUParticles3D","emitting":emitter.emitting})
 	return {"serial":effect.serial,"owner_serial":effect.owner_serial,"root_key":effect.root_key,"route_id":effect.route_id,"age":effect.age,"expires":effect.expires,"source_event":effect.source_event,"events":effect.events.duplicate(true),"unsupported":effect.unsupported.duplicate(),"observed_materials":effect.observed_materials.values(),"particles":particles,"trails":effect.trails.get_audit() if effect.has("trails") else {},"components":effect.components.get_audit() if effect.has("components") else {},"rendertexture":effect.rendertexture.get_audit() if effect.has("rendertexture") and is_instance_valid(effect.rendertexture) else {}}
 
 func _dispose(effect: Dictionary):
@@ -916,5 +1023,5 @@ func _profile_effect_stage(stages:Dictionary,label:String,started:int)->int:
 
 func _profile_effect_row(effect:Dictionary,operation:String,started:int,stages:Dictionary)->void:
 	var cost:=Time.get_ticks_usec()-started
-	if cost<=5000:return
+	if cost<=5000 and operation!="spawn":return
 	profile_rows.append({"frame":Engine.get_process_frames(),"operation":operation,"source_key":effect.get("root_key",""),"route":effect.get("route_id",""),"serial":effect.get("serial",-1),"age":effect.get("age",0.0),"usec":cost,"stages":stages})

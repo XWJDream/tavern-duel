@@ -214,6 +214,8 @@ var native_load_guard=preload("res://scripts/native_load_guard.gd").new()
 var native_loading_error=""
 var native_initial_loading := false:
 	set(value):
+		if native_initial_loading != value and is_instance_valid(presentation):
+			presentation.set_startup_splash(value)
 		native_initial_loading = value
 		if is_instance_valid(input_router): input_router.blocked = value
 var native_banner_pending=false
@@ -252,6 +254,7 @@ func _refresh_render_resolution():
 	if is_instance_valid(source_phone_layout):source_phone_layout.refresh();source_projection=source_phone_layout.context
 	if is_instance_valid(spatial_view):spatial_view.size=board_target if source_projection!=null else target
 	if is_instance_valid(original_board_bridge):original_board_bridge.set_render_size(board_target)
+	if is_instance_valid(presentation):presentation.resize_desktop_underlay(self)
 	if is_instance_valid(native_endgame) and is_instance_valid(native_endgame.screen):
 		var effect=native_endgame.screen.background_effect
 		if is_instance_valid(effect):effect.refresh_layout()
@@ -449,6 +452,7 @@ func _native_loading_problem()->String:
 func _fail_native_loading(message:String):
 	if effect_material_preparer!=null:effect_material_preparer.dispose()
 	if not native_loading_error.is_empty():return
+	if is_instance_valid(native_screen_effects):native_screen_effects.clear()
 	native_startup_timing.mark("loading_failed",{"message":message})
 	native_loading_error=message
 	native_banner_pending=false;native_initial_sounds.clear()
@@ -460,6 +464,11 @@ func _fail_native_loading(message:String):
 	presentation.show_loading_error(message,font)
 	push_error("Native loading failed: "+message)
 
+func _create_opening_presentation()->Node:
+	var opening=preload("res://scripts/native_opening_presentation.gd").new()
+	add_child(opening);opening.begin_setup(self)
+	return opening
+
 func _advance_initial_loading(dt:float):
 	if not native_loading_error.is_empty():return
 	var progress=JSON.stringify([native_card_loader.built.size(),native_card_loader.active,native_card_loader.pending.size(),original_board_bridge.generation if is_instance_valid(original_board_bridge) else -1,effect_material_preparer.progress() if effect_material_preparer!=null else -1])
@@ -468,13 +477,21 @@ func _advance_initial_loading(dt:float):
 	native_load_frames+=1
 	# Loading is not player turn time; do not charge wall-clock catch-up on release.
 	if flow!=null:flow.clock_last_ms=Time.get_ticks_msec()
+	var audio_ready:bool=SoundManager.original_audio.advance_loading_preparation()
+	if is_instance_valid(native_status):
+		var status_audio_ready: bool = native_status.audio.advance_loading_preparation()
+		audio_ready = audio_ready and status_audio_ready
 	_retire_native_renderers();_advance_native_card_load()
 	if is_instance_valid(original_board_bridge):
 		var had_probe=is_instance_valid(original_board_bridge.probe)
 		var board_advance_start:int=Time.get_ticks_usec() if native_startup_timing.enabled else 0
 		original_board_bridge.advance(dt)
 		if is_instance_valid(original_board_bridge.probe):native_startup_timing.once("board_probe_ready_observed",str(original_board_bridge.generation),{"created_this_advance":not had_probe,"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0 if native_startup_timing.enabled else 0.0})
-	if native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
+	if not audio_ready or native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
+	if is_instance_valid(native_rope_host) and native_rope_host.prepare_for_loading():
+		native_startup_timing.mark("rope_session_prepared",{"cpu_ms":native_rope_host.setup_msec})
+		return
+	if is_instance_valid(native_endgame) and not native_endgame.advance_preparation():return
 	if preload("res://scripts/effect_material_preparer.gd").enabled and RenderingServer.get_current_rendering_method() in ["forward_plus", "mobile"]:
 		var was_done:bool=effect_material_preparer!=null and effect_material_preparer.done
 		if effect_material_preparer==null:
@@ -486,11 +503,20 @@ func _advance_initial_loading(dt:float):
 		if not was_done:
 			native_startup_timing.mark("effect_material_prepare_complete",effect_material_preparer.audit())
 			native_startup_timing.end("effect_material_prepare_wall")
+	if OS.has_feature("macos") and RenderingServer.get_current_rendering_method()=="mobile" and is_instance_valid(native_screen_effects) and not native_screen_effects.pipelines_prepared:
+		if not is_instance_valid(native_screen_effects.pipeline_preview):spatial_scene.sync_from_game()
+		if not native_screen_effects.prepare_pipelines(spatial_scene.camera):return
+		native_startup_timing.mark("screen_effects_pipeline_prepare",{"wall_usec":native_screen_effects.pipeline_prepare_usec})
+	if flow.mode=="normal" and flow.phase=="intro":
+		if not is_instance_valid(flow.visuals.source_opening):
+			native_startup_timing.begin("opening_prepare_wall")
+			if is_instance_valid(spatial_scene):spatial_scene.sync_from_game()
+		if not flow.visuals.prepare_opening_step():return
+		native_startup_timing.end("opening_prepare_wall")
+	if not presentation.prepare_startup_reveal(self):return
 	native_startup_timing.begin("reveal_sync_cpu")
 	native_initial_loading=false
-	if is_instance_valid(spatial_scene):spatial_scene.sync_from_game();spatial_scene.refresh_card_face_textures()
-	if is_instance_valid(native_transmission):native_transmission.sync()
-	world_canvas.visible=true;world_canvas.queue_redraw()
+	world_canvas.queue_redraw()
 	if native_banner_pending:
 		native_banner_pending=false;_show_native_turn_banner()
 	var sounds=native_initial_sounds.duplicate();native_initial_sounds.clear()
@@ -571,7 +597,9 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 	if is_instance_valid(native_targeting):native_targeting.clear("restart")
 	if is_instance_valid(native_status):native_status.clear("restart")
 	if is_instance_valid(native_highlight):native_highlight.clear("restart")
-	if is_instance_valid(native_endgame):native_endgame.clear()
+	if is_instance_valid(native_endgame):
+		native_endgame.clear()
+		native_endgame.prepare_next_match()
 	camera_shake.clear();shake_offset=Vector2.ZERO
 	if is_instance_valid(world_canvas):world_canvas.position=presentation_offset
 	combat_replay.cancel()
@@ -675,7 +703,7 @@ func _process(dt):
 	if profile_frame_stages:stage_started=_profile_frame_stage("initial_setup",stage_started)
 	if is_instance_valid(original_board_bridge):
 		original_board_bridge.set_audio(sound_enabled and SoundManager.sfx_enabled)
-		original_board_bridge.advance(visual_delta)
+		original_board_bridge.advance(visual_delta,flow.active())
 	if profile_frame_stages:stage_started=_profile_frame_stage("board_advance",stage_started)
 	dt = minf(dt, 0.05)
 	elapsed += dt; demo_clock += dt; opening = maxf(0, opening - dt * 1.1)
@@ -710,6 +738,10 @@ func _process(dt):
 	if is_instance_valid(native_summon):
 		native_summon.advance(visual_delta)
 	if profile_frame_stages:stage_started=_profile_frame_stage("summon",stage_started)
+	# Board particles use the camera at advance time. Submit their mesh in the
+	# same frame before starting the separate combat particle worker batches.
+	if is_instance_valid(original_board_bridge):original_board_bridge.finish_particles()
+	if profile_frame_stages:stage_started=_profile_frame_stage("board_particle_finish",stage_started)
 	if is_instance_valid(native_combat):
 		native_combat.advance(visual_delta)
 		if is_instance_valid(native_combat.effect_player):native_combat.effect_player.sync_projection()
@@ -736,21 +768,27 @@ func _process(dt):
 	if not demo_mode and not scripted_pointer and world_canvas.position!=previous_camera_offset:
 		_update_screen_pointer(screen_pointer);_update_interaction(false);_update_hover(false)
 	if profile_frame_stages:stage_started=_profile_frame_stage("tail_logic_camera",stage_started)
-	if is_instance_valid(spatial_scene): spatial_scene.sync_from_game()
+	var presentation_boards: Array = _presentation_boards()
+	if is_instance_valid(spatial_scene): spatial_scene.sync_from_game(presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("spatial_sync",stage_started)
 	if is_instance_valid(native_targeting):native_targeting.sync_from_game(visual_delta)
 	if profile_frame_stages:stage_started=_profile_frame_stage("targeting_sync",stage_started)
-	if is_instance_valid(native_status):native_status.sync_from_game(visual_delta)
+	if is_instance_valid(native_status):native_status.sync_from_game(visual_delta, presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("status_sync",stage_started)
-	if is_instance_valid(native_highlight):native_highlight.sync_from_game(visual_delta)
+	if is_instance_valid(native_highlight):native_highlight.sync_from_game(visual_delta, presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("highlight_sync",stage_started)
-	if is_instance_valid(native_damage):native_damage.sync()
+	if is_instance_valid(native_damage):native_damage.sync(presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("damage_sync",stage_started)
 	if is_instance_valid(native_death):native_death.sync()
 	if profile_frame_stages:stage_started=_profile_frame_stage("death_sync",stage_started)
 	if is_instance_valid(native_endgame):native_endgame.sync()
 	if profile_frame_stages:stage_started=_profile_frame_stage("endgame_sync",stage_started)
-	if is_instance_valid(native_transmission):native_transmission.sync()
+	var opening_presentation:Node=flow.visuals.source_opening
+	var deferred_composite:bool=is_instance_valid(opening_presentation) and opening_presentation.owns_late_composite()
+	var coin_presentation:Node=flow.visuals.source_coin
+	if is_instance_valid(coin_presentation):coin_presentation.set_process(not deferred_composite)
+	# The opening applies its final camera and actor poses at priority 101.
+	if is_instance_valid(native_transmission) and not deferred_composite:native_transmission.sync()
 	if profile_frame_stages:stage_started=_profile_frame_stage("transmission_sync",stage_started)
 	if is_instance_valid(native_screen_effects):native_screen_effects.sync(native_combat.effect_player.effects,spatial_scene.camera)
 	if profile_frame_stages:stage_started=_profile_frame_stage("screen_effects_sync",stage_started)

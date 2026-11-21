@@ -75,6 +75,8 @@ python3 ci/test_windows_staging.py
 
 本轮资源编辑正确性和生命周期改造已增加到 Android 的后台回归列表。项目默认使用 Mobile 渲染器，电脑预览与 Android/iOS 覆盖配置保持一致；渲染器选择不改变平台布局和输入策略。Mobile 与 Forward+ 在加载期间提前准备现有攻击、伤害、死亡和召唤材质及透射变体，首次动态创建的网格/材质仍需单独检查管线编译。Mobile 的旧卡面、棋盘和特效已接入成对的颜色数值/渲染目标适配，Compatibility 保留原分支；修复与离屏对照记录见 [Mobile 视觉还原](ci/mobile-visual-restoration.md)。HDR 中间混合的饱和截断仍有差异，显存带宽及真机持续 120 FPS 尚未验收。
 
+默认对局直接在 Godot 视口内混合。手机布局让棋盘和角色共用 3D 世界，桌面布局在正交角色视口内绘制棋盘背景。Mobile 和 Forward+ 使用 `GPUParticles3D` 播放死亡尘雾。`render_quality/shared_match_world=false` 可用于和双色合成路径做对照。
+
 只面向移动端发布时，对局规则、卡牌、战斗、音频和大部分表现代码继续共用。桌面专用布局、Windows 发布和基准工具可在停止维护该目标后单独清理；开发电脑仍需运行手机布局的预览。现有 Windows 发布工具暂时保留，继续在独立副本中明确使用 Compatibility，并只启用发布所需导出插件。新工作目录构建可用 `--include-untracked`，正式 CI 默认只复制 Git 跟踪文件。
 
 支持运行时编辑会增加少量 revision 检查成本；同进程 A/B 中空闲布局刷新中位数约从 11.1µs 变为 23.7µs，未逐帧重建布局几何。这是局部 CPU 检查结果，不能据此推断整体 FPS 或 Android 真机性能。

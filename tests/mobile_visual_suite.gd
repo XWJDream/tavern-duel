@@ -24,6 +24,7 @@ var sample_offset := 0
 var capture_size := Vector2i(1440,810)
 var logical_size := Vector2i(1600,900)
 var inspected_card := ""
+var capture_render_passes := OS.get_environment("TAVERN_VISUAL_CAPTURE_PASSES") == "1"
 
 func _initialize() -> void:
  call_deferred("run")
@@ -114,6 +115,7 @@ func run() -> void:
  if not check(game._phone_hand_enabled() == phone, "layout branch mismatch"):
   await finish()
   return
+ game.native_screen_effects.capture_alpha_for_diagnostics = capture_render_passes
  report["actual_phone"] = game._phone_hand_enabled()
  report["board_scene"] = game.original_board_bridge.probe.native_scene.scene_file_path
  for name in selected:
@@ -216,13 +218,13 @@ func run_case(name: String) -> bool:
   return check(not game.busy,"card inspection should not commit a play")
  if name == "banner_ui":
   prepare_banner_clock()
-  var original_texture:Texture2D=game.native_turn_banner.presentation_targets.merged.get_texture()
+  var original_texture:Texture2D=game.native_turn_banner.get_presentation_texture()
   game.native_turn_banner.show_original();game.native_turn_banner.burst.restart(9471)
   if not await sample_window(100,[0,1,7,15,30,60,89,99]):return false
   game.native_turn_banner.show_original();game.native_turn_banner.burst.restart(9472)
   if not await sample_window(112,[0,1,7,15,30,60,89,104,111]):return false
   if not check(not game.native_turn_banner.display_active and game.native_turn_banner.presentation_targets.merged.size==Vector2i(2,2),"banner must release after fade"):return false
-  return check(original_texture==game.native_turn_banner.presentation_targets.merged.get_texture(),"banner restart must reuse output binding")
+  return check(original_texture==game.native_turn_banner.get_presentation_texture(),"banner restart must reuse output binding")
  if name == "corruption":
   game.definitions["CS2_063"] = preload("res://scripts/classic_flow_cards.gd").additional_definitions()["CS2_063"]
   game._add_card("CS2_063",false)
@@ -364,18 +366,22 @@ func sample_window(count: int, capture_frames: Array) -> bool:
    if current_case in ["board_ui","card_ui","banner_ui","button_ui"]:
     shot["ui_layers"]=capture_ui_layers(captured_frame)
     shot["ui_state"]=ui_state()
-   shot["world_capture"]=game.native_transmission.audit()
-   if not check(shot.world_capture.warnings.is_empty(),"world transmission warnings"):return false
-   if shot.world_capture.bounded:
-    if not check(shot.world_capture.radiance.warnings.is_empty() and game.spatial_view.render_target_update_mode==SubViewport.UPDATE_DISABLED,"bounded world must replace the original color draw without warnings"):return false
+   if is_instance_valid(game.native_transmission):
+    shot["world_capture"]=game.native_transmission.audit()
+    if not check(shot.world_capture.warnings.is_empty(),"world transmission warnings"):return false
+    if shot.world_capture.bounded:
+     if not check(shot.world_capture.radiance.warnings.is_empty() and game.spatial_view.render_target_update_mode==SubViewport.UPDATE_DISABLED,"bounded world must replace the original color draw without warnings"):return false
+   else:
+    shot["world_capture"]={"direct":true,"shared_world":game.presentation.shared_world}
    if current_case == "endgame":
     shot["endgame"] = {"state": game.native_endgame.state, "time_scale": game.native_endgame.source_time_scale, "history": game.native_endgame.history.duplicate(true)}
    if current_case == "flamestrike":
     shot["screen_effects"] = game.native_screen_effects.get_audit()
     if frame == 45:
      if not check(shot.screen_effects.enabled and shot.screen_effects.counters.glow_surfaces>0 and shot.screen_effects.warnings.is_empty(),"Flamestrike screen glow graph must draw without warnings"):return false
-    if frame == 45 and OS.get_environment("TAVERN_VISUAL_CAPTURE_PASSES") == "1":
-     shot["render_stages"] = dump_render_stages()
+     var expected_views := 4 if preload("res://scripts/legacy_color_domain.gd").enabled() and not capture_render_passes else 5
+     if not check(shot.screen_effects.live_viewports == expected_views, "Unexpected screen glow capture targets"):return false
+     if capture_render_passes: shot["render_stages"] = dump_render_stages()
    if (current_case in ["flamestrike","arcane_explosion"] and frame==45) or current_case=="corruption":
     shot["rendertextures"]=[]
     for effect in game.native_combat.effect_player.effects:
@@ -395,7 +401,7 @@ func capture_ui_layers(frame:int) -> Dictionary:
   var card:Dictionary=game.native_card_renderer.cards[inspected_card]
   textures["card_"+inspected_card]=card.get("cached_output",card.output_viewport.get_texture())
  if current_case=="banner_ui" and game.native_turn_banner.display_active:
-  textures["banner"]=game.native_turn_banner.presentation_targets.merged.get_texture()
+  textures["banner"]=game.native_turn_banner.get_presentation_texture()
   if frame in [15,115]:
    for label in game.native_turn_banner.layer_targets:
     textures["glyph_"+label]=game.native_turn_banner.layer_targets[label].merged.get_texture()
@@ -445,8 +451,11 @@ func dump_stage(label: String, texture: Texture2D, stages: Array, encoded: bool 
 func dump_render_stages() -> Array:
  # Read-only, optional diagnostic. No passes are hidden or changed.
  var stages: Array = []
- dump_stage("spatial_C",game.native_transmission.get_color_texture(),stages,preload("res://scripts/legacy_color_domain.gd").enabled())
- dump_stage("spatial_T",game.native_transmission.get_texture(),stages,preload("res://scripts/legacy_color_domain.gd").enabled())
+ if is_instance_valid(game.native_transmission):
+  dump_stage("spatial_C",game.native_transmission.get_color_texture(),stages,preload("res://scripts/legacy_color_domain.gd").enabled())
+  dump_stage("spatial_T",game.native_transmission.get_texture(),stages,preload("res://scripts/legacy_color_domain.gd").enabled())
+ else:
+  dump_stage("spatial",game.spatial_view.get_texture(),stages)
  dump_stage("board",game.original_board_bridge.get_texture(),stages)
  var screen = game.native_screen_effects
  if screen.enabled:

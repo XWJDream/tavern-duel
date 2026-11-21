@@ -3,7 +3,11 @@ extends "native_target_highlight.gd"
 ## Source projection/depth clipping happen on actual mesh vertices on CPU.
 ## Canvas GPU triangle raster and RGBA8 red-for-R8 are explicit compatibility.
 ## Nested viewports encode strict dependency order: deepest source pass first.
+const PIPELINE_CAPACITY := 16 # Seven minions and one hero on each side.
+const PREPARATION_SHAPE := {"size": Vector2i(8, 8), "base": 1.0, "render_size": 1.0, "clip_size": 1.0}
 var gpu_pipelines: Dictionary={}
+var _pipelines_by_shape: Dictionary={}
+var _idle_pass_stacks: Array[Dictionary]=[]
 var gpu_shader_directory: String="res://shaders/"
 var gpu_shaders: Dictionary={}
 var gpu_serial: int=0
@@ -18,12 +22,23 @@ func setup(game: Node, source_assets, source_base: String = "res://assets/origin
 
 func refresh(id) -> bool:
  var e: Dictionary=entries[id]
+ return _refresh_mask(id,e,e.mesh.mesh)
+
+func prepare_hero_mask(actor: Dictionary) -> bool:
+ var spec: Dictionary = bindings.models.get("hero", {})
+ var plane: Node3D = actor.nodes.get(spec.get("plane", {}).get("key"))
+ if not is_instance_valid(plane): return false
+ var plane_mesh: Mesh = assets.geometry(str(spec.mesh.key))
+ if plane_mesh == null: return false
+ return _refresh_mask(null,{"actor":actor,"plane":plane,"kind":"hero"},plane_mesh,true)
+
+func _refresh_mask(id,e: Dictionary,plane_mesh: Mesh,prepare := false) -> bool:
  var actor: Dictionary=e.actor
  var root: Node3D=actor.root
  var plane: Node3D=e.plane
  var plane_local: Transform3D=relative_transform(plane,root)
- var selected: Array=[]
- var signature_parts: Array=[e.kind,str(plane_local)]
+ var surfaces_to_sample: Array=[]
+ var signature_parts: Array=[e.kind,plane_mesh.get_instance_id(),plane_local]
  var candidates: Array=[]
  for key in actor.get("renderers",{}):candidates.append({"key":str(key),"mesh":actor.renderers[key],"routes":surfaces[e.kind]})
  for instance in e.get("attachments",[]):
@@ -44,28 +59,113 @@ func refresh(id) -> bool:
    if not bool(route.surfaces[i].get("verified",false)):
     _block("Unverified silhouette material "+str(route.surfaces[i]));return false
    if not bool(route.surfaces[i].eligible):continue
-   var arrays: Array=mi.mesh.surface_get_arrays(i)
-   if arrays.is_empty():continue
-   selected.append({"source_key":key,"surface_index":i,"vertices":arrays[Mesh.ARRAY_VERTEX],"indices":arrays[Mesh.ARRAY_INDEX],"transform":local})
-   signature_parts.append([key,i,mi.mesh.get_rid().get_id(),str(local)])
+   surfaces_to_sample.append({"source_key":key,"surface_index":i,"mesh":mi.mesh,"transform":local})
+   signature_parts.append([key,i,mi.mesh.get_instance_id(),local])
+ # Reading the mesh arrays can synchronize with the render thread. Only
+ # read them when the visible silhouette inputs differ from the last mask.
+ if signature_parts==e.get("source_shape_inputs",[]):return true
+ var source_signature: String=_shape_signature(signature_parts)
+ if _pipelines_by_shape.has(source_signature):
+  _use_mask(id,e,source_signature,signature_parts,prepare)
+  return true
+ var selected: Array=[]
+ var sampled_parts: Array=signature_parts.slice(0,3)
+ for i in surfaces_to_sample.size():
+  var surface: Dictionary=surfaces_to_sample[i]
+  var retained: Dictionary = surface.mesh.get_meta("highlight_source_geometry", {})
+  var retained_indices: Array = retained.get("indices", [])
+  var positions: PackedVector3Array
+  var indices: PackedInt32Array
+  if surface.surface_index < retained_indices.size():
+   positions = retained.vertices
+   indices = retained_indices[surface.surface_index]
+  else:
+   var arrays: Array = surface.mesh.surface_get_arrays(surface.surface_index)
+   if arrays.is_empty(): continue
+   positions = arrays[Mesh.ARRAY_VERTEX]
+   indices = arrays[Mesh.ARRAY_INDEX]
+  selected.append({"source_key":surface.source_key,"surface_index":surface.surface_index,"vertices":positions,"indices":indices,"transform":surface.transform})
+  sampled_parts.append(signature_parts[i+3])
  if selected.is_empty():_block("No visible original Highlight-tag surfaces for "+str(id));return false
- var signature: String=str(signature_parts).sha256_text()
- if signature==e.mask_key:return true
+ var signature: String=source_signature if selected.size()==surfaces_to_sample.size() else _shape_signature(sampled_parts)
+ if _pipelines_by_shape.has(signature):
+  _use_mask(id,e,signature,signature_parts,prepare)
+  return true
  var model: Dictionary=bindings.models[e.kind]
  var hr: Dictionary={}
  for c in model.components:
   if c.class_name=="HighlightRender":hr=c.data
- var shape: Dictionary=_project_source(selected,plane_local,e.mesh.mesh,float(hr.m_SilouetteRenderSize),float(hr.m_SilouetteClipSize))
+ var shape: Dictionary=_project_source(selected,plane_local,plane_mesh,float(hr.m_SilouetteRenderSize),float(hr.m_SilouetteClipSize))
  if shape.is_empty():return false
- if not gpu_pipelines.has(id):gpu_pipelines[id]=_create_pipeline(id,shape)
- var pipeline: Dictionary=gpu_pipelines[id]
- if pipeline.is_empty():return false
+ var pipeline: Dictionary = {} if prepare else gpu_pipelines.get(id,{})
+ if not pipeline.is_empty() and pipeline.users==1 and not pipeline.get("prepared",false):
+  # An animated shape keeps its render targets. Shared targets are split
+  # only when their owners actually need different silhouettes.
+  _pipelines_by_shape.erase(pipeline.signature)
+ else:
+  pipeline=_create_pipeline(id,shape)
+  if pipeline.is_empty():return false
+  pipeline.users=0
+ pipeline.signature=signature
+ _pipelines_by_shape[signature]=pipeline
  _update_pipeline(pipeline,shape)
- e.mask=pipeline.passes[9].viewport.get_texture();e.mask_key=signature;e.audit=shape.audit
- e.audit["gpu_passes"]=pipeline.audit;e.audit["capture_pending"]=true
- if e.material is ShaderMaterial:e.material.set_shader_parameter("_MainTex",e.mask)
- history.append({"event":"gpu_mask_scheduled","id":id,"key":signature,"surface_count":selected.size()})
+ _use_mask(id,e,signature,signature_parts,prepare)
  return true
+
+func _use_mask(id,e: Dictionary,signature: String,inputs: Array,prepare: bool) -> void:
+ if prepare:
+  # Keep the clean hero mask when a status attachment needs a different
+  # silhouette. A later return to the original shape can share it again.
+  _pipelines_by_shape[signature]["prepared"] = true
+ else:
+  _assign_mask(id,e,signature,inputs)
+
+func _shape_signature(parts: Array) -> String:
+ # Preserve exact transforms when deciding whether two actors can share.
+ var digest:=HashingContext.new()
+ digest.start(HashingContext.HASH_SHA256)
+ digest.update(var_to_bytes(parts))
+ return digest.finish().hex_encode()
+
+func _assign_mask(id,e: Dictionary,signature: String,inputs: Array) -> void:
+ var pipeline: Dictionary=_pipelines_by_shape[signature]
+ var current: Dictionary=gpu_pipelines.get(id,{})
+ if not is_same(current,pipeline):
+  _release_pipeline(id)
+  gpu_pipelines[id]=pipeline
+  pipeline.users+=1
+ e.mask=pipeline.passes[9].viewport.get_texture()
+ e.mask_key=signature
+ e.source_shape_inputs=inputs
+ e.audit=pipeline.source_shape.audit.duplicate()
+ e.audit["gpu_passes"]=pipeline.audit
+ e.audit["capture_pending"]=pipeline.completed_generation!=pipeline.updates
+ if e.material is ShaderMaterial:e.material.set_shader_parameter("_MainTex",e.mask)
+ history.append({"event":"gpu_mask_scheduled","id":id,"key":signature,"surface_count":e.audit.contributing_surfaces})
+
+func _release_pipeline(id) -> void:
+ if not gpu_pipelines.has(id):return
+ var pipeline: Dictionary=gpu_pipelines[id]
+ gpu_pipelines.erase(id)
+ pipeline.users-=1
+ if pipeline.users>0 or pipeline.get("prepared",false):return
+ _pipelines_by_shape.erase(pipeline.signature)
+ if _idle_pass_stacks.size()>=PIPELINE_CAPACITY:
+  pipeline.root.queue_free()
+  return
+ for pass_entry in pipeline.passes:
+  pass_entry.viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+  if pass_entry.drawable is MeshInstance2D:pass_entry.drawable.mesh=null
+ _idle_pass_stacks.append({"textures":pipeline.textures,"passes":pipeline.passes,"root":pipeline.root})
+
+func retire_actor(id) -> void:
+ if entries.has(id):
+  var mesh = entries[id].mesh
+  if is_instance_valid(mesh):
+   mesh.hide()
+   mesh.queue_free()
+  entries.erase(id)
+ _release_pipeline(id)
 
 func _project_source(selected: Array,plane: Transform3D,plane_mesh: Mesh,render_size: float,clip_size: float) -> Dictionary:
  var bounds: AABB=plane*plane_mesh.get_aabb()
@@ -107,10 +207,27 @@ func _source_passes(shape: Dictionary) -> Array:
   {"label":"09_clip","type":"constant","size":s92,"ortho":_f32(b+_f32(0.10000000149011612*float(shape.clip_size))),"value":1.0},
   {"label":"10_silhouette","type":"mask_blend","size":full,"main":7,"blend":8,"blur":-0.8}]
 
+func pipeline_preparation_steps() -> int:
+ return maxi(0,PIPELINE_CAPACITY-_idle_pass_stacks.size()-_pipelines_by_shape.size())
+
+func prepare_pipeline() -> bool:
+ if pipeline_preparation_steps()==0:return false
+ var stack:=_assemble_pass_stack(_source_passes(PREPARATION_SHAPE))
+ if stack.is_empty():return false
+ _idle_pass_stacks.append(stack)
+ return true
+
 func _create_pipeline(id,shape: Dictionary) -> Dictionary:
+ var specs:=_source_passes(shape)
+ var pipeline:Dictionary=_idle_pass_stacks.pop_back() if not _idle_pass_stacks.is_empty() else _assemble_pass_stack(specs)
+ if pipeline.is_empty():return pipeline
+ gpu_serial+=1
+ pipeline.merge({"id":id,"serial":gpu_serial,"audit":_pass_audit(specs,shape),"updates":0,"completed_generation":0,"completed_frame":-1})
+ return pipeline
+
+func _assemble_pass_stack(specs: Array) -> Dictionary:
  for kind in gpu_shaders:
   if gpu_shaders[kind]==null:_block("Missing source GPU pass shader "+str(kind));return {}
- var specs: Array=_source_passes(shape)
  var pass_nodes: Array=[]
  for spec in specs:
   var vp:=SubViewport.new();vp.name=spec.label;vp.size=spec.size
@@ -134,27 +251,32 @@ func _create_pipeline(id,shape: Dictionary) -> Dictionary:
  var parent_node: Node=self
  for i in range(9,-1,-1):
   parent_node.add_child(pass_nodes[i].viewport);parent_node=pass_nodes[i].viewport
- var audit: Array=[]
  for i in range(pass_nodes.size()):
   var p: Dictionary=pass_nodes[i];var spec: Dictionary=p.spec
   if spec.type!="constant":
    p.material.set_shader_parameter("main_mask",pass_nodes[spec.main].viewport.get_texture())
    if spec.has("blend"):p.material.set_shader_parameter("blend_mask",pass_nodes[spec.blend].viewport.get_texture())
-  audit.append({"label":spec.label,"type":spec.type,"size":[spec.size.x,spec.size.y],"parent_pass":i+2 if i<9 else 0,"snap_2d_transforms_to_pixel":false,"snap_2d_vertices_to_pixel":false,"hdr_2d":false,"transparent_bg":true,"msaa_2d":0,"mips":false,"source_near":1.0-float(shape.render_scale),"source_far":1.0+float(shape.render_scale),"ortho":spec.get("ortho"),"constant":spec.get("value"),"blur_offset":spec.get("blur"),"main_texel_size":[1.0/specs[spec.main].size.x,1.0/specs[spec.main].size.y] if spec.has("main") else null,"source_main_size":[specs[spec.main].size.x,specs[spec.main].size.y] if spec.has("main") else null,"source_blend_size":[specs[spec.blend].size.x,specs[spec.blend].size.y] if spec.has("blend") else null,"sampler":"bilinear clamp; U/V measured with near-version Unity6000.3.10f1 Metal constructor probe, exact source client environment unverified; W unused in 2D","storage":"GL_RGBA8 with transparent_bg=true and noHDR; red numeric UNorm8 mirrors sourceR8; alpha0clear/1draw is not sourceR8 implicit alpha1 and is never consumed"})
  var textures: Dictionary={}
  for p in pass_nodes:textures[str(p.spec.label).substr(3)]=p.viewport.get_texture()
- gpu_serial+=1
- return {"textures":textures,"id":id,"serial":gpu_serial,"passes":pass_nodes,"root":pass_nodes[9].viewport,"audit":audit,"updates":0,"completed_generation":0,"completed_frame":-1}
+ return {"textures":textures,"passes":pass_nodes,"root":pass_nodes[9].viewport}
+
+func _pass_audit(specs: Array,shape: Dictionary) -> Array:
+ var audit: Array=[]
+ for i in specs.size():
+  var spec: Dictionary=specs[i]
+  audit.append({"label":spec.label,"type":spec.type,"size":[spec.size.x,spec.size.y],"parent_pass":i+2 if i<9 else 0,"snap_2d_transforms_to_pixel":false,"snap_2d_vertices_to_pixel":false,"hdr_2d":false,"transparent_bg":true,"msaa_2d":0,"mips":false,"source_near":1.0-float(shape.render_scale),"source_far":1.0+float(shape.render_scale),"ortho":spec.get("ortho"),"constant":spec.get("value"),"blur_offset":spec.get("blur"),"main_texel_size":[1.0/specs[spec.main].size.x,1.0/specs[spec.main].size.y] if spec.has("main") else null,"source_main_size":[specs[spec.main].size.x,specs[spec.main].size.y] if spec.has("main") else null,"source_blend_size":[specs[spec.blend].size.x,specs[spec.blend].size.y] if spec.has("blend") else null,"sampler":"bilinear clamp; U/V measured with near-version Unity6000.3.10f1 Metal constructor probe, exact source client environment unverified; W unused in 2D","storage":"GL_RGBA8 with transparent_bg=true and noHDR; red numeric UNorm8 mirrors sourceR8; alpha0clear/1draw is not sourceR8 implicit alpha1 and is never consumed"})
+ return audit
 
 func _update_pipeline(pipeline: Dictionary,shape: Dictionary) -> void:
  pipeline["source_shape"]=shape
  var specs: Array=_source_passes(shape)
+ var triangles := _clip_triangles(shape.projected,float(shape.render_scale))
  for i in range(10):
   var p: Dictionary=pipeline.passes[i];var spec: Dictionary=specs[i]
   p.viewport.size=spec.size;p.spec=spec
   if spec.type=="constant":
    p.material.set_shader_parameter("constant_value",float(spec.value))
-   p.drawable.mesh=_canvas_mesh(shape.projected,spec.size,float(spec.ortho),float(shape.render_scale))
+   p.drawable.mesh=_canvas_mesh(triangles,spec.size,float(spec.ortho))
   else:
    p.drawable.size=Vector2(spec.size)
    var main_size: Vector2i=specs[spec.main].size
@@ -168,11 +290,11 @@ func _update_pipeline(pipeline: Dictionary,shape: Dictionary) -> void:
 
 func _on_gpu_frame_completed() -> void:
  gpu_frame_pending=false
- for id in gpu_pipelines:
-  var p: Dictionary=gpu_pipelines[id]
+ for p in _pipelines_by_shape.values():
   if int(p.completed_generation)==int(p.updates):continue
   p.completed_generation=p.updates
   p.completed_frame=Engine.get_frames_drawn()
+ for id in gpu_pipelines:
   if entries.has(id):entries[id].audit["capture_pending"]=false
 
 func _clip_depth(polygon: Array,bound: float,keep_greater: bool) -> Array:
@@ -190,19 +312,42 @@ func _clip_depth(polygon: Array,bound: float,keep_greater: bool) -> Array:
   previous=current;previous_inside=inside
  return out
 
-func _canvas_mesh(sources: Array,size: Vector2i,ortho: float,render_scale: float) -> ArrayMesh:
- var vertices:=PackedVector2Array()
+func _clip_triangles(sources: Array,render_scale: float) -> PackedVector3Array:
+ # Every constant pass uses the same signed-Z bounds and triangle order.
+ var triangles:=PackedVector3Array()
+ var near_depth:=-(1.0-render_scale)
+ var far_depth:=-(1.0+render_scale)
  for source in sources:
   var pts: PackedVector3Array=source.points
   var indices: PackedInt32Array=source.indices
-  var count: int=indices.size() if not indices.is_empty() else pts.size()
+  var indexed := not indices.is_empty()
+  var count: int=indices.size() if indexed else pts.size()
   for n in range(0,count-2,3):
-   var polygon: Array=[pts[indices[n] if not indices.is_empty() else n],pts[indices[n+1] if not indices.is_empty() else n+1],pts[indices[n+2] if not indices.is_empty() else n+2]]
-   polygon=_clip_depth(polygon,-(1.0+render_scale),true)
-   polygon=_clip_depth(polygon,-(1.0-render_scale),false)
+   var a := pts[indices[n] if indexed else n]
+   var b := pts[indices[n+1] if indexed else n+1]
+   var c := pts[indices[n+2] if indexed else n+2]
+   if (a.z < far_depth and b.z < far_depth and c.z < far_depth) or (a.z > near_depth and b.z > near_depth and c.z > near_depth):
+    continue
+   if a.z >= far_depth and a.z <= near_depth and b.z >= far_depth and b.z <= near_depth and c.z >= far_depth and c.z <= near_depth:
+    triangles.append(a)
+    triangles.append(b)
+    triangles.append(c)
+    continue
+   var polygon: Array = [a, b, c]
+   polygon=_clip_depth(polygon,far_depth,true)
+   polygon=_clip_depth(polygon,near_depth,false)
    for k in range(1,polygon.size()-1):
-    for point in [polygon[0],polygon[k],polygon[k+1]]:
-     vertices.append(Vector2((point.x/ortho+1.0)*0.5*size.x,(1.0-point.y/ortho)*0.5*size.y))
+    triangles.append(polygon[0])
+    triangles.append(polygon[k])
+    triangles.append(polygon[k+1])
+ return triangles
+
+func _canvas_mesh(triangles: PackedVector3Array,size: Vector2i,ortho: float) -> ArrayMesh:
+ var vertices:=PackedVector2Array()
+ vertices.resize(triangles.size())
+ for i in range(triangles.size()):
+  var point := triangles[i]
+  vertices[i] = Vector2((point.x/ortho+1.0)*0.5*size.x,(1.0-point.y/ortho)*0.5*size.y)
  var mesh:=ArrayMesh.new()
  if vertices.is_empty():return mesh
  var arrays: Array=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices
@@ -211,9 +356,8 @@ func _canvas_mesh(sources: Array,size: Vector2i,ortho: float,render_scale: float
 
 func advance(delta: float, shared_shader_time: float = -1.0) -> void:
  super.advance(delta,shared_shader_time)
- for id in gpu_pipelines.keys():
-  if not entries.has(id) or not is_instance_valid(entries[id].actor.get("root")):
-   gpu_pipelines[id].root.queue_free();gpu_pipelines.erase(id);entries.erase(id)
+ for id in entries.keys():
+  if not is_instance_valid(entries[id].actor.get("root")):retire_actor(id)
 
 func capture_gpu_passes(directory: String) -> Dictionary:
  # Invoke from a real rendered QA run. No GPU is started by source worker.

@@ -3,16 +3,23 @@ extends Node3D
 ## No face bake, screen flattening, 100px/unit conversion, or extra hand pose.
 const Hand=preload("res://scripts/native_phone_hand.gd")
 const HighlightShader=preload("res://shaders/native_hand_highlight.gdshader")
+const Transmission=preload("res://scripts/native_combat_transmission.gd")
 var game
 var selector
 var pieces:Array[Dictionary]=[]
 var blockers:Array[String]=[]
 var audit:Dictionary={}
 var battlecry_preview:Dictionary={}
+var _opening_pieces: Array[Dictionary] = []
+var _opening_piece_cursor := 0
+var _opening_piece_generation := -1
+var _opening_prepare_frame := -1
+
 func setup(host,highlight_selector):
  game=host;selector=highlight_selector
  basis=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)
 func clear():
+ _discard_opening_pieces()
  for piece in pieces:
   if piece.has("root"):piece.root.queue_free()
  pieces.clear()
@@ -28,37 +35,151 @@ func profile_path(profile:Dictionary,id:String)->NodePath:
   if not found:return NodePath("__missing_source_node__")
  return NodePath("/".join(parts)) if not parts.is_empty() else NodePath(".")
 func make_piece(key:String,kind:String)->Dictionary:
+ var piece: Dictionary = {}
+ var template := _card_template(key)
+ for i in _opening_pieces.size():
+  var prepared := _opening_pieces[i]
+  if prepared.key == key and prepared.kind == kind and prepared.template == template:
+   piece = prepared
+   _opening_pieces.remove_at(i)
+   break
+ if piece.is_empty():
+  piece = _build_piece(key, kind, template)
+ if not piece.is_empty():
+  piece.seed = selector.seed_rng.randf()
+  add_child(piece.root)
+ return piece
+
+func _build_piece(key:String,kind:String,template:Array)->Dictionary:
  var renderer=game.native_card_renderer
- if not renderer.cards.has(key):return {}
+ if template.is_empty():return {}
  var actor:Dictionary=renderer.clone_world_hand(key)
- var card_root=Node3D.new();card_root.name="SourceCardContainer";add_child(card_root);card_root.add_child(actor.root)
+ for mesh in actor.renderers.values():Transmission.register_fixed_shader_inputs(mesh)
+ var card_root=Node3D.new();card_root.name="SourceCardContainer";card_root.add_child(actor.root)
  actor.root.transform=Transform3D.IDENTITY
  var root_object=actor.root.get_node_or_null("RootObject")
  if root_object!=null:root_object.transform=Transform3D.IDENTITY
- var piece={"root":card_root,"actor":actor,"key":key,"kind":kind,"highlight":null,"seed":selector.seed_rng.randf()}
+ var piece={"root":card_root,"actor":actor,"key":key,"kind":kind,"highlight":null,"template":template}
  var profile:Dictionary=renderer.profiles[kind]
  for spec in profile.renderers:
   if not spec.get("readyHighlight",false):continue
   var parent=actor.root.get_node_or_null(profile_path(profile,str(spec.nodeId)))
   if parent==null:break
   var mesh:ArrayMesh=renderer._geometry(renderer.meshes[spec.meshKey])
-  var arrays=mesh.surface_get_arrays(0)
-  var colors=PackedColorArray()
-  for i in arrays[Mesh.ARRAY_VERTEX].size():
-   var red=arrays[Mesh.ARRAY_COLOR][i].r if arrays[Mesh.ARRAY_COLOR]!=null else 1.0
-   var uvx=arrays[Mesh.ARRAY_TEX_UV2][i].x if arrays[Mesh.ARRAY_TEX_UV2]!=null else arrays[Mesh.ARRAY_TEX_UV][i].x
-   colors.append(Color(red,uvx,0,1))
-  arrays[Mesh.ARRAY_COLOR]=colors
-  var original_mesh=ArrayMesh.new();original_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
-  var glow=MeshInstance3D.new();glow.name="SourceStaticSelection";glow.mesh=original_mesh
+  var glow=MeshInstance3D.new();glow.name="SourceStaticSelection";glow.mesh=_selection_mesh(mesh)
   var material=ShaderMaterial.new();material.shader=HighlightShader;glow.material_override=material;parent.add_child(glow)
   piece.highlight=glow;piece.source_plane=spec.nodeId;piece.source_mesh=spec.meshKey;break
  return piece
+
+func _prepare_opening_piece() -> void:
+ var frame := Engine.get_process_frames()
+ if _opening_prepare_frame == frame:
+  return
+ _opening_prepare_frame = frame
+ var hand: Array = game.flow.opening_hand
+ var key: String
+ if _opening_piece_cursor < hand.size():
+  key = hand[_opening_piece_cursor]
+ elif _opening_piece_cursor == hand.size():
+  if game.flow.first_side == 1:
+   key = "GAME_005"
+  elif not game.deck.is_empty():
+   key = game.deck.front()
+ else:
+  return
+ _opening_piece_cursor += 1
+ if key.is_empty():
+  return
+ var kind := "minion_in_hand" if game.definitions[key].kind == "minion" else "spell_in_hand"
+ var piece := _build_piece(key, kind, _card_template(key))
+ if not piece.is_empty():
+  _opening_pieces.append(piece)
+
+func _discard_opening_pieces() -> void:
+ for piece in _opening_pieces:
+  piece.root.free()
+ _opening_pieces.clear()
+ _opening_piece_cursor = 0
+
+func _exit_tree() -> void:
+ _discard_opening_pieces()
+
+func _selection_mesh(source: ArrayMesh) -> ArrayMesh:
+ # The geometry is shared. Each card still owns its glow material and seed.
+ if source.has_meta(&"phone_hand_selection_mesh"):
+  return source.get_meta(&"phone_hand_selection_mesh")
+ var arrays := source.surface_get_arrays(0)
+ var colors := PackedColorArray()
+ for i in arrays[Mesh.ARRAY_VERTEX].size():
+  var red: float = arrays[Mesh.ARRAY_COLOR][i].r if arrays[Mesh.ARRAY_COLOR] != null else 1.0
+  var uvx: float = arrays[Mesh.ARRAY_TEX_UV2][i].x if arrays[Mesh.ARRAY_TEX_UV2] != null else arrays[Mesh.ARRAY_TEX_UV][i].x
+  colors.append(Color(red, uvx, 0, 1))
+ arrays[Mesh.ARRAY_COLOR] = colors
+ var mesh := ArrayMesh.new()
+ mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+ source.set_meta(&"phone_hand_selection_mesh", mesh)
+ return mesh
+
+func _card_template(key: String) -> Array:
+ var source: Dictionary = game.native_card_renderer.cards.get(key, {})
+ if source.is_empty():return []
+ return [source.viewport.get_instance_id(), source.cost]
+
+func _remap_slots() -> PackedFloat64Array:
+ var count: int = game.cards.size()
+ var changed := pieces.size() != count
+ if not changed:
+  for i in count:
+   var card: Dictionary = game.cards[i]
+   if pieces[i].get("identity", -1) != card.get("source_presentation_id", -1) or pieces[i].get("key", "") != card.key:
+    changed = true
+    break
+ if not changed:return PackedFloat64Array()
+
+ var by_identity := {}
+ for piece in pieces:
+  var identity: int = piece.get("identity", -1)
+  if identity >= 0:by_identity[identity] = piece
+ if by_identity.is_empty():return PackedFloat64Array()
+
+ var next_slots: Array[Dictionary] = []
+ var claimed := {}
+ var seeds := PackedFloat64Array()
+ for i in count:
+  var card: Dictionary = game.cards[i]
+  var previous: Dictionary = pieces[i] if i < pieces.size() else {}
+  var keeps_slot: bool = previous.get("key", "") == card.key
+  var piece: Dictionary = by_identity.get(card.get("source_presentation_id", -1), {})
+  var template: Array = previous.template if keeps_slot else _card_template(card.key)
+  if piece.get("key", "") != card.key or piece.get("template", []) != template:
+   piece = previous if keeps_slot else {}
+  if not piece.is_empty():
+   var node_id: int = piece.root.get_instance_id()
+   # Conflicting or incomplete identities use the existing slot rebuild path.
+   if claimed.has(node_id):return PackedFloat64Array()
+   claimed[node_id] = true
+  next_slots.append(piece)
+  seeds.append(float(previous.seed) if keeps_slot else -1.0)
+
+ for piece in pieces:
+  if not piece.is_empty() and not claimed.has(piece.root.get_instance_id()):piece.root.queue_free()
+ pieces = next_slots
+ return seeds
+
 func sync():
+ var preparing: bool = game.cards.is_empty() and game.flow.get("phase") == "gather"
+ if (preparing or _opening_piece_cursor != 0) and _opening_piece_generation != game.flow.burn_generation:
+  _discard_opening_pieces()
+  _opening_piece_generation = game.flow.burn_generation
+ if preparing:
+  # The mulligan is final. Build one detached actor per frame and let the real
+  # hand take each actor in slot order when the normal presentation starts.
+  _prepare_opening_piece()
  # One reflection snapshot per synchronous hand update; never retained across frames.
  var highlight_uniforms:Dictionary={}
  blockers.clear();audit={"cards":0,"meshes":0,"vertices":0,"backend":"source geometry and glyphs; Godot material translations"}
  _sync_battlecry_preview()
+ var seeds := _remap_slots()
  while pieces.size()>game.cards.size():
   var removed=pieces.pop_back()
   if removed.has("root"):removed.root.queue_free()
@@ -74,6 +195,10 @@ func sync():
    if piece.is_empty():blockers.append("Source hand clone unavailable: "+str(card.key));continue
    if i<pieces.size():pieces[i]=piece
    else:pieces.append(piece)
+  elif not seeds.is_empty():
+   # Use the same slot seed and advance the RNG in the same order as rebuilding.
+   piece.seed=seeds[i] if seeds[i]>=0.0 else selector.seed_rng.randf()
+  piece.identity=card.get("source_presentation_id",-1)
   piece.root.visible=false
   var pose:Dictionary=card.get("source_phone_pose",{})
   if not pose.has("position") or not pose.has("rotation") or not pose.has("scale"):
@@ -87,6 +212,8 @@ func sync():
   for mesh in piece.actor.renderers.values():
    audit.meshes+=1
    for surface in mesh.mesh.get_surface_count():audit.vertices+=mesh.mesh.surface_get_array_len(surface)
+ if not preparing and _opening_piece_cursor != 0:
+  _discard_opening_pieces()
 func _sync_battlecry_preview():
  var pending:Dictionary=game.pending_battlecry
  if pending.is_empty() or pending.has("unit"):

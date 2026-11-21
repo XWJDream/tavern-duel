@@ -14,14 +14,21 @@ func run():
  assert(game.native_loading_error.is_empty(),game.native_loading_error)
  assert(not game.native_initial_loading,"Production scene must finish loading")
  assert(game.spatial_scene==game.presentation.actors)
- assert(game.spatial_view==game.presentation.actors_view)
+ assert(game.presentation.direct_match_rendering)
+ var expected_view: SubViewport = game.original_board_bridge.viewport if game.presentation.shared_world else game.presentation.actors_view
+ assert(game.spatial_view==expected_view and game.spatial_view.get_camera_3d()!=null)
  assert(game.native_turn_ui==game.presentation.turn_ui)
- assert(game.native_transmission==game.presentation.transmission)
+ assert(not is_instance_valid(game.native_transmission))
+ assert(not is_instance_valid(game.presentation.transmission.transmission_view))
+ if not game.presentation.shared_world:
+  assert(game.spatial_view.find_world_3d().environment.background_mode == Environment.BG_CANVAS)
+ if RenderingServer.get_current_rendering_method() in ["mobile", "forward_plus"]:
+  assert(game.native_death.effects.gpu_dust_enabled())
  assert(game.original_board_bridge.probe.build_complete)
  assert(game.spatial_post.visible)
  for frame in 120:await process_frame
  await RenderingServer.frame_post_draw
- var args=OS.get_cmdline_user_args()
+ var args=Array(OS.get_cmdline_user_args()).filter(func(arg):return not arg.begins_with("--"))
  if not args.is_empty():assert(root.get_texture().get_image().save_png(args[0])==OK)
  await root.get_node("SoundManager").shutdown_audio()
  game.queue_free()

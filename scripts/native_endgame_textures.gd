@@ -25,12 +25,12 @@ func bind_source_sampler(material:Material,slot:String,texture:Texture2D,assets)
  if not material is ShaderMaterial or texture==null or not texture.has_meta("original_texture_key"):return
  var key:String=str(texture.get_meta("original_texture_key"))
  var data:Dictionary=assets.objects.get(key,{}).get("data",{})
- if data.is_empty():return
- var settings:Dictionary=data.m_TextureSettings
+ var comparable:=sampler_spec(data)
+ if comparable.is_empty():return
  var bindings:Dictionary=material.get_meta("source_sampler_bindings",{}).duplicate(true)
- bindings[slot]={"source_key":key,"filter":int(settings.m_FilterMode),"wrap_u":int(settings.m_WrapU),"wrap_v":int(settings.m_WrapV),"mip_count":int(data.m_MipCount),"bias":float(settings.m_MipBias)}
+ bindings[slot]={"source_key":key}
+ bindings[slot].merge(comparable)
  var previous:Dictionary=material.get_meta("source_sampler_bindings",{}).get(slot,{})
- var comparable:Dictionary=bindings[slot].duplicate(true);comparable.erase("source_key")
  var prior:Dictionary=previous.duplicate(true);prior.erase("source_key")
  if prior==comparable:
   material.set_meta("source_sampler_bindings",bindings);material.set_shader_parameter(slot,texture);return
@@ -43,3 +43,9 @@ func bind_source_sampler(material:Material,slot:String,texture:Texture2D,assets)
  material.shader=assets.samplers.variant(material.shader,bindings)
  for n in values:material.set_shader_parameter(n,values[n])
  material.set_shader_parameter(slot,texture)
+
+static func sampler_spec(data: Dictionary) -> Dictionary:
+ if data.is_empty():return {}
+ var settings: Dictionary=data.m_TextureSettings
+ return {"filter":int(settings.m_FilterMode),"wrap_u":int(settings.m_WrapU),
+  "wrap_v":int(settings.m_WrapV),"mip_count":int(data.m_MipCount),"bias":float(settings.m_MipBias)}

@@ -4,6 +4,13 @@ extends Node3D
 ## Modern source client 37.0; Godot lighting/rasterization remain compatibility.
 const BASE="res://assets/native_history/"
 const SOURCE_REFLECTION=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)
+const SHADER_PATHS = {
+ "-5812771937585292081": "res://shaders/native_combat_diffuse_color.gdshader",
+ "-5773009347599192354": "res://shaders/native_combat_multiply_rgb.gdshader",
+ "-9095043052161131177": "res://shaders/native_history_icon.gdshader",
+ "143677912420122213": "res://shaders/native_mana_unlit_texture.gdshader",
+ "-1208607894637808160": "res://shaders/native_history_portrait.gdshader",
+}
 # Original CullBack render state. The Unity-to-Godot mirrored root changes
 # triangle handedness, as in native_card_renderer._geometry(flipped_surfaces).
 # Keep source culling, adapt indices; never hide this with a two-sided shader.
@@ -69,9 +76,8 @@ func _material(record:Dictionary,portrait:Texture2D=null,frame_color:Color=Color
  if portrait!=null:portrait_key=portrait.resource_path if portrait.resource_path!="" else "instance:"+str(portrait.get_instance_id())
  var cache_key=JSON.stringify([record,portrait_key,frame_color.r,frame_color.g,frame_color.b,frame_color.a])
  if shared_material_cache.has(cache_key):return shared_material_cache[cache_key]
- var routes={"-5812771937585292081":"native_combat_diffuse_color","-5773009347599192354":"native_combat_multiply_rgb","-9095043052161131177":"native_history_icon","143677912420122213":"native_mana_unlit_texture","-1208607894637808160":"native_history_portrait"}
- if not routes.has(record.shader_id):blockers.append("Unported history shader "+str(record.shader_id));return null
- var material=ShaderMaterial.new();material.shader=load("res://shaders/"+routes[record.shader_id]+".gdshader")
+ if not SHADER_PATHS.has(record.shader_id):blockers.append("Unported history shader "+str(record.shader_id));return null
+ var material=ShaderMaterial.new();material.shader=load(SHADER_PATHS[record.shader_id])
  for name in record.floats:material.set_shader_parameter(name,float(record.floats[name]))
  for name in record.colors:material.set_shader_parameter(name,tint(record.colors[name]))
  for name in record.textures:
@@ -83,13 +89,63 @@ func _material(record:Dictionary,portrait:Texture2D=null,frame_color:Color=Color
  material.set_meta("history_source_shader",record.shader_id)
  shared_material_cache[cache_key]=material
  return material
+
+func preparation_jobs()->Array[Dictionary]:
+ var jobs:Array[Dictionary]=[]
+ for kind in source.profiles:
+  jobs.append({"profile":kind})
+ for key in source.portrait_pixels:
+  jobs.append({"portrait":key})
+ return jobs
+
+func prepare_job(job:Dictionary)->bool:
+ if job.has("profile"):
+  for spec in source.profiles[job.profile].nodes:
+   if not spec.has("mesh"):continue
+   _mesh(spec.mesh,_flipped_surfaces(spec))
+   for i in spec.materials.size():
+    if _is_portrait_surface(spec,i):continue
+    for side in 2:
+     _material(source.materials[spec.materials[i]],null,_frame_color(side))
+  return true
+ var key:String=job.portrait
+ var portrait:Texture2D=_portrait(key)
+ if portrait==null:return false
+ for kind in source.profiles:
+  for spec in source.profiles[kind].nodes:
+   if not spec.has("mesh"):continue
+   for i in spec.materials.size():
+    if not _is_portrait_surface(spec,i):continue
+    for side in 2:
+     _surface_material(spec,i,key,portrait,kind!="played",_frame_color(side))
+ return true
+
+func _flipped_surfaces(spec:Dictionary)->Array:
+ var surfaces:Array=[]
+ for i in spec.materials.size():
+  if str(source.materials[spec.materials[i]].shader_id) in SOURCE_CULL_BACK:surfaces.append(i)
+ return surfaces
+
+func _is_portrait_surface(spec:Dictionary,index:int)->bool:
+ return spec.name=="Mesh" and index==1
+
+func _frame_color(side:int)->Color:
+ var rgb:Array=source.friendly_tint if side==0 else source.opponent_tint
+ return Color(rgb[0],rgb[1],rgb[2],1)
+
+func _surface_material(spec:Dictionary,index:int,key:String,portrait:Texture2D,half:bool,frame_color:Color)->Material:
+ var record:Dictionary=source.materials[spec.materials[index]]
+ if not _is_portrait_surface(spec,index):return _material(record,null,frame_color)
+ if source.portraits.has(key):record=source.portraits[key].get("half" if half else "full",record)
+ return _material(record,portrait,frame_color)
+
 func _make(event:Dictionary)->Dictionary:
  var kind=str(event.kind);if not source.profiles.has(kind):return {}
  var profile=source.profiles[kind];var root=Node3D.new();root.name="OriginalHistory_"+str(event.serial);add_child(root)
  var nodes={};var collider={};var source_key=_portrait_material_key(str(event.key));var half=kind!="played"
  var portrait=_portrait(str(event.key))
  if portrait==null:root.queue_free();return {}
- var frame_color=Color(source.friendly_tint[0],source.friendly_tint[1],source.friendly_tint[2],1) if int(event.side)==0 else Color(source.opponent_tint[0],source.opponent_tint[1],source.opponent_tint[2],1)
+ var frame_color:=_frame_color(int(event.side))
  for spec in profile.nodes:
   var node=Node3D.new();node.name=spec.name;nodes[spec.id]=node
   var parent=root if spec.parent=="" else nodes[spec.parent];parent.add_child(node)
@@ -100,18 +156,12 @@ func _make(event:Dictionary)->Dictionary:
   node.visible=bool(spec.active)
   if spec.has("collider"):collider={"node":node,"data":spec.collider}
   if spec.has("mesh"):
-   var flipped_surfaces=[]
-   for i in range(spec.materials.size()):
-    if str(source.materials[spec.materials[i]].shader_id) in SOURCE_CULL_BACK:flipped_surfaces.append(i)
-   var mesh=MeshInstance3D.new();mesh.name="SourceMesh";mesh.mesh=_mesh(spec.mesh,flipped_surfaces);node.add_child(mesh);mesh.visible=bool(spec.renderer_enabled)
-   for i in range(spec.materials.size()):
-    var record:Dictionary=source.materials[spec.materials[i]];var tx:Texture2D=null
-    if spec.name=="Mesh" and i==1:
-     tx=portrait
-     if source.portraits.has(source_key):record=source.portraits[source_key].get("half" if half else "full",record)
-    var mat=_material(record,tx,frame_color)
+   var mesh=MeshInstance3D.new();mesh.name="SourceMesh";mesh.mesh=_mesh(spec.mesh,_flipped_surfaces(spec));node.add_child(mesh);mesh.visible=bool(spec.renderer_enabled)
+   for i in spec.materials.size():
+    var mat:=_surface_material(spec,i,source_key,portrait,half,frame_color)
     if mat==null:root.visible=false
     else:mesh.set_surface_override_material(i,mat)
+   preload("res://scripts/native_combat_transmission.gd").register_fixed_shader_inputs(mesh)
  var size=0.0;var polygon=[]
  if not collider.is_empty():
   var co=collider.data;var pose=root.global_transform.affine_inverse()*collider.node.global_transform

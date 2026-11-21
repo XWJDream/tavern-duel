@@ -1,10 +1,13 @@
 extends Node3D
+enum NativeNumericMode { DISABLED, DEATH_ONLY, DEATH_AND_COMBAT }
+static var native_numeric_mode: NativeNumericMode = NativeNumericMode.DISABLED
 static var profile_setup:=false
 static var profile_seek:bool=false
 var _worker_profile:Dictionary={}
 static var seek_rows:Array=[]
 static var seek_source_totals:Dictionary={}
 static var death_initial_geometry_defer_enabled:bool=true
+static var reuse_death_collision_samples := true
 # Armed only inside the exact death effect's synchronous sampling window.
 var defer_initial_geometry:bool=false
 var _skip_initial_geometry:bool=false
@@ -16,18 +19,144 @@ const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "ColorModule", "UVModule", "VelocityModule", "ClampVelocityModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]
 const CapacityBatch = preload("res://scripts/particle_capacity_batch.gd")
+const BillboardBounds = preload("res://scripts/particle_billboard_size_bound.gd")
+const ParallelBillboards = preload("res://scripts/particle_parallel_billboards.gd")
 const ColorSampler = preload("res://scripts/particle_color_sampler.gd")
-const WorkerJob = preload("res://scripts/particle_worker_job.gd")
+const CurveSampler = preload("res://scripts/particle_size_sampler.gd")
 const WorkerKernel = preload("res://scripts/particle_kernel_combat.gd")
 const CollisionKernel = preload("res://scripts/particle_kernel_collision.gd")
 const ForceKernel = preload("res://scripts/particle_kernel_combat_force.gd")
+const SHARED_MESH_PARTICLE_LAYOUT := &"combat_mesh_particle_layout"
+
+class MeshParticleLayout extends RefCounted:
+	var points := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var source_colors := PackedColorArray()
+	var uniform_color := true
+	var source_normals := PackedVector3Array()
+	var normal_slots := PackedInt32Array()
+	var source_indices := PackedInt32Array()
+	var repeated_uvs := PackedVector2Array()
+	var repeated_indices := PackedInt32Array()
+	var capacity := 0
+	var valid := true
+
+	func invalidate() -> void:
+		valid = false
+
+	func setup(surfaces: Array) -> void:
+		var normal_lookup: Dictionary = {}
+		for arrays in surfaces:
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var base := points.size()
+			var count := vertices.size()
+			points.append_array(vertices)
+			var surface_uvs = arrays[Mesh.ARRAY_TEX_UV]
+			if surface_uvs != null and surface_uvs.size() == count: uvs.append_array(surface_uvs)
+			else: uvs.resize(points.size())
+			var colors = arrays[Mesh.ARRAY_COLOR]
+			var normals = arrays[Mesh.ARRAY_NORMAL]
+			var has_colors: bool = colors != null and colors.size() == count
+			var has_normals: bool = normals != null and normals.size() == count
+			for i in count:
+				var tint: Color = colors[i] if has_colors else Color.WHITE
+				if not source_colors.is_empty() and tint != source_colors[0]: uniform_color = false
+				source_colors.append(tint)
+				var slot := -1
+				if has_normals:
+					var normal: Vector3 = normals[i]
+					slot = normal_lookup.get(normal, -1)
+					if slot == -1:
+						slot = source_normals.size()
+						normal_lookup[normal] = slot
+						source_normals.append(normal)
+				normal_slots.append(slot)
+			var indices = arrays[Mesh.ARRAY_INDEX]
+			if indices == null or indices.is_empty():
+				for i in count: source_indices.append(base + i)
+			else:
+				for i in indices: source_indices.append(base + i)
+
+	func append_vertices(frame: Transform3D, tint: Color, vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray) -> void:
+		vertices.append_array(frame * points)
+		# The cofactor remains defined when the source mesh is collapsed.
+		var b := frame.basis
+		var normal_basis := b.inverse().transposed() if b.determinant() != 0.0 else Basis(b.y.cross(b.z), b.z.cross(b.x), b.x.cross(b.y))
+		var transformed := PackedVector3Array()
+		for n in source_normals: transformed.append((normal_basis * n).normalized())
+		for slot in normal_slots: normals.append(transformed[slot] if slot >= 0 else Vector3.BACK)
+		if uniform_color and not source_colors.is_empty():
+			var colors_for_piece := PackedColorArray()
+			colors_for_piece.resize(points.size())
+			colors_for_piece.fill(tint * source_colors[0])
+			colors.append_array(colors_for_piece)
+		else:
+			for source in source_colors: colors.append(tint * source)
+
+	func reserve_topology(count: int) -> void:
+		if count <= capacity: return
+		for particle in range(capacity, count):
+			repeated_uvs.append_array(uvs)
+			var base := particle * points.size()
+			for index in source_indices: repeated_indices.append(base + index)
+		capacity = count
+
+# Each slice owns the numerical fields of its particles until the main thread
+# joins the tasks. All shared arrays keep a fixed size while tasks run.
+class ParticleBatch extends RefCounted:
+	var particles: Array
+	var indices: Array[int]
+	var states: Array[Dictionary]
+	var time: float
+
+	func integrate_slice(first: int, stride: int, kernel: RefCounted) -> void:
+		for slot in range(first, indices.size(), stride):
+			var particle: Dictionary = particles[indices[slot]]
+			states[slot] = kernel._particle_state(particle, time - float(particle.birth))
+
+	func integrate_billboards(index: int, count: int, kernel: RefCounted, draw: ParallelBillboards, chunk: ParallelBillboards.Chunk, measure: bool) -> void:
+		# Contiguous ranges preserve emission order when the main thread joins the arrays.
+		var first := floori(float(index * indices.size()) / count)
+		var end := floori(float((index + 1) * indices.size()) / count)
+		for slot in range(first, end):
+			var particle: Dictionary = particles[indices[slot]]
+			states[slot] = kernel._particle_state(particle, time - float(particle.birth))
+		var started := Time.get_ticks_usec() if measure else 0
+		draw.build_chunk(chunk, first, end, particles, indices, states)
+		if measure: chunk.geometry_usec = Time.get_ticks_usec() - started
+
+# Lives between the two loops of one effect sample. All jobs must be joined
+# before that effect binds its capture textures or advances its scene.
+class QueuedSeek extends RefCounted:
+	var time: float
+	var frame: Transform3D
+	var scale: Vector3
+	var started: int
+	var worker_elapsed: int
+	var timings: Dictionary
+	# A method Callable does not keep its RefCounted receiver alive.
+	var batch: ParticleBatch
+	var jobs: Array[int] = []
+	var draw: ParallelBillboards
+	var chunks: Array[ParallelBillboards.Chunk] = []
+
 var _candidate_indices: Array[int] = []
 var _candidate_source: Array = []
 var _candidate_seen: int = 0
 var _candidate_time: float = -INF
-var _worker_states: Dictionary = {}
+var _worker_states: Array[Dictionary] = []
+var _death_draw_states: Dictionary = {}
+var _death_collision_kernel: RefCounted
 var _worker_indices: Array[int] = []
 var _worker_filtered: bool = false
+var _native_numeric_kernel: RefCounted
+var _native_numeric_plane_count := -1
+var _native_expiry_indices: Array[int] = []
+var _native_numeric_samples := 0
+var _parallel_surface: Array = []
+var _parallel_collision_hits: int = 0
+var _parallel_screen_clamps: int = 0
+var _billboard_topology: ParallelBillboards.Topology
 var raw: Dictionary = {}
 # Scoped to one _particle_state call; never reused across source/module changes.
 var _constant_zero_linear: bool = false
@@ -47,12 +176,16 @@ var capture_camera_up:=Vector3.ZERO
 var material: Material
 var source_node: Node3D
 var mesh_instance: MeshInstance3D
+var retain_screen_depth_surface := false
 var compatibility_basis := Basis.IDENTITY
 var rng := RandomNumberGenerator.new()
 var unsupported: Array = []
 var enabled_modules: Array = []
 var period_events: Array = []
 var next_cycle := 0
+var _constant_rate := 0.0
+var _constant_births_per_period := 0
+var _constant_birth_index := 1
 var pending_events: Array = []
 var simulation_time := -EPSILON
 var stop_time := INF
@@ -68,6 +201,7 @@ var source_render_mesh: ArrayMesh
 var _cached_renderer_mesh:ArrayMesh
 var _cached_renderer_surfaces:Array=[]
 var _cached_renderer_surfaces_valid:bool=false
+var _cached_mesh_particle_layout: MeshParticleLayout
 var renderer_mesh_key := ""
 var emitted_count := 0
 var live_count := 0
@@ -97,72 +231,119 @@ var subemitter_ancestry: Array = []
 var death_rng := RandomNumberGenerator.new()
 var death_events := 0
 var screen_size_clamped := 0
+var _resources_prepared := false
 
 func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int) -> void:
+	_setup(spec, assets, parent_root, seed_value, false)
+
+func prepare_resources(spec: Dictionary, assets, parent_root: Node3D) -> void:
+	_setup(spec, assets, parent_root, 0, true)
+
+func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, preparing: bool) -> void:
+	_death_collision_kernel = null
 	var profile_start:int=Time.get_ticks_usec() if profile_setup else 0
 	var stage:int=profile_start
 	var stages:Dictionary={}
 	emission_playing = bool(spec.get("autoplay", true))
-	raw = spec.system.data.duplicate(true)
+	source_renderer = spec.renderer.get("data", {})
+	if not _resources_prepared:
+		raw = _instance_source_data(spec.system, assets)
+		source_key = spec.system.key
+		source_node = spec.node
+		source_scope_root = spec.get("source_scope_root", parent_root)
+		source_assets = assets
+		subemitter_ancestry = spec.get("subemitter_ancestry", []).duplicate()
+		subemitter_ancestry.append(source_key)
+		duration = maxf(EPSILON, float(raw.get("lengthInSec", 1.0)))
+	if not preparing:
+		if get_parent() != parent_root:
+			parent_root.add_child(self)
+		# The solver is owned by the effect, but samples emitter motion explicitly.
+		top_level = true
+		global_transform = Transform3D.IDENTITY
+		compatibility_basis = spec.get("compatibility_basis", parent_root.global_basis)
+		last_emitter = source_node.global_transform
+		last_local_scale = source_node.scale
+		source_transform = last_emitter
+	var prepare_simulation_only: bool = bool(spec.get("prepare_simulation_only", false))
+	if profile_setup:stages.before_material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+	if not _resources_prepared and not prepare_simulation_only:
+		_load_particle_material(spec.renderer, assets)
+	if profile_setup:stages.material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+	if not _resources_prepared and not prepare_simulation_only:
+		_attach_particle_mesh()
+	if not _resources_prepared:
+		for module in raw:
+			if raw[module] is Dictionary and bool(raw[module].get("enabled", false)):
+				enabled_modules.append(module)
+				if not SUPPORTED_MODULES.has(module): _unsupported(module)
+		_load_collision_planes(spec, assets, source_scope_root)
+		if profile_setup:stages.collision=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+		_validate_used_fields()
+		if profile_setup:stages.validate=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+		_load_shape_mesh(spec, assets)
+		if profile_setup:stages.shape=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+		_load_renderer_mesh(spec, assets)
+		if profile_setup:stages.renderer=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
+	if preparing:
+		_load_subemitters(spec, true)
+		_resources_prepared = true
+		return
 	playback_speed = float(raw.get("simulationSpeed", 1.0))
 	speed_segments = [{"at": 0.0, "sim": 0.0, "speed": playback_speed}]
-	source_renderer = spec.renderer.get("data", {})
-	source_key = spec.system.key
-	source_node = spec.node
-	parent_root.add_child(self)
-	# Remain owned by the effect container for cancellation, but do not inherit
-	# its motion twice. World particles retain their birth transform; local
-	# particles explicitly use the source emitter's current transform below.
-	top_level = true
-	global_transform = Transform3D.IDENTITY
-	compatibility_basis = spec.get("compatibility_basis", parent_root.global_basis)
-	source_scope_root = spec.get("source_scope_root", parent_root)
-	source_assets = assets
 	instance_seed = seed_value
-	subemitter_ancestry = spec.get("subemitter_ancestry", []).duplicate()
-	subemitter_ancestry.append(source_key)
 	death_rng.seed = seed_value + 15485863
-	last_emitter = source_node.global_transform
-	last_local_scale = source_node.scale
-	source_transform = last_emitter
-	if profile_setup:stages.before_material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	material = assets.material(str(spec.renderer.get("refs", {}).get(".m_Materials[0]", "")))
-	if profile_setup:stages.material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	mesh_instance = MeshInstance3D.new()
-	mesh_instance.mesh = mesh
-	mesh_instance.material_override = material
-	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mesh_instance)
-	# This is deliberately independent of game.rng and of global randf().
+	# Independently seeded at the original play event, after the source pose is known.
 	rng.seed = seed_value
 	start_delay = maxf(0.0, Curves.minmax(raw.get("startDelay", {}), 0.0, rng.randf()))
-	duration = maxf(EPSILON, float(raw.get("lengthInSec", 1.0)))
 	if bool(raw.get("prewarm", false)) and bool(raw.get("looping", false)) and emission_playing:
 		warmup_seconds = duration
 		speed_segments[0].sim = warmup_seconds
-	for module in raw:
-		if raw[module] is Dictionary and bool(raw[module].get("enabled", false)):
-			enabled_modules.append(module)
-			if not SUPPORTED_MODULES.has(module): _unsupported(module)
-	_load_collision_planes(spec, assets, source_scope_root)
-	if profile_setup:stages.collision=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_validate_used_fields()
-	if profile_setup:stages.validate=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_load_shape_mesh(spec, assets)
-	if profile_setup:stages.shape=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_load_renderer_mesh(spec, assets)
-	if profile_setup:stages.renderer=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
 	_build_emission_period()
 	if profile_setup:stages.emission=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_load_subemitters(spec)
+	if _resources_prepared:
+		for template in subemitter_templates:
+			var child_spec: Dictionary = template.prepared_spec
+			child_spec.compatibility_basis = compatibility_basis
+			template.solver.setup(child_spec, assets, self, instance_seed + int(template.seed_offset))
+			template.erase("prepared_spec")
+			template.erase("seed_offset")
+		_resources_prepared = false
+	else:
+		_load_subemitters(spec)
 	if profile_setup:stages.subemitters=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_skip_initial_geometry=defer_initial_geometry and death_initial_geometry_defer_enabled and get_script().resource_path=="res://scripts/native_death_particles.gd" and subemitter_ancestry.size()==1
+	_skip_initial_geometry=prepare_simulation_only or (defer_initial_geometry and death_initial_geometry_defer_enabled and get_script().resource_path=="res://scripts/native_death_particles.gd" and subemitter_ancestry.size()==1)
+	if bool(spec.get("defer_impact_geometry", false)) and _uses_standard_sampling() and subemitter_templates.is_empty():
+		_skip_initial_geometry = true
 	seek(0.0)
 	_skip_initial_geometry=false
 	defer_initial_geometry=false
 	if profile_setup:
 		stages.initial_seek=Time.get_ticks_usec()-stage
 		setup_rows.append({"frame":Engine.get_process_frames(),"source_key":source_key,"depth":subemitter_ancestry.size(),"usec":Time.get_ticks_usec()-profile_start,"stages":stages})
+
+func activate_prepared_renderer(renderer_record: Dictionary) -> void:
+	_load_particle_material(renderer_record, source_assets)
+	mesh = ArrayMesh.new()
+	_attach_particle_mesh()
+
+func _load_particle_material(renderer_record: Dictionary, assets) -> void:
+	material = assets.material(str(renderer_record.get("refs", {}).get(".m_Materials[0]", "")))
+
+func _attach_particle_mesh() -> void:
+	mesh_instance = MeshInstance3D.new()
+	mesh_instance.mesh = mesh
+	mesh_instance.material_override = material
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mesh_instance)
+
+func _instance_source_data(record: Dictionary, _assets) -> Dictionary:
+	return record.data.duplicate(true)
+
+func _uses_standard_sampling() -> bool:
+	# Subclasses can hook the integration and draw stages. Only exact adapters
+	# that keep these semantics may use the batched sampling paths.
+	return get_script().get_base_script() == null
 
 func _unsupported(field: String) -> void:
 	if not unsupported.has(field): unsupported.append(field)
@@ -224,8 +405,19 @@ func _load_shape_mesh(spec: Dictionary, assets) -> void:
 		_unsupported("missing original shape mesh " + shape_mesh_key)
 		return
 	var shape: Dictionary = raw.ShapeModule
+	var restrict_surface := bool(shape.get("m_UseMeshMaterialIndex", false))
+	var surface_index := int(shape.get("m_MeshMaterialIndex", 0))
+	var cache_key := Vector2i(int(restrict_surface), surface_index if restrict_surface else 0)
+	var cache_shapes := bool(source_mesh.get_meta("immutable_source_mesh", false))
+	var shapes: Dictionary = source_mesh.get_meta("particle_emitter_shapes", {})
+	if cache_shapes and shapes.has(cache_key):
+		var cached: Dictionary = shapes[cache_key]
+		shape_mesh_vertices = cached.vertices
+		mesh_triangles = cached.triangles
+		mesh_area = cached.area
+		return
 	for surface in range(source_mesh.get_surface_count()):
-		if bool(shape.get("m_UseMeshMaterialIndex", false)) and surface != int(shape.get("m_MeshMaterialIndex", 0)): continue
+		if restrict_surface and surface != surface_index: continue
 		var arrays: Array = source_mesh.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var normals = arrays[Mesh.ARRAY_NORMAL]
@@ -249,6 +441,11 @@ func _load_shape_mesh(spec: Dictionary, assets) -> void:
 				if normals != null and normals.size() == points.size(): ns[j] = normals[ids[j]]
 				if colors != null and colors.size() == points.size(): cs[j] = colors[ids[j]]
 			mesh_triangles.append({"points": [a, b, c], "normals": ns, "colors": cs, "area_end": mesh_area})
+	if cache_shapes:
+		shape_mesh_vertices.make_read_only()
+		mesh_triangles.make_read_only()
+		shapes[cache_key] = {"vertices": shape_mesh_vertices, "triangles": mesh_triangles, "area": mesh_area}
+		source_mesh.set_meta("particle_emitter_shapes", shapes)
 
 func _build_emission_period() -> void:
 	var emission: Dictionary = raw.get("EmissionModule", {})
@@ -267,7 +464,14 @@ func _build_emission_period() -> void:
 	if int(rate_curve.get("minMaxState", 0)) == 0:
 		var rate := maxf(0.0, Curves.minmax(rate_curve, 0.0))
 		if rate > 0.0:
-			for i in range(1, int(floor(duration * rate + EPSILON)) + 1):
+			var count := int(floor(duration * rate + EPSILON))
+			if _uses_standard_sampling() and period_events.is_empty():
+				# Plain constant rates need only a cursor. Burst plans keep
+				# the existing sort, including its order for coincident events.
+				_constant_rate = rate
+				_constant_births_per_period = count
+				return
+			for i in range(1, count + 1):
 				period_events.append({"at": float(i) / rate, "count": 1})
 	else:
 		# Integrate actual source Hermite curves, not a hand-set constant rate.
@@ -276,10 +480,12 @@ func _build_emission_period() -> void:
 		var threshold := 1.0
 		var at := 0.0
 		var rate_mix := rng.randf()
+		var sampler := CurveSampler.new()
+		sampler.setup(rate_curve, Curves)
+		var r0 := maxf(0.0, sampler.sample(at / duration, rate_mix))
 		while at < duration - EPSILON:
 			var end := minf(duration, at + STEP)
-			var r0 := maxf(0.0, Curves.minmax(rate_curve, at / duration, rate_mix))
-			var r1 := maxf(0.0, Curves.minmax(rate_curve, end / duration, rate_mix))
+			var r1 := maxf(0.0, sampler.sample(end / duration, rate_mix))
 			var area := (r0 + r1) * 0.5 * (end - at)
 			while threshold <= accumulator + area + EPSILON:
 				var weight := clampf((threshold - accumulator) / maxf(EPSILON, area), 0.0, 1.0)
@@ -287,16 +493,27 @@ func _build_emission_period() -> void:
 				threshold += 1.0
 			accumulator += area
 			at = end
+			r0 = r1
 	period_events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 
-func stop_emitting(seconds: float = -1.0) -> void:
+func stop_emitting(seconds: float = -1.0, particle_sample_follows: bool = false) -> void:
 	# Unity Stop(bool) forwards StopEmitting (1), not StopEmittingAndClear.
 	var requested := elapsed_seconds if seconds < 0.0 else maxf(seconds, 0.0)
 	stop_time = minf(stop_time, _to_sim_time(requested))
 	# Also handle a caller delivering a source stop event after a coarse seek.
 	particles = particles.filter(func(p): return bool(p.get("manual_emit", false)) or float(p.birth) <= stop_time)
 	pending_events = pending_events.filter(func(event): return float(event.at) < stop_time)
+	var can_defer := particle_sample_follows and _uses_standard_sampling() and subemitter_templates.is_empty()
+	if can_defer and collision_planes.is_empty() and not source_destroyed and is_instance_valid(source_node) and not source_node.is_queued_for_deletion():
+		# Preserve the emission boundary and emitter pose. The caller samples
+		# the final age before drawing, so collisionless particles need one solve.
+		_advance_emission(_to_sim_time(elapsed_seconds), _emitter_transform(), _emitter_scale())
+		return
+	var was_skipping_geometry := _skip_initial_geometry
+	if can_defer:
+		_skip_initial_geometry = true
 	seek(elapsed_seconds)
+	_skip_initial_geometry = was_skipping_geometry
 
 func stop(seconds: float = -1.0) -> void:
 	stop_emitting(seconds)
@@ -327,11 +544,18 @@ func set_playback_speed(value: float, at_seconds: float = -1.0) -> void:
 	speed_segments.append({"at": at, "sim": sim, "speed": playback_speed})
 	for template in subemitter_templates: template.solver.set_playback_speed(value, at)
 
-func set_emission_rate(value: float, at_seconds: float = -1.0) -> void:
+func set_emission_rate(value: float, at_seconds: float = -1.0, particle_sample_follows: bool = false) -> void:
 	var at := elapsed_seconds if at_seconds < 0.0 else maxf(0.0,at_seconds)
-	# Finish the old rate interval before changing its future value. Never rebuild
-	# prior births or consume the rules RNG when a PlayMaker property changes.
-	seek(at)
+	# Births through this time still use the previous rate. When the owning
+	# effect samples this same time later in the frame, that sample can do the
+	# numerical integration and geometry once. Collisions, subemitters and
+	# rewinds retain the complete synchronous seek.
+	var can_defer := particle_sample_follows and _uses_standard_sampling() and subemitter_templates.is_empty() and collision_planes.is_empty()
+	if can_defer and at>=elapsed_seconds and not source_destroyed and is_instance_valid(source_node) and not source_node.is_queued_for_deletion():
+		elapsed_seconds=at
+		_advance_emission(_to_sim_time(at),_emitter_transform(),_emitter_scale())
+	else:
+		seek(at)
 	runtime_emission_rate=maxf(0.0,value)
 
 func _runtime_rate_events(now: float) -> void:
@@ -381,9 +605,13 @@ func _birth_frame(at: float, now: float, current: Transform3D) -> Transform3D:
 	return last_emitter.interpolate_with(current, weight)
 
 func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void:
-	if not emission_playing or (period_events.is_empty() and pending_events.is_empty()): return
+	if not emission_playing: return
+	if _constant_births_per_period > 0 and runtime_emission_rate < 0.0:
+		_emit_constant_rate(now, current, local_scale)
+		return
+	if period_events.is_empty() and pending_events.is_empty(): return
 	var end := minf(now, stop_time)
-	while start_delay + next_cycle * duration <= end + EPSILON:
+	while not period_events.is_empty() and start_delay + next_cycle * duration <= end + EPSILON:
 		if next_cycle > 0 and not bool(raw.get("looping", false)): break
 		var base := start_delay + next_cycle * duration
 		for event in period_events:
@@ -392,6 +620,8 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 			if float(item.at) < stop_time: pending_events.append(item)
 		next_cycle += 1
 	var remaining: Array = []
+	var maximum := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
+	var use_capacity_bound := _uses_standard_sampling()
 	for event in pending_events:
 		var at: float = event.at
 		if at > now + EPSILON:
@@ -403,19 +633,57 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 		if event.has("burst"):
 			if rng.randf() > float(event.burst.get("probability", 1.0)): continue
 			count = maxi(0, int(Curves.minmax(event.burst.countCurve, fposmod(at - start_delay, duration) / duration, rng.randf())))
-		var frame := _birth_frame(at, now, current)
-		var weight := 1.0 if now <= simulation_time + EPSILON else clampf((at - simulation_time) / (now - simulation_time), 0.0, 1.0)
-		var birth_scale := last_local_scale.lerp(local_scale, weight)
+		_emit_births(count, at, now, current, local_scale, maximum, use_capacity_bound)
+	pending_events = remaining
+
+func _emit_constant_rate(now: float, current: Transform3D, local_scale: Vector3) -> void:
+	var end := minf(now, stop_time)
+	var maximum := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
+	var looping := bool(raw.get("looping", false))
+	while looping or next_cycle == 0:
+		var base := start_delay + next_cycle * duration
+		if base > end + EPSILON:
+			return
+		var at := base + float(_constant_birth_index) / _constant_rate
+		if at > now + EPSILON or at >= stop_time:
+			return
+		_emit_births(1, at, now, current, local_scale, maximum, true)
+		_constant_birth_index += 1
+		if _constant_birth_index > _constant_births_per_period:
+			_constant_birth_index = 1
+			next_cycle += 1
+
+func _emit_births(count: int, at: float, now: float, current: Transform3D, local_scale: Vector3, maximum: int, use_capacity_bound: bool) -> void:
+	var frame := _birth_frame(at, now, current)
+	var weight := 1.0 if now <= simulation_time + EPSILON else clampf((at - simulation_time) / (now - simulation_time), 0.0, 1.0)
+	var birth_scale := last_local_scale.lerp(local_scale, weight)
+	var births := count
+	# The stored count is an upper bound on live particles, including after a rewind.
+	if not use_capacity_bound or count > maximum - particles.size():
 		var living_at_birth := 0
 		for candidate_index in _particle_candidates(at):
 			var p: Dictionary = particles[candidate_index]
 			if float(p.birth) <= at and float(p.birth) + minf(float(p.life), float(p.get("kill_age", INF))) > at: living_at_birth += 1
-		var available := maxi(0, int(raw.get("InitialModule", {}).get("maxNumParticles", 1000)) - living_at_birth)
+		var available := maxi(0, maximum - living_at_birth)
 		dropped_at_capacity += maxi(0, count - available)
-		for _index in range(mini(count, available)): _spawn_particle(at, frame, birth_scale)
-	pending_events = remaining
+		births = mini(count, available)
+	var birth_batch: Dictionary = {}
+	if births > 1 and use_capacity_bound:
+		birth_batch.motion = _motion_basis(frame, birth_scale)
+		birth_batch.phase = fposmod(maxf(0.0, at - start_delay), duration) / duration
+		birth_batch.initial = raw.get("InitialModule", {})
+		var shape: Dictionary = raw.get("ShapeModule", {})
+		if bool(shape.get("enabled", false)):
+			# Keep the source's multiply/rotate/translate order for each point.
+			birth_batch.shape_basis = Basis.from_euler(Curves.vec(shape.get("m_Rotation", {})) * PI / 180.0, EULER_ORDER_YXZ)
+			birth_batch.shape_scale = Curves.vec(shape.get("m_Scale", {"x": 1, "y": 1, "z": 1}))
+			birth_batch.shape_position = Curves.vec(shape.get("m_Position", {}))
+	for _index in range(births): _spawn_particle(at, frame, birth_scale, birth_batch)
 
 func _sample_shape() -> Dictionary:
+	return _sample_shape_with_pose({})
+
+func _sample_shape_with_pose(birth_batch: Dictionary) -> Dictionary:
 	var shape: Dictionary = raw.get("ShapeModule", {})
 	var point := Vector3.ZERO
 	var direction := Vector3.BACK # Unity shape's +Z emission direction.
@@ -453,9 +721,15 @@ func _sample_shape() -> Dictionary:
 				elif int(shape.get("placementMode", 0)) == 2:
 					if mesh_triangles.is_empty(): return {}
 					var area_choice := rng.randf() * mesh_area
-					var triangle: Dictionary = mesh_triangles[-1]
-					for candidate in mesh_triangles:
-						if area_choice <= float(candidate.area_end): triangle = candidate; break
+					var lower := 0
+					var upper := mesh_triangles.size() - 1
+					while lower < upper:
+						var middle := floori((lower + upper) * 0.5)
+						if area_choice <= float(mesh_triangles[middle].area_end):
+							upper = middle
+						else:
+							lower = middle + 1
+					var triangle: Dictionary = mesh_triangles[lower]
 					var root_u := sqrt(rng.randf())
 					var weights := Vector3(1.0 - root_u, root_u * (1.0 - rng.randf()), 0.0)
 					weights.z = 1.0 - weights.x - weights.y
@@ -478,8 +752,13 @@ func _sample_shape() -> Dictionary:
 				point = direction * radius
 			_:
 				return {} # Do not invent a shape for unsupported source modules.
-		var shape_basis := Basis.from_euler(Curves.vec(shape.get("m_Rotation", {})) * PI / 180.0, EULER_ORDER_YXZ)
-		point = shape_basis * (point * Curves.vec(shape.get("m_Scale", {"x": 1, "y": 1, "z": 1}))) + Curves.vec(shape.get("m_Position", {}))
+		var shape_basis: Basis
+		if birth_batch.has("shape_basis"):
+			shape_basis = birth_batch.shape_basis
+			point = shape_basis * (point * birth_batch.shape_scale) + birth_batch.shape_position
+		else:
+			shape_basis = Basis.from_euler(Curves.vec(shape.get("m_Rotation", {})) * PI / 180.0, EULER_ORDER_YXZ)
+			point = shape_basis * (point * Curves.vec(shape.get("m_Scale", {"x": 1, "y": 1, "z": 1}))) + Curves.vec(shape.get("m_Position", {}))
 		var random_direction := clampf(float(shape.get("randomDirectionAmount", 0.0)), 0.0, 1.0)
 		if random_direction > 0.0:
 			var z := rng.randf_range(-1.0, 1.0)
@@ -497,17 +776,17 @@ func _motion_basis(frame: Transform3D, local_scale: Vector3) -> Basis:
 		2: return compatibility_basis * source_basis.orthonormalized()
 	return frame.basis
 
-func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3) -> void:
-	var sample := _sample_shape()
+func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3, birth_batch: Dictionary = {}) -> void:
+	var sample := _sample_shape_with_pose(birth_batch) if birth_batch.has("shape_basis") else _sample_shape()
 	if sample.is_empty(): return
-	var initial: Dictionary = raw.get("InitialModule", {})
-	var phase := fposmod(maxf(0.0, at - start_delay), duration) / duration
+	var initial: Dictionary = birth_batch.initial if birth_batch.has("initial") else raw.get("InitialModule", {})
+	var phase: float = birth_batch.phase if birth_batch.has("phase") else fposmod(maxf(0.0, at - start_delay), duration) / duration
 	var life := maxf(0.0, Curves.minmax(initial.get("startLifetime", {}), phase, rng.randf()))
 	if life <= 0.0: return
 	var rotation := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
 	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rotation *= -1.0
 	var speed := Curves.minmax(initial.get("startSpeed", {}), phase, rng.randf())
-	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rotation, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rotation}
+	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale) if birth_batch.is_empty() else birth_batch.motion, "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rotation, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rotation}
 	p.force_mix = Vector3(rng.randf(), rng.randf(), rng.randf())
 	p.gravity_mix = rng.randf()
 	p.inherit_mix = rng.randf()
@@ -618,9 +897,9 @@ func _can_random_force_step() -> bool:
 	var force: Dictionary = raw.get("ForceModule", {})
 	return bool(force.get("enabled", false)) and bool(force.get("randomizePerFrame", false)) and _can_sample_hoist(true)
 
-func _can_sample_hoist(allow_random_force: bool) -> bool:
+func _can_sample_hoist(allow_random_force: bool, allow_curve_limit_and_birth_velocity: bool = false) -> bool:
 	# Script subclasses may add integration behavior (for example Coin Noise).
-	if get_script().get_base_script() != null: return false
+	if not _uses_standard_sampling(): return false
 	if not collision_planes.is_empty(): return false
 	var velocity_module: Dictionary = raw.get("VelocityModule", {})
 	if bool(velocity_module.get("enabled", false)):
@@ -629,13 +908,15 @@ func _can_sample_hoist(allow_random_force: bool) -> bool:
 		if not _zero_constant_components(velocity_module, ["orbitalX", "orbitalY", "orbitalZ", "radial"]): return false
 	var limit: Dictionary = raw.get("ClampVelocityModule", {})
 	if bool(limit.get("enabled", false)):
-		# Restrict this specialization to scalar limits with exactly zero drag.
+		# Both paths require a scalar speed cap and exactly zero drag.
 		if bool(limit.get("separateAxis", false)): return false
-		if int(limit.get("magnitude", {}).get("minMaxState", 0)) not in [0, 3]: return false
+		var limit_mode := int(limit.get("magnitude", {}).get("minMaxState", 0))
+		if limit_mode not in [0, 3] and (not allow_curve_limit_and_birth_velocity or limit_mode not in [1, 2]): return false
 		if not _zero_constant_components(limit, ["drag"]): return false
-	# Inherit velocity is identically zero outside world simulation or in the non-birth mode.
+	# In birth mode the extended worker path can hoist a time-independent sample.
 	var inherit:Dictionary=raw.get("InheritVelocityModule",{})
-	if bool(inherit.get("enabled",false)) and int(raw.get("moveWithTransform",0))==1 and int(inherit.get("m_Mode",0))==0:return false
+	if bool(inherit.get("enabled", false)) and int(raw.get("moveWithTransform", 0)) == 1 and int(inherit.get("m_Mode", 0)) == 0:
+		if not allow_curve_limit_and_birth_velocity or int(inherit.get("m_Curve", {}).get("minMaxState", 0)) not in [0, 3]: return false
 	if bool(raw.get("RotationBySpeedModule",{}).get("enabled",false)):return false
 	var force: Dictionary = raw.get("ForceModule", {})
 	if bool(force.get("enabled", false)):
@@ -706,7 +987,7 @@ func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	var previous_spatial: bool = _constant_zero_spatial
 	_constant_zero_linear = false; _constant_zero_spatial = false
 	# No subclass callback can change a module during this base-only evaluation.
-	if get_script().get_base_script() == null:
+	if _uses_standard_sampling():
 		var velocity_module: Dictionary = raw.get("VelocityModule", {})
 		if bool(velocity_module.get("enabled", false)):
 			_constant_zero_linear = _zero_constant_components(velocity_module, ["x", "y", "z"])
@@ -718,7 +999,7 @@ func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	if _can_constant_step() or _can_random_force_step():
 		state = _constant_step_state(p, state, age)
 	else:
-		var reuse_state: bool = get_script().get_base_script() == null and collision_planes.is_empty()
+		var reuse_state: bool = _uses_standard_sampling() and collision_planes.is_empty()
 		while float(state.age) + STEP <= age + EPSILON:
 			state = _integrate_step(p, state, STEP, true) if reuse_state else _integrate(p, state, STEP)
 	p.sim_age = state.age; p.displacement = state.position; p.sim_velocity = state.velocity; p.sim_rotation = state.rotation; p.sim_render_velocity = state.get("render_velocity", state.velocity); p.kill_age = state.kill_age; p.collision_loss = state.collision_loss; p.collision_hits = state.collision_hits
@@ -733,48 +1014,9 @@ func _position(p: Dictionary, time: float) -> Vector3:
 	return frame * p.shape_point + _motion_basis(frame, _emitter_scale()) * state.position
 
 func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
-	var uv_module: Dictionary = raw.get("UVModule", {})
-	var cols := 1; var rows := 1; var tile := 0
-	if bool(uv_module.get("enabled", false)) and int(uv_module.get("mode", 0)) == 0:
-		cols = maxi(1, int(uv_module.get("tilesX", 1))); rows = maxi(1, int(uv_module.get("tilesY", 1)))
-		var normalized := age / float(p.life)
-		var phase := normalized
-		if int(uv_module.get("timeMode", 0)) == 1:
-			var limits: Dictionary = uv_module.get("speedRange", {})
-			phase = clampf((speed - float(limits.get("x", 0.0))) / maxf(EPSILON, float(limits.get("y", 1.0)) - float(limits.get("x", 0.0))), 0.0, 1.0)
-		var frame_count := cols * rows if int(uv_module.get("animationType", 0)) == 0 else cols
-		var frame := Curves.minmax(uv_module.get("frameOverTime", {}), phase, p.tile_mix) * float(uv_module.get("cycles", 1.0))
-		if int(uv_module.get("timeMode", 0)) == 2: frame = age * float(uv_module.get("fps", 30.0)) / frame_count
-		# Serialized UVModule values are normalized: the Unity inspector remaps
-		# both curves by tilesX*tilesY (or tilesX for SingleRow).
-		frame += Curves.minmax(uv_module.get("startFrame", {}), 0.0, p.tile_start_mix)
-		tile = posmod(int(floor(frame * frame_count)), frame_count)
-		if int(uv_module.get("animationType", 0)) == 1:
-			var row := int(uv_module.get("rowIndex", 0))
-			if int(uv_module.get("rowMode", 0)) == 1: row = mini(rows - 1, int(p.row_mix * rows))
-			tile += clampi(row, 0, rows - 1) * cols
-	var origin := Vector2(tile % cols, int(tile / cols)) / Vector2(cols, rows)
-	var corners: Array = []
-	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
-		if float(p.flip_u) < float(uv_module.get("flipU", 0.0)): corner.x = 1.0 - corner.x
-		if float(p.flip_v) < float(uv_module.get("flipV", 0.0)): corner.y = 1.0 - corner.y
-		corners.append(origin + corner / Vector2(cols, rows))
-	return corners
+	return ParallelBillboards.uv_corners(raw.get("UVModule", {}), p, age, speed)
 
-func seek(seconds: float) -> void:
-	var seek_started:int=Time.get_ticks_usec() if profile_seek else 0
-	var seek_stage:int=seek_started
-	var seek_times:Dictionary={}
-	var state_usec:int=0
-	elapsed_seconds = maxf(seconds, 0.0)
-	# The wrapper is not the original emitter GO. Destroying that GO must also
-	# destroy its particles, unlike an explicit StopEmitting action.
-	if source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
-		source_destroy()
-		return
-	var now := _to_sim_time(elapsed_seconds)
-	var frame := _emitter_transform()
-	var local_scale := _emitter_scale()
+func _advance_emission(now: float, frame: Transform3D, local_scale: Vector3) -> void:
 	if elapsed_seconds > last_wall_seconds + EPSILON:
 		emitter_velocity = (frame.origin - last_emitter.origin) / (elapsed_seconds - last_wall_seconds)
 	# Rewinding resamples existing particles; it must not restart an emitter.
@@ -782,36 +1024,124 @@ func seek(seconds: float) -> void:
 		_runtime_rate_events(now)
 		_emit_until(now, frame, local_scale)
 		simulation_time = now; last_emitter = frame; last_local_scale = local_scale; last_wall_seconds = elapsed_seconds
+
+func seek(seconds: float) -> void:
+	_sample_seek(seconds, null)
+
+func queue_leaf_seek(seconds: float) -> QueuedSeek:
+	# Child events may sample or alter other emitters. Only independent base
+	# solvers with an existing workload can enter the same-frame queue.
+	if particles.size() < 16 or not subemitter_templates.is_empty():
+		return null
+	if not _uses_standard_sampling() or source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
+		return null
+	if _skip_initial_geometry:
+		return null
+	var pending := QueuedSeek.new()
+	_sample_seek(seconds, pending)
+	return pending
+
+func finish_leaf_seek(pending: QueuedSeek) -> void:
+	var stage := Time.get_ticks_usec() if profile_seek else 0
+	_collect_worker_states(pending.jobs, pending.draw, pending.chunks, stage)
+	if profile_seek:
+		pending.timings.worker_usec = pending.worker_elapsed + Time.get_ticks_usec() - stage
+		stage = Time.get_ticks_usec()
+	_draw_seek(pending.time, pending.frame, pending.scale, pending.started, stage, pending.timings)
+
+func _sample_seek(seconds: float, pending: QueuedSeek) -> void:
+	var seek_started:int=Time.get_ticks_usec() if profile_seek else 0
+	if profile_seek: _native_numeric_samples = 0
+	var seek_stage:int=seek_started
+	var seek_times:Dictionary={}
+	elapsed_seconds = maxf(seconds, 0.0)
+	# The wrapper is not the original emitter GO. Destroying that GO must also
+	# destroy its particles, unlike an explicit StopEmitting action.
+	if source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
+		source_destroy()
+		return
+	var now := _to_sim_time(elapsed_seconds)
+	_death_draw_states.clear()
+	var frame := _emitter_transform()
+	var local_scale := _emitter_scale()
+	_advance_emission(now,frame,local_scale)
 	if profile_seek:
 		seek_times.emission_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
+	if defer_initial_geometry and _skip_initial_geometry and now == 0.0 and _finish_undrawn_mesh_birth():
+		if profile_seek:
+			seek_times.undrawn_birth_usec = Time.get_ticks_usec() - seek_stage
+			_record_seek_profile(seek_started, seek_times, 0)
+		return
 	_update_subemitters(now)
 	if profile_seek:
 		seek_times.subemitters_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
-	_prepare_worker_states(now)
+	_prepare_worker_states(now, frame, local_scale, pending)
+	if pending != null:
+		pending.time = now
+		pending.frame = frame
+		pending.scale = local_scale
+		pending.started = seek_started
+		pending.timings = seek_times
+		if profile_seek: pending.worker_elapsed = Time.get_ticks_usec() - seek_stage
+		return
 	if profile_seek:
 		seek_times.worker_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
-	mesh.clear_surfaces()
+	_draw_seek(now, frame, local_scale, seek_started, seek_stage, seek_times)
+
+func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_started: int, seek_stage: int, seek_times: Dictionary) -> void:
+	var state_usec:int=0
+	if mesh.get_surface_count()>0:mesh.clear_surfaces()
 	live_count = 0
 	screen_size_clamped = 0
 	collision_count = 0
+	if not _parallel_surface.is_empty():
+		live_count = _worker_indices.size()
+		collision_count = _parallel_collision_hits
+		screen_size_clamped = _parallel_screen_clamps
+		_finish_seek(now)
+		if profile_seek:
+			seek_times.loop_usec = Time.get_ticks_usec() - seek_stage
+			seek_times.state_usec = 0
+			seek_stage = Time.get_ticks_usec()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _parallel_surface)
+		_parallel_surface = []
+		if profile_seek: _record_seek_profile(seek_started, seek_times, Time.get_ticks_usec() - seek_stage)
+		return
+	if particles.is_empty() or (_worker_filtered and _worker_indices.is_empty()):
+		_finish_seek(now)
+		if profile_seek:
+			seek_times.loop_usec=Time.get_ticks_usec()-seek_stage
+			seek_times.state_usec=state_usec
+			_record_seek_profile(seek_started,seek_times,0)
+		return
 	var vertices := PackedVector3Array(); var uvs := PackedVector2Array(); var colors := PackedColorArray(); var indices := PackedInt32Array(); var normals := PackedVector3Array()
 	# Exact live count is known for eligible collisionless billboard solvers.
 	var indexed_quads: bool = _worker_filtered and int(source_renderer.get("m_RenderMode", 0)) in [0, 1, 2]
 	var quad_cursor: int = 0
 	if indexed_quads:
 		var count: int = _worker_indices.size()
-		vertices.resize(count * 4); uvs.resize(count * 4); colors.resize(count * 4); normals.resize(count * 4); indices.resize(count * 6)
+		vertices.resize(count * 4); uvs.resize(count * 4); colors.resize(count * 4)
 	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	var view_right := camera.global_basis.x.normalized() if camera != null else compatibility_basis.x.normalized()
 	var view_up := camera.global_basis.y.normalized() if camera != null else compatibility_basis.y.normalized()
 	if capture_camera_right.length_squared()>0.0:view_right=capture_camera_right.normalized()
 	if capture_camera_up.length_squared()>0.0:view_up=capture_camera_up.normalized()
 	var view_normal := view_right.cross(view_up).normalized()
+	var mode := int(source_renderer.get("m_RenderMode", 0))
+	var screen_bound := BillboardBounds.build(camera,source_renderer) if mode!=4 and _worker_filtered else null
+	var world_space := int(raw.get("moveWithTransform", 0)) == 1
+	var rotate_billboard := mode != 1 or not bool(source_renderer.get("m_RotateWithStretchDirection", true))
+	var horizontal_right := compatibility_basis.x.normalized() if mode == 2 else Vector3.ZERO
+	var horizontal_up := compatibility_basis.z.normalized() if mode == 2 else Vector3.ZERO
+	var horizontal_normal := horizontal_right.cross(horizontal_up).normalized() if mode == 2 else Vector3.ZERO
+	if indexed_quads:
+		normals.resize(vertices.size())
+		normals.fill(horizontal_normal if mode == 2 else view_normal)
 	# No subclass callback can mutate these module/renderer snapshots mid-seek.
-	var frame_modules: bool = get_script().get_base_script() == null
+	var frame_modules: bool = _uses_standard_sampling()
 	var size_module: Dictionary = raw.get("SizeModule", {})
 	var color_module: Dictionary = raw.get("ColorModule", {})
 	var size_enabled: bool = bool(size_module.get("enabled", false))
@@ -823,6 +1153,7 @@ func seek(seconds: float) -> void:
 	if frame_modules and color_enabled:
 		color_sampler = ColorSampler.new(); color_sampler.setup(color_module.gradient, Curves)
 	var uv_module: Dictionary = raw.get("UVModule", {})
+	var atlas_rows := ParallelBillboards.prepare_atlas_rows(uv_module) if frame_modules and mode != 4 else null
 	var basic_uvs: Array = []
 	if frame_modules and (not bool(uv_module.get("enabled", false)) or int(uv_module.get("mode", 0)) != 0):
 		for variant in range(4):
@@ -844,7 +1175,15 @@ func seek(seconds: float) -> void:
 	if shared_local_motion:
 		local_motion=_motion_basis(frame,local_scale)
 		local_scale_x=local_motion.x.length();local_scale_y=local_motion.y.length();local_scale_z=local_motion.z.length()
-	for particle_index in (_worker_indices if _worker_filtered else range(particles.size())):
+	var particle_count := _worker_indices.size() if _worker_filtered else particles.size()
+	var layout_started := Time.get_ticks_usec() if profile_seek and mode == 4 else 0
+	var mesh_layout := _renderer_mesh_particle_layout() if mode == 4 and particle_count > 0 and not _skip_initial_geometry else null
+	if profile_seek and mesh_layout != null:
+		seek_times.mesh_layout_usec = Time.get_ticks_usec() - layout_started
+		seek_times.mesh_vertices_usec = 0
+	var has_death_draw_states := not _death_draw_states.is_empty()
+	for slot in range(particle_count):
+		var particle_index := _worker_indices[slot] if _worker_filtered else slot
 		var p: Dictionary = particles[particle_index]
 		var age := now - float(p.birth)
 		if age < 0.0 or age >= minf(float(p.life), float(p.get("kill_age", INF))) or (float(p.birth) > stop_time and not bool(p.get("manual_emit", false))): continue
@@ -858,75 +1197,83 @@ func seek(seconds: float) -> void:
 		if frame_modules:
 			if color_enabled: color *= color_sampler.sample(normalized, p.color_mix)
 		elif bool(raw.get("ColorModule", {}).get("enabled", false)): color *= sample_color(raw.ColorModule.gradient, normalized, p.color_mix)
-		var state: Dictionary = _worker_states.get(particle_index, {})
-		if state.is_empty():
+		var state: Dictionary
+		if not _worker_states.is_empty():
+			state = _worker_states[slot]
+		elif has_death_draw_states and _death_draw_states.has(particle_index):
+			state = _death_draw_states[particle_index]
+		else:
 			var state_started:int=Time.get_ticks_usec() if profile_seek else 0
 			state = _particle_state(p, age)
 			if profile_seek:state_usec+=Time.get_ticks_usec()-state_started
 		collision_count += int(state.get("collision_hits", 0))
 		if age >= float(state.get("kill_age", INF)): live_count -= 1; continue
-		var world_space := int(raw.get("moveWithTransform", 0)) == 1
 		var motion: Basis = local_motion if shared_local_motion else p.motion_basis if world_space else _motion_basis(frame, local_scale)
 		var center: Vector3 = p.start + motion * state.position if world_space else frame * p.shape_point + motion * state.position
-		var velocity: Vector3 = motion * state.get("render_velocity", state.velocity)
 		var scale_x:float=local_scale_x if shared_local_motion else motion.x.length(); var scale_y:float=local_scale_y if shared_local_motion else motion.y.length()
 		var right := view_right; var up := view_up; var normal := view_normal
-		var mode := int(source_renderer.get("m_RenderMode", 0))
 		if mode == 4:
 			if _skip_initial_geometry:continue
 			var alignment := int(source_renderer.get("m_RenderAlignment", 0))
 			var local_basis: Basis = motion.orthonormalized() if alignment == 2 else compatibility_basis.orthonormalized()
 			local_basis = (local_basis * Basis(Vector3.BACK, float(state.rotation))).scaled_local(Vector3(motion.x.length(), motion.y.length(), motion.z.length()) * size)
-			var output := _mesh_particle_geometry(Transform3D(local_basis, center), color, vertices.size())
-			vertices.append_array(output.vertices); normals.append_array(output.normals); uvs.append_array(output.uvs); colors.append_array(output.colors); indices.append_array(output.indices)
+			var vertices_started := Time.get_ticks_usec() if profile_seek else 0
+			mesh_layout.append_vertices(Transform3D(local_basis, center), color, vertices, normals, colors)
+			if profile_seek: seek_times.mesh_vertices_usec += Time.get_ticks_usec() - vertices_started
 			continue
 		if mode == 2:
-			right = compatibility_basis.x.normalized(); up = compatibility_basis.z.normalized()
-			normal = right.cross(up).normalized(); scale_y = local_scale_z if shared_local_motion else motion.z.length()
+			right = horizontal_right; up = horizontal_up
+			normal = horizontal_normal; scale_y = local_scale_z if shared_local_motion else motion.z.length()
 		elif mode == 1:
+			var velocity: Vector3 = motion * state.get("render_velocity", state.velocity)
 			var projected := velocity - view_normal * velocity.dot(view_normal)
 			if projected.length_squared() > EPSILON: up = projected.normalized(); right = up.cross(view_normal).normalized()
 			scale_y = scale_y * float(source_renderer.get("m_LengthScale", 1.0)) + velocity.length() * float(source_renderer.get("m_VelocityScale", 0.0)) / maxf(absf(size), EPSILON)
 		var rotation: float = state.rotation
 		# Stretched particles follow velocity when the source renderer requests it.
-		if mode != 1 or not bool(source_renderer.get("m_RotateWithStretchDirection", true)):
-			right = right.rotated(normal, rotation); up = up.rotated(normal, rotation)
+		if rotate_billboard:
+			var axes := Basis(normal, rotation)
+			right = axes * right; up = axes * up
 		var x := right * size * scale_x * 0.5
 		var y := up * size * scale_y * 0.5
-		var screen_scale := _screen_size_scale(center, x, y, camera)
+		var screen_scale := 1.0 if screen_bound!=null and screen_bound.fits(center,x,y) else _screen_size_scale(center,x,y,camera)
 		if not is_equal_approx(screen_scale, 1.0): screen_size_clamped += 1
 		if _skip_initial_geometry:continue
 		x *= screen_scale; y *= screen_scale
 		var start: int = quad_cursor * 4 if indexed_quads else vertices.size()
-		var corners: Array = [-x + y, x + y, x - y, -x - y]
 		if indexed_quads:
-			for corner in range(4):
-				vertices[start + corner] = center + corners[corner]
-				colors[start + corner] = color; normals[start + corner] = normal
+			vertices[start] = center + (-x + y)
+			vertices[start + 1] = center + (x + y)
+			vertices[start + 2] = center + (x - y)
+			vertices[start + 3] = center + (-x - y)
+			for corner in range(4): colors[start + corner] = color
 		else:
-			for offset in corners: vertices.append(center + offset); colors.append(color); normals.append(normal)
+			for offset in [-x + y, x + y, x - y, -x - y]: vertices.append(center + offset); colors.append(color); normals.append(normal)
 		var particle_uvs: Array
 		if not basic_uvs.is_empty():
 			var variant: int = (1 if float(p.flip_u) < flip_u else 0) + (2 if float(p.flip_v) < flip_v else 0)
 			particle_uvs = basic_uvs[variant]
+		elif atlas_rows != null: particle_uvs = atlas_rows.sample(p)
 		else: particle_uvs = _uv_corners(p, age, state.get("render_velocity", state.velocity).length())
 		if indexed_quads:
 			for corner in range(4): uvs[start + corner] = particle_uvs[corner]
 		else:
 			for uv in particle_uvs: uvs.append(uv)
 		if indexed_quads:
-			var first: int = quad_cursor * 6
-			indices[first] = start; indices[first + 1] = start + 1; indices[first + 2] = start + 2
-			indices[first + 3] = start; indices[first + 4] = start + 2; indices[first + 5] = start + 3
 			quad_cursor += 1
 		else:
 			indices.append_array(PackedInt32Array([start, start + 1, start + 2, start, start + 2, start + 3]))
 	if indexed_quads and quad_cursor * 4 != vertices.size():
-		vertices.resize(quad_cursor * 4); uvs.resize(quad_cursor * 4); colors.resize(quad_cursor * 4); normals.resize(quad_cursor * 4); indices.resize(quad_cursor * 6)
-	var can_emit := emission_playing and bool(raw.get("EmissionModule", {}).get("enabled", false)) and (not period_events.is_empty() or runtime_emission_rate>0.0) and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
-	active = live_count > 0 or can_emit
-	for template in subemitter_templates: active = active or template.solver.active
-	mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
+		vertices.resize(quad_cursor * 4); uvs.resize(quad_cursor * 4); colors.resize(quad_cursor * 4); normals.resize(quad_cursor * 4)
+	if indexed_quads and quad_cursor > 0:
+		if _billboard_topology == null: _billboard_topology = ParallelBillboards.Topology.new()
+		_billboard_topology.reserve(quad_cursor)
+		indices = _billboard_topology.indices if _billboard_topology.capacity == quad_cursor else _billboard_topology.indices.slice(0, quad_cursor * 6)
+	if mesh_layout != null and not vertices.is_empty():
+		mesh_layout.reserve_topology(live_count)
+		uvs = mesh_layout.repeated_uvs if live_count == mesh_layout.capacity else mesh_layout.repeated_uvs.slice(0, vertices.size())
+		indices = mesh_layout.repeated_indices if live_count == mesh_layout.capacity else mesh_layout.repeated_indices.slice(0, live_count * mesh_layout.source_indices.size())
+	_finish_seek(now)
 	if profile_seek:
 		# loop includes allocation/module setup/geometry and its nested state work.
 		seek_times.loop_usec=Time.get_ticks_usec()-seek_stage
@@ -938,16 +1285,50 @@ func seek(seconds: float) -> void:
 	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices; arrays[Mesh.ARRAY_TEX_UV] = uvs; arrays[Mesh.ARRAY_COLOR] = colors; arrays[Mesh.ARRAY_INDEX] = indices; arrays[Mesh.ARRAY_NORMAL] = normals
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	if retain_screen_depth_surface:
+		# The screen mask copies this surface once when its mirror sees the mesh.
+		# Publish the latest submitted arrays to avoid a synchronous readback.
+		mesh.set_meta(&"screen_mask_source_arrays", {0: arrays})
 	if profile_seek:_record_seek_profile(seek_started,seek_times,Time.get_ticks_usec()-seek_stage)
+
+func _finish_undrawn_mesh_birth() -> bool:
+	# Setup has already emitted the original burst. A fresh mesh particle at
+	# time zero has no integration or screen-clamp work before its visible seek.
+	if int(source_renderer.get("m_RenderMode", 0)) != 4 or stop_time < 0.0 or not _uses_standard_sampling():
+		return false
+	for particle in particles:
+		if float(particle.birth) != 0.0 or float(particle.sim_age) != 0.0 or not float(particle.life) > EPSILON or float(particle.kill_age) != INF:
+			return false
+	for template in subemitter_templates:
+		var rate: float = template.rate
+		if int(template.type) == 0 and rate > 0.0 and float(template.solver.start_delay) + 1.0 / rate <= EPSILON:
+			return false
+	# Each child still receives its original time-zero sample. No parent
+	# event is due at zero for this burst, including within the source epsilon.
+	for template in subemitter_templates:
+		template.solver.seek(elapsed_seconds)
+	live_count = particles.size()
+	screen_size_clamped = 0
+	collision_count = 0
+	_finish_seek(0.0)
+	return true
+
+func _finish_seek(now: float) -> void:
+	var can_emit := emission_playing and bool(raw.get("EmissionModule", {}).get("enabled", false)) and (not period_events.is_empty() or _constant_births_per_period > 0 or runtime_emission_rate>0.0) and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
+	active = live_count > 0 or can_emit
+	for template in subemitter_templates: active = active or template.solver.active
+	if is_instance_valid(mesh_instance):
+		mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
 
 func _record_seek_profile(started:int,times:Dictionary,upload_usec:int)->void:
 	var row:Dictionary=times.duplicate()
+	if _native_numeric_samples > 0: row.native_numeric_samples = _native_numeric_samples
 	row.source_key=source_key;row.script=get_script().resource_path
 	row.frame=Engine.get_process_frames();row.instance=get_instance_id()
 	row.total_usec=Time.get_ticks_usec()-started;row.upload_usec=upload_usec
 	row.worker_stages=_worker_profile.duplicate()
 	row.particlecount=live_count;row.stored_particles=particles.size()
-	row.clamp_count=screen_size_clamped;row.visible=mesh_instance.is_visible_in_tree()
+	row.clamp_count=screen_size_clamped;row.visible=is_instance_valid(mesh_instance) and mesh_instance.is_visible_in_tree()
 	# Bounded chronological rows plus per-source aggregate and peak frame.
 	if seek_rows.size()>=2000:seek_rows.pop_front()
 	seek_rows.append(row)
@@ -1037,6 +1418,12 @@ func _source_node_by_key(parent: Node, key: String) -> Node3D:
 		if found != null: return found
 	return null
 
+func _source_node_for_setup(spec: Dictionary, parent: Node3D, key: String) -> Node3D:
+	var indexed: Node3D = spec.get("source_scope_nodes", {}).get(key)
+	if is_instance_valid(indexed) and (indexed == parent or parent.is_ancestor_of(indexed)):
+		return indexed
+	return _source_node_by_key(parent, key)
+
 func _load_collision_planes(spec: Dictionary, assets, parent_root: Node3D) -> void:
 	var collision: Dictionary = raw.get("CollisionModule", {})
 	if not bool(collision.get("enabled", false)) or int(collision.get("type", 0)) != 0: return
@@ -1048,7 +1435,7 @@ func _load_collision_planes(spec: Dictionary, assets, parent_root: Node3D) -> vo
 		var key: String = spec.system.get("refs", {}).get(".CollisionModule.m_Planes[%d]" % index, "")
 		var tr: Dictionary = assets.objects.get(key, {})
 		var go: String = tr.get("refs", {}).get(".m_GameObject", "")
-		var plane_node := _source_node_by_key(parent_root, go)
+		var plane_node := _source_node_for_setup(spec, parent_root, go)
 		if plane_node == null: _unsupported("missing collision plane transform " + key)
 		else: collision_planes.append(plane_node)
 	if not collision_planes.is_empty(): compatibility_notes.append("source plane transforms and collision curves; native contact/radius solver replaced by deterministic sphere-plane projection")
@@ -1122,6 +1509,7 @@ func _load_renderer_mesh(spec: Dictionary, assets) -> void:
 func _invalidate_renderer_surface_cache()->void:
 	_cached_renderer_surfaces.clear()
 	_cached_renderer_surfaces_valid=false
+	_cached_mesh_particle_layout = null
 
 func _release_renderer_surface_cache()->void:
 	if _cached_renderer_mesh!=null and _cached_renderer_mesh.changed.is_connected(_invalidate_renderer_surface_cache):
@@ -1137,42 +1525,57 @@ func _prepare_renderer_surface_cache()->void:
 			_cached_renderer_mesh.changed.connect(_invalidate_renderer_surface_cache)
 	if _cached_renderer_mesh==null:return
 	if _cached_renderer_surfaces_valid and _cached_renderer_surfaces.size()==source_render_mesh.get_surface_count():return
-	_cached_renderer_surfaces.clear()
+	_invalidate_renderer_surface_cache()
 	for surface in range(source_render_mesh.get_surface_count()):
 		_cached_renderer_surfaces.append(source_render_mesh.surface_get_arrays(surface))
 	_cached_renderer_surfaces_valid=true
 
 func _mesh_particle_geometry(frame: Transform3D, particle_color: Color, first_vertex: int) -> Dictionary:
-	var output: Dictionary = {"vertices": PackedVector3Array(), "normals": PackedVector3Array(), "uvs": PackedVector2Array(), "colors": PackedColorArray(), "indices": PackedInt32Array()}
-	# Source surface arrays are read-only here; output PackedArrays remain per particle.
-	# Geometry edits must emit Resource.changed, as normal ArrayMesh rebuilds do.
-	if mesh_surface_cache_enabled:_prepare_renderer_surface_cache()
-	elif _cached_renderer_mesh!=null:_release_renderer_surface_cache()
-	if source_render_mesh == null: return output
-	for surface in range(source_render_mesh.get_surface_count()):
-		var arrays: Array = _cached_renderer_surfaces[surface] if mesh_surface_cache_enabled else source_render_mesh.surface_get_arrays(surface)
-		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var source_normals = arrays[Mesh.ARRAY_NORMAL]
-		var source_colors = arrays[Mesh.ARRAY_COLOR]
-		var source_uvs = arrays[Mesh.ARRAY_TEX_UV]
-		var source_indices = arrays[Mesh.ARRAY_INDEX]
-		var base: int = first_vertex + output.vertices.size()
-		# The cofactor transform remains defined for a source zero-scale frame.
-		# A fully collapsed mesh has zero-area normals; preserve that geometry
-		# rather than replacing its original scale or inverting a singular matrix.
-		var b: Basis=frame.basis
-		var normal_basis: Basis=b.inverse().transposed() if b.determinant()!=0.0 else Basis(b.y.cross(b.z),b.z.cross(b.x),b.x.cross(b.y))
-		for index in range(points.size()):
-			output.vertices.append(frame * points[index])
-			output.normals.append((normal_basis * source_normals[index]).normalized() if source_normals != null and source_normals.size() == points.size() else Vector3.BACK)
-			output.uvs.append(source_uvs[index] if source_uvs != null and source_uvs.size() == points.size() else Vector2.ZERO)
-			output.colors.append(particle_color * source_colors[index] if source_colors != null and source_colors.size() == points.size() else particle_color)
-		if source_indices == null or source_indices.is_empty():
-			for index in range(points.size()): output.indices.append(base + index)
-		else:
-			for index in source_indices: output.indices.append(base + index)
-	return output
+	var layout := _renderer_mesh_particle_layout()
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	layout.append_vertices(frame, particle_color, vertices, normals, colors)
+	for index in layout.source_indices: indices.append(first_vertex + index)
+	return {"vertices":vertices,"normals":normals,"uvs":layout.uvs,"colors":colors,"indices":indices}
 
+func _renderer_mesh_particle_layout() -> MeshParticleLayout:
+	if mesh_surface_cache_enabled and source_render_mesh != null and source_render_mesh.get_meta(&"immutable_source_mesh", false):
+		if _cached_renderer_mesh != null: _release_renderer_surface_cache()
+		return prepare_mesh_particle_layout(source_render_mesh)
+	var surfaces := _renderer_source_surfaces()
+	if mesh_surface_cache_enabled and _cached_mesh_particle_layout != null: return _cached_mesh_particle_layout
+	var layout := MeshParticleLayout.new()
+	layout.setup(surfaces)
+	if mesh_surface_cache_enabled: _cached_mesh_particle_layout = layout
+	return layout
+
+static func prepare_mesh_particle_layout(source: ArrayMesh) -> MeshParticleLayout:
+	if source == null: return null
+	var shared := bool(source.get_meta(&"immutable_source_mesh", false))
+	var layout: MeshParticleLayout = source.get_meta(SHARED_MESH_PARTICLE_LAYOUT, null) if source.has_meta(SHARED_MESH_PARTICLE_LAYOUT) and shared else null
+	if layout != null and layout.valid: return layout
+	var surfaces: Array = []
+	for i in source.get_surface_count(): surfaces.append(source.surface_get_arrays(i))
+	layout = MeshParticleLayout.new()
+	layout.setup(surfaces)
+	if shared:
+		source.set_meta(SHARED_MESH_PARTICLE_LAYOUT, layout)
+		source.changed.connect(layout.invalidate, CONNECT_ONE_SHOT)
+	return layout
+
+func _renderer_source_surfaces() -> Array:
+	# Geometry edits must emit Resource.changed, as normal ArrayMesh rebuilds do.
+	if mesh_surface_cache_enabled:
+		_prepare_renderer_surface_cache()
+		return _cached_renderer_surfaces
+	if _cached_renderer_mesh!=null:_release_renderer_surface_cache()
+	var surfaces: Array = []
+	if source_render_mesh!=null:
+		for surface in source_render_mesh.get_surface_count():
+			surfaces.append(source_render_mesh.surface_get_arrays(surface))
+	return surfaces
 
 func _spatial_velocity(p: Dictionary, displacement: Vector3, normalized: float) -> Vector3:
 	var module: Dictionary = raw.get("VelocityModule", {})
@@ -1195,7 +1598,10 @@ func _from_sim_time(seconds: float) -> float:
 		if seconds >= float(segment.sim) and float(segment.speed) > 0.0: return float(segment.at) + (seconds - float(segment.sim)) / float(segment.speed)
 	return 0.0
 
-func _load_subemitters(spec: Dictionary) -> void:
+func _new_subemitter(_spec: Dictionary, _event_type: int) -> Node3D:
+	return get_script().new()
+
+func _load_subemitters(spec: Dictionary, preparing := false) -> void:
 	var module: Dictionary = raw.get("SubModule", {})
 	if not bool(module.get("enabled", false)): return
 	for index in range(module.get("subEmitters", []).size()):
@@ -1208,7 +1614,7 @@ func _load_subemitters(spec: Dictionary) -> void:
 		var system: Dictionary = source_assets.objects.get(key, {})
 		if system.get("type", "") != "ParticleSystem": _unsupported("missing SubModule ParticleSystem " + key); continue
 		var go: String = system.get("refs", {}).get(".m_GameObject", "")
-		var node := _source_node_by_key(source_scope_root, go)
+		var node := _source_node_for_setup(spec, source_scope_root, go)
 		if node == null: _unsupported("missing SubModule source node " + go); continue
 		var emission: Dictionary = system.data.get("EmissionModule", {})
 		if event_type == 0 and (int(emission.get("rateOverTime", {}).get("minMaxState", 0)) != 0 or not emission.get("m_Bursts", []).is_empty()):
@@ -1219,11 +1625,24 @@ func _load_subemitters(spec: Dictionary) -> void:
 			var bursts: Array = emission.get("m_Bursts", [])
 			if bursts.size() > 1 or (not bursts.is_empty() and (float(bursts[0].get("time", 0.0)) != 0.0 or int(bursts[0].get("cycleCount", 1)) != 1)) or _curve_nonzero(system.data.get("startDelay", {})):
 				_unsupported("SubModule Death non-immediate/single burst " + key); continue
-		var solver = get_script().new()
 		var sub_spec: Dictionary = {"system": system, "renderer": source_assets.component(go, "ParticleSystemRenderer"), "node": node, "autoplay": false, "compatibility_basis": compatibility_basis, "source_scope_root": source_scope_root, "subemitter_ancestry": subemitter_ancestry}
-		solver.setup(sub_spec, source_assets, self, instance_seed + 104729 * (index + 1))
+		if spec.has("source_scope_nodes"):
+			sub_spec.source_scope_nodes = spec.source_scope_nodes
+		if spec.has("gpu_death_dust"):
+			sub_spec.gpu_death_dust = spec.gpu_death_dust
+		var solver = _new_subemitter(sub_spec, event_type)
+		var seed_offset := 104729 * (index + 1)
+		if preparing:
+			add_child(solver)
+			solver.prepare_resources(sub_spec, source_assets, self)
+		else:
+			solver.setup(sub_spec, source_assets, self, instance_seed + seed_offset)
 		var rate := maxf(0.0, Curves.minmax(emission.get("rateOverTime", {}), 0.0)) if bool(emission.get("enabled", false)) else 0.0
-		subemitter_templates.append({"solver": solver, "source_key": key, "rate": rate, "probability": float(item.get("emitProbability", 1.0)), "type": event_type})
+		var template := {"solver": solver, "source_key": key, "rate": rate, "probability": float(item.get("emitProbability", 1.0)), "type": event_type}
+		if preparing:
+			template.prepared_spec = sub_spec
+			template.seed_offset = seed_offset
+		subemitter_templates.append(template)
 		if event_type == 0:
 			compatibility_notes.append("Birth subemitter " + key + " follows parent particle lifetime at original constant rate; exact native frame/RNG schedule is not recovered")
 		else:
@@ -1232,7 +1651,38 @@ func _load_subemitters(spec: Dictionary) -> void:
 func _update_subemitters(now: float) -> void:
 	if subemitter_templates.is_empty(): return
 	var events: Array = []
-	for parent in particles:
+	var collision_enabled := bool(raw.get("CollisionModule", {}).get("enabled", false))
+	var base_events: bool = _uses_standard_sampling()
+	var can_reuse_expiry := base_events and not collision_enabled and collision_planes.is_empty()
+	var use_collision_snapshot := base_events and collision_enabled and not collision_planes.is_empty() and not particles.is_empty()
+	var reuse_collision: bool = reuse_death_collision_samples and use_collision_snapshot and native_numeric_mode == NativeNumericMode.DISABLED \
+		and get_script().resource_path == "res://scripts/native_death_particles.gd" \
+		and int(source_renderer.get("m_RenderMode", 0)) == 4 and particles.size() < 16 \
+		and subemitter_templates.size() == 1 and int(subemitter_templates[0].type) == 2
+	var kernel: RefCounted
+	var kernel_checked := use_collision_snapshot
+	var world_space := int(raw.get("moveWithTransform", 0)) == 1
+	var frame := Transform3D.IDENTITY
+	var motion := Basis.IDENTITY
+	var planes: Array = []
+	var native_expiry: Array = []
+	var native_cursor := 0
+	if use_collision_snapshot:
+		# Animated planes and emitter transforms can change between samples.
+		# A single sample uses the same inputs for expiry and event positions.
+		frame = _emitter_transform()
+		motion = _motion_basis(frame, _emitter_scale())
+		planes = _collision_plane_samples()
+		if native_numeric_mode != NativeNumericMode.DISABLED and get_script().resource_path == "res://scripts/native_death_particles.gd" and now >= STEP:
+			_native_expiry_indices.clear()
+			for index in particles.size():
+				var particle: Dictionary = particles[index]
+				var age := now - float(particle.birth)
+				if age >= 0.0 and age <= float(particle.life):
+					_native_expiry_indices.append(index)
+			native_expiry = _advance_native_numeric(_native_expiry_indices, now, frame, motion, planes, false)
+	for particle_index in particles.size():
+		var parent: Dictionary = particles[particle_index]
 		var until := minf(now - float(parent.birth), float(parent.life))
 		if until < 0.0: continue
 		# Resolve parent collisions before deciding which lifetime events exist.
@@ -1240,19 +1690,46 @@ func _update_subemitters(now: float) -> void:
 		# to the frame end before its Birth events: that forces _position() to
 		# rewind and replay its entire history for an earlier event. Rendering
 		# below advances it to now once after the ordered event positions.
-		var final_state: Dictionary = {"kill_age": parent.get("kill_age", INF)}
-		if until >= float(parent.life) or bool(raw.get("CollisionModule", {}).get("enabled", false)):
-			final_state = _particle_state(parent, until)
-		until = minf(until, float(final_state.get("kill_age", INF)))
+		var kill_age: float = parent.get("kill_age", INF)
+		var final_state: Variant
+		# With no collisions, a fractional expiry sample cannot alter the saved
+		# full-step state or the lifetime. Evaluate it only for an actual event.
+		var expiry_needs_steps := until >= float(parent.life) and (not can_reuse_expiry or float(parent.sim_age) + STEP <= until + EPSILON or until + EPSILON < float(parent.sim_age))
+		if native_cursor < native_expiry.size() and _native_expiry_indices[native_cursor] == particle_index:
+			kill_age = native_expiry[native_cursor].get("kill_age", INF)
+			native_cursor += 1
+		elif collision_enabled or expiry_needs_steps:
+			if use_collision_snapshot and kernel == null:
+				if reuse_collision and raw.is_read_only():
+					if _death_collision_kernel == null:
+						_death_collision_kernel = _new_worker_kernel(CollisionKernel, false)
+					kernel = _death_collision_kernel
+				else:
+					kernel = _new_worker_kernel(CollisionKernel, false)
+				kernel.snapshot_collision_frame(frame, motion, planes)
+			if can_reuse_expiry and not kernel_checked:
+				kernel_checked = true
+				if _can_sample_hoist(true, true):
+					kernel = _new_worker_kernel(CollisionKernel, true)
+			final_state = _particle_state(parent, until) if kernel == null else kernel._particle_state(parent, until)
+			kill_age = final_state.get("kill_age", INF)
+			# A live fragment with no pending birth event can draw the same
+			# time sample used to resolve collisions and expiration.
+			if reuse_collision and until == now - float(parent.birth) and until < minf(float(parent.life), kill_age):
+				_death_draw_states[particle_index] = final_state
+		until = minf(until, kill_age)
 		for index in range(subemitter_templates.size()):
 			var template: Dictionary = subemitter_templates[index]
 			if int(template.type) == 2:
-				var death_age := minf(float(parent.life), float(final_state.get("kill_age", INF)))
+				var death_age := minf(float(parent.life), kill_age)
 				if int(parent.sub_cursors[index]) == 1 and now + EPSILON >= float(parent.birth) + death_age:
 					parent.sub_cursors[index] = 0 # Consume once, including probability rejection.
 					var probability := clampf(float(template.probability), 0.0, 1.0)
 					if probability > 0.0 and death_rng.randf() < probability:
-						events.append({"at": float(parent.birth) + death_age, "age": death_age, "parent": parent, "template": template})
+						var event := {"at": float(parent.birth) + death_age, "age": death_age, "parent": parent, "template": template}
+						if reuse_collision and final_state != null and death_age == minf(now - float(parent.birth), float(parent.life)):
+							event["sample"] = final_state
+						events.append(event)
 				continue
 			if not bool(parent.sub_probabilities[index]) or float(template.rate) <= 0.0: continue
 			var delay: float = template.solver.start_delay
@@ -1261,22 +1738,46 @@ func _update_subemitters(now: float) -> void:
 				events.append({"at": float(parent.birth) + age, "age": age, "parent": parent, "template": template})
 				parent.sub_cursors[index] += 1
 	events.sort_custom(func(a, b): return float(a.at) < float(b.at))
+	if use_collision_snapshot and kernel == null and not events.is_empty():
+		kernel = _new_worker_kernel(CollisionKernel, false)
+		kernel.snapshot_collision_frame(frame, motion, planes)
+	if can_reuse_expiry and not events.is_empty():
+		if not kernel_checked and _can_sample_hoist(true, true):
+			kernel = _new_worker_kernel(CollisionKernel, true)
+		if not world_space:
+			frame = _emitter_transform()
+			motion = _motion_basis(frame, _emitter_scale())
 	# Scoped to this synchronous event loop. Child seek/state updates happen only afterwards.
-	var capacity_contexts:Dictionary={}
-	var base_events:bool=get_script().get_base_script()==null
+	var birth_batches := {}
 	for event in events:
-		var position := _position(event.parent, float(event.age))
+		var parent: Dictionary = event.parent
+		var age: float = event.age
+		var position: Vector3
+		if can_reuse_expiry or use_collision_snapshot:
+			var state: Dictionary
+			if event.has("sample"):
+				state = event.sample
+			else:
+				state = _particle_state(parent, age) if kernel == null else kernel._particle_state(parent, age)
+			if world_space:
+				position = parent.start + parent.motion_basis * state.position
+			else:
+				position = frame * parent.shape_point + motion * state.position
+		else:
+			position = _position(parent, age)
 		var wall := _from_sim_time(float(event.at))
 		if int(event.template.type) == 2:
 			death_events += 1
 			subemitter_emitted += int(event.template.solver.emit_death_from_parent(position, wall))
 		else:
-			var child=event.template.solver
-			if base_events and child.get_script().get_base_script()==null:
-				var child_id:int=child.get_instance_id()
-				if not capacity_contexts.has(child_id):capacity_contexts[child_id]={"enabled":true}
-				subemitter_emitted+=int(child._emit_from_parent_batch(position,wall,1,capacity_contexts[child_id]))
-			else:subemitter_emitted += int(child.emit_from_parent(position, wall))
+			var child = event.template.solver
+			if base_events and child._uses_standard_sampling():
+				var child_id: int = child.get_instance_id()
+				if not birth_batches.has(child_id):
+					birth_batches[child_id] = {}
+				subemitter_emitted += int(child._emit_from_parent_batch(position, wall, birth_batches[child_id]))
+			else:
+				subemitter_emitted += int(child.emit_from_parent(position, wall))
 	for template in subemitter_templates: template.solver.seek(elapsed_seconds)
 
 func emit_death_from_parent(position: Vector3, wall_seconds: float) -> int:
@@ -1322,124 +1823,324 @@ func emit_from_parent(position: Vector3, wall_seconds: float, count: int = 1) ->
 		emitted += 1
 	return emitted
 
-# Private batch contract: only the base parent event loop may reuse capacity.
-# It cannot seek or mutate existing child particles between these calls.
-# Never retain this context across a seek, callback, or event-loop return.
-func _emit_from_parent_batch(position: Vector3, wall_seconds: float, count:int, capacity:Dictionary) -> int:
-	if source_destroyed or not is_instance_valid(source_node): return 0
+# The parent processes a single serialized Birth event per call. The base
+# solvers capture the child pose and capacity only within this event loop.
+func _emit_from_parent_batch(position: Vector3, wall_seconds: float, batch: Dictionary) -> int:
+	if source_destroyed or not is_instance_valid(source_node):
+		return 0
 	var at := _to_sim_time(wall_seconds)
+	if not is_finite(at):
+		return emit_from_parent(position, wall_seconds)
+	if not batch.has("maximum"):
+		batch.maximum = int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
+	var maximum: int = batch.maximum
+	# Stored particles bound the live count regardless of seek order. Trace
+	# lifetime intervals only after the emitter could have reached capacity.
+	var check_capacity := particles.size() >= maximum
 	var living := 0
-	var cached:bool=bool(capacity.get("enabled",false)) and get_script().get_base_script()==null and is_finite(at)
-	if cached:
-		living=CapacityBatch.count(capacity,particles,at)
-	else:
-		for p in particles:
-			if float(p.birth)<=at and float(p.birth)+minf(float(p.life),float(p.get("kill_age",INF)))>at:living+=1
-	# Keep the literal next-call predicate, even when at+life rounds back to at.
-	var next_living:int=living
-	var maximum := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
-	var source_frame := _emitter_transform()
-	var emission_frame := source_frame
-	emission_frame.origin = position
-	var emitted := 0
-	# A burst is synchronous: count existing live particles once, then update
-	# the count only after successful spawns. This retains capacity, zero-life
-	# attempts and every RNG draw in the original per-particle order.
-	for index in range(maxi(0, count)):
+	if check_capacity:
+		living = CapacityBatch.count(batch, particles, at)
+		batch.at = at
+		batch.source = particles
+		batch.seen = particles.size()
 		if living >= maximum:
-			dropped_at_capacity += count - index
-			break
-		var before := particles.size()
-		_spawn_particle(at, emission_frame, _emitter_scale())
-		if particles.size() == before: continue
-		var p: Dictionary = particles[-1]
-		p.manual_emit = true
-		if int(raw.get("moveWithTransform", 0)) != 1: p.shape_point = source_frame.affine_inverse() * p.start
-		living += 1
-		if cached and float(p.birth)<=at and float(p.birth)+minf(float(p.life),float(p.get("kill_age",INF)))>at:
-			next_living+=1
-			CapacityBatch.add_expiry(capacity,float(p.birth)+minf(float(p.life),float(p.get("kill_age",INF))))
-		emitted += 1
-	if cached:
-		capacity.at=at;capacity.source=particles;capacity.seen=particles.size();capacity.living=next_living
-	return emitted
+			dropped_at_capacity += 1
+			return 0
+	if not batch.has("frame"):
+		var source_frame := _emitter_transform()
+		var source_scale := _emitter_scale()
+		batch.frame = source_frame
+		batch.scale = source_scale
+		batch.motion = _motion_basis(source_frame, source_scale)
+		batch.local_space = int(raw.get("moveWithTransform", 0)) != 1
+	var emission_frame: Transform3D = batch.frame
+	emission_frame.origin = position
+	var before := particles.size()
+	_spawn_particle(at, emission_frame, batch.scale, batch)
+	if particles.size() == before:
+		return 0
+	var particle: Dictionary = particles[-1]
+	particle.manual_emit = true
+	if batch.local_space:
+		if not batch.has("inverse"):
+			var source_frame: Transform3D = batch.frame
+			batch.inverse = source_frame.affine_inverse()
+		particle.shape_point = batch.inverse * particle.start
+	if check_capacity:
+		var expiry := float(particle.birth) + minf(float(particle.life), float(particle.get("kill_age", INF)))
+		if float(particle.birth) <= at and expiry > at:
+			batch.living = living + 1
+			CapacityBatch.add_expiry(batch, expiry)
+		batch.seen = particles.size()
+	return 1
 
 func _subemitter_audits() -> Array:
 	var result: Array = []
 	for template in subemitter_templates: result.append(template.solver.get_audit())
 	return result
 
-func _prepare_worker_states(now: float) -> void:
-	var worker_started:int=Time.get_ticks_usec() if profile_seek else 0
-	var build_usec:int=0
-	var enqueue_usec:int=0
-	if profile_seek:_worker_profile={"prepare_usec":0,"build_usec":0,"enqueue_usec":0,"wait_usec":0,"collect_usec":0,"jobs":0}
+func _prepare_parallel_billboards(now: float, frame: Transform3D, local_scale: Vector3, queued: bool) -> ParallelBillboards:
+	var mode := int(source_renderer.get("m_RenderMode", 0))
+	if _skip_initial_geometry or mode not in [0, 1, 2]:
+		return null
+	var horizontal := mode == 2
+	var stretched := mode == 1
+	var world_space := int(raw.get("moveWithTransform", 0)) == 1
+	var minimum := 256
+	if horizontal:
+		minimum = 65 if world_space else 128
+	elif stretched:
+		minimum = 65
+	elif world_space:
+		return null
+	if _worker_indices.size() < minimum:
+		return null
+	if bool(raw.get("CollisionModule", {}).get("enabled", false)) or not collision_planes.is_empty():
+		# Queued stretched emitters already integrate against captured planes.
+		# A chunk containing a particle killed by collision stays incomplete,
+		# so the entire surface falls back to the regular ordered draw.
+		if not queued or not stretched:
+			return null
+	var uv_module: Dictionary = raw.get("UVModule", {})
+	var flip_u: float = float(uv_module.get("flipU", 0.0))
+	var flip_v: float = float(uv_module.get("flipV", 0.0))
+	var animated_uv := bool(uv_module.get("enabled", false)) and int(uv_module.get("mode", 0)) == 0
+	var particle_uvs := animated_uv or flip_u > 0.0 or flip_v > 0.0
+	if not horizontal and particle_uvs:
+		return null
+	var frame_det := frame.basis.determinant()
+	var compatibility_det := compatibility_basis.determinant()
+	if not (is_finite(frame_det) and absf(frame_det) > EPSILON and is_finite(compatibility_det) and absf(compatibility_det) > EPSILON and local_scale.is_finite()):
+		return null
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var bound := BillboardBounds.build(camera, source_renderer)
+	if bound == null: return null
+	var draw := ParallelBillboards.new()
+	draw.time = now
+	draw.frame = frame
+	draw.world_space = world_space
+	if not world_space: draw.motion = _motion_basis(frame, local_scale)
+	draw.scale_x = draw.motion.x.length()
+	draw.horizontal = horizontal
+	draw.stretched = stretched
+	if stretched:
+		draw.rotate_stretched = not bool(source_renderer.get("m_RotateWithStretchDirection", true))
+		draw.length_scale = float(source_renderer.get("m_LengthScale", 1.0))
+		draw.velocity_scale = float(source_renderer.get("m_VelocityScale", 0.0))
+	if horizontal:
+		draw.scale_y = draw.motion.z.length()
+		draw.right = compatibility_basis.x.normalized()
+		draw.up = compatibility_basis.z.normalized()
+	else:
+		draw.scale_y = draw.motion.y.length()
+		draw.right = capture_camera_right.normalized() if capture_camera_right.length_squared() > 0.0 else camera.global_basis.x.normalized()
+		draw.up = capture_camera_up.normalized() if capture_camera_up.length_squared() > 0.0 else camera.global_basis.y.normalized()
+	draw.normal = draw.right.cross(draw.up).normalized()
+	draw.screen_bound = bound
+	draw.particle_uvs = particle_uvs
+	draw.speed_based_uvs = animated_uv and int(uv_module.get("timeMode", 0)) == 1
+	draw.uv_module = uv_module
+	if particle_uvs: draw.atlas_rows = ParallelBillboards.prepare_atlas_rows(uv_module)
+	draw.flip_u = flip_u
+	draw.flip_v = flip_v
+	var size_module: Dictionary = raw.get("SizeModule", {})
+	if bool(size_module.get("enabled", false)):
+		draw.size_sampler = CurveSampler.new()
+		draw.size_sampler.setup(size_module.curve, Curves)
+	var color_module: Dictionary = raw.get("ColorModule", {})
+	if bool(color_module.get("enabled", false)):
+		draw.color_sampler = ColorSampler.new()
+		draw.color_sampler.setup(color_module.gradient, Curves)
+	return draw
+
+
+func _new_worker_kernel(kernel_script: GDScript, allow_curve_limit_and_birth_velocity: bool) -> RefCounted:
+	var kernel: RefCounted = kernel_script.new()
+	kernel.raw = raw
+	kernel.compatibility_basis = compatibility_basis
+	kernel.source_gravity = source_gravity
+	kernel.allow_curve_limit_and_birth_velocity = allow_curve_limit_and_birth_velocity
+	kernel.prepare()
+	return kernel
+
+func _collision_plane_samples() -> Array:
+	var planes: Array = []
+	for plane in collision_planes:
+		if is_instance_valid(plane):
+			planes.append({"normal": plane.global_basis.y.normalized(), "position": plane.global_position})
+	return planes
+
+func _advance_native_numeric(indices: Array[int], now: float, frame: Transform3D, motion: Basis, planes: Array, constant_steps: bool) -> Array:
+	if indices.is_empty() or not is_finite(now) or planes.size() != collision_planes.size():
+		return []
+	if _native_numeric_plane_count != planes.size():
+		_native_numeric_plane_count = planes.size()
+		_native_numeric_kernel = null
+		if ClassDB.class_exists(&"TavernParticleKernel"):
+			var kernel: RefCounted = ClassDB.instantiate(&"TavernParticleKernel")
+			if kernel != null and kernel.has_method(&"advance_effect_states") and kernel.has_method(&"prepare_effect_simulation") and kernel.prepare_effect_simulation(raw, planes.size()):
+				_native_numeric_kernel = kernel
+	if _native_numeric_kernel == null:
+		return []
+	var states: Array = _native_numeric_kernel.advance_effect_states(particles, indices, now, compatibility_basis,
+		source_gravity, frame, motion, planes, constant_steps)
+	if states.size() != indices.size():
+		return []
+	if profile_seek:
+		_native_numeric_samples += states.size()
+	return states
+
+func _try_native_draw_states(now: float, frame: Transform3D, local_scale: Vector3) -> bool:
+	if now < STEP or _worker_indices.is_empty():
+		return false
+	var collision_mesh: bool = not collision_planes.is_empty() and get_script().resource_path == "res://scripts/native_death_particles.gd"
+	var combat: bool = native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT and get_script().get_base_script() == null
+	if not collision_mesh and not combat:
+		return false
+	var constant_steps := collision_planes.is_empty() and _can_constant_step()
+	var motion := Basis.IDENTITY if collision_planes.is_empty() else _motion_basis(frame, local_scale)
+	var states := _advance_native_numeric(_worker_indices, now, frame, motion, _collision_plane_samples(), constant_steps)
+	if states.is_empty():
+		return false
+	_worker_states.assign(states)
+	return true
+
+func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3, pending: QueuedSeek = null) -> void:
+	var worker_started := Time.get_ticks_usec() if profile_seek else 0
+	if profile_seek:
+		_worker_profile = {"prepare_usec":0, "build_usec":0, "enqueue_usec":0, "wait_usec":0, "collect_usec":0, "jobs":0}
 	_worker_states.clear()
 	_worker_indices.clear()
-	_worker_filtered = false
-	var collision_job: bool = get_script().get_base_script() == null and not (_can_constant_step() or _can_random_force_step())
-	if not (collision_job or _can_constant_step() or _can_random_force_step()): return
-	var indices: Array[int] = _worker_indices
+	_parallel_surface = []
+	_parallel_collision_hits = 0
+	_parallel_screen_clamps = 0
+	_worker_filtered = _uses_standard_sampling()
+	if not _worker_filtered: return
+
 	for index in _particle_candidates(now):
-		var p: Dictionary = particles[index]
-		var age: float = now - float(p.birth)
-		if age < 0.0 or age >= minf(float(p.life), float(p.get("kill_age", INF))) or (float(p.birth) > stop_time and not bool(p.get("manual_emit", false))): continue
-		indices.append(index)
-	_worker_filtered = not collision_job
-	if indices.size() < 32:
-		if profile_seek:_worker_profile.prepare_usec=Time.get_ticks_usec()-worker_started
+		var particle: Dictionary = particles[index]
+		var age := now - float(particle.birth)
+		if age < 0.0 or age >= minf(float(particle.life), float(particle.get("kill_age", INF))):
+			continue
+		if float(particle.birth) > stop_time and not bool(particle.get("manual_emit", false)):
+			continue
+		_worker_indices.append(index)
+	var draw: ParallelBillboards
+	if _worker_indices.size() >= 16:
+		draw = _prepare_parallel_billboards(now, frame, local_scale, pending != null)
+	if native_numeric_mode != NativeNumericMode.DISABLED and draw == null and _try_native_draw_states(now, frame, local_scale):
+		if profile_seek: _worker_profile.prepare_usec = Time.get_ticks_usec() - worker_started
 		return
-	var collision_frame:=_emitter_transform()
-	var collision_motion:=_motion_basis(collision_frame,_emitter_scale())
-	var plane_samples:Array=[]
-	if collision_job:
-		for plane_node in collision_planes:
-			if is_instance_valid(plane_node):plane_samples.append({"normal":plane_node.global_basis.y.normalized(),"position":plane_node.global_position})
-	var jobs: Array = []
+	# Medium emitters can reuse one prepared solver on the calling thread.
+	# Collision meshes often reach this range with substantial per-step work.
+	if _worker_indices.size() < 16:
+		if profile_seek: _worker_profile.prepare_usec = Time.get_ticks_usec() - worker_started
+		return
+
+	var use_collision_kernel := not (_can_constant_step() or _can_random_force_step())
+	var allow_curve_limit_and_birth_velocity := use_collision_kernel and _can_sample_hoist(true, true)
+	var force: Dictionary = raw.get("ForceModule", {})
+	var kernel_script := WorkerKernel
+	if use_collision_kernel:
+		kernel_script = CollisionKernel
+	elif bool(force.get("enabled", false)) and bool(force.get("randomizePerFrame", false)):
+		kernel_script = ForceKernel
+
+	# Read scene transforms on the main thread, before submitting any tasks.
+	var emitter_frame := Transform3D.IDENTITY
+	var emitter_motion := Basis.IDENTITY
+	var plane_samples: Array = []
+	var has_collision_planes := use_collision_kernel and not collision_planes.is_empty()
+	if has_collision_planes:
+		emitter_frame = _emitter_transform()
+		emitter_motion = _motion_basis(emitter_frame, _emitter_scale())
+		plane_samples = _collision_plane_samples()
+
+	_worker_states.resize(_worker_indices.size())
+	var batch := ParticleBatch.new()
+	batch.particles = particles
+	batch.indices = _worker_indices
+	batch.states = _worker_states
+	batch.time = now
+	if pending != null:
+		pending.batch = batch
+	var task_count := mini(4, ceili(_worker_indices.size() / 64.0))
+	# Even a small set of colliding mesh particles runs several simulation steps.
+	if has_collision_planes and _worker_indices.size() >= 24:
+		task_count = maxi(2, task_count)
 	var tasks: Array[int] = []
-	var count: int = mini(4, maxi(2, ceili(indices.size() / 32.0)))
-	if profile_seek:_worker_profile.prepare_usec=Time.get_ticks_usec()-worker_started
-	for chunk in range(count):
-		var build_started:int=Time.get_ticks_usec() if profile_seek else 0
-		var job = WorkerJob.new()
-		job.kernel = CollisionKernel.new() if collision_job else ForceKernel.new() if bool(raw.get("ForceModule", {}).get("enabled", false)) and bool(raw.get("ForceModule", {}).get("randomizePerFrame", false)) else WorkerKernel.new()
-		job.kernel.raw = raw
-		job.kernel.compatibility_basis = compatibility_basis
-		job.kernel.source_gravity = source_gravity
-		job.kernel.prepare()
-		if collision_job:
-			job.kernel.collision_planes=[true] if not collision_planes.is_empty() else [] # Preserve nonempty collision arithmetic even if every plane is invalid.
-			job.kernel.emitter_frame=collision_frame;job.kernel.emitter_motion=collision_motion
-			job.kernel.plane_samples=plane_samples
-		for slot in range(chunk, indices.size(), count):
-			var index: int = indices[slot]
-			job.indices.append(index)
-			job.particles.append(particles[index].duplicate())
-			job.ages.append(now - float(particles[index].birth))
-		jobs.append(job)
-		if profile_seek:build_usec+=Time.get_ticks_usec()-build_started
-		var enqueue_started:int=Time.get_ticks_usec() if profile_seek else 0
-		tasks.append(WorkerThreadPool.add_task(job.run, true, "Particle numerical state"))
-		if profile_seek:enqueue_usec+=Time.get_ticks_usec()-enqueue_started
-	var wait_started:int=Time.get_ticks_usec() if profile_seek else 0
-	for task in tasks: WorkerThreadPool.wait_for_task_completion(task)
-	var collect_started:int=Time.get_ticks_usec() if profile_seek else 0
+	var foreground_kernel: RefCounted
+	var chunks: Array[ParallelBillboards.Chunk] = []
+	if draw != null:
+		for i in range(task_count): chunks.append(ParallelBillboards.Chunk.new())
+	if profile_seek: _worker_profile.prepare_usec = Time.get_ticks_usec() - worker_started
+	for chunk in range(task_count):
+		var build_started := Time.get_ticks_usec() if profile_seek else 0
+		var kernel := _new_worker_kernel(kernel_script, allow_curve_limit_and_birth_velocity)
+		if has_collision_planes:
+			# Keep collision arithmetic when every serialized plane is invalid.
+			kernel.snapshot_collision_frame(emitter_frame, emitter_motion, plane_samples)
+		var enqueue_started := Time.get_ticks_usec() if profile_seek else 0
+		if pending == null and chunk == task_count - 1:
+			foreground_kernel = kernel
+		elif draw != null:
+			tasks.append(WorkerThreadPool.add_task(batch.integrate_billboards.bind(chunk, task_count, kernel, draw, chunks[chunk], profile_seek), true, "Particle state and billboards"))
+		else:
+			tasks.append(WorkerThreadPool.add_task(batch.integrate_slice.bind(chunk, task_count, kernel), true, "Particle numerical state"))
+		if profile_seek:
+			_worker_profile.build_usec += enqueue_started - build_started
+			_worker_profile.enqueue_usec += Time.get_ticks_usec() - enqueue_started
+	if pending != null:
+		pending.jobs = tasks
+		pending.draw = draw
+		pending.chunks = chunks
+		return
+	var foreground_started := Time.get_ticks_usec() if profile_seek else 0
+	if draw != null:
+		batch.integrate_billboards(task_count - 1, task_count, foreground_kernel, draw, chunks[-1], profile_seek)
+	else:
+		batch.integrate_slice(task_count - 1, task_count, foreground_kernel)
+	var wait_started := Time.get_ticks_usec() if profile_seek else 0
 	if profile_seek:
-		_worker_profile.build_usec=build_usec;_worker_profile.enqueue_usec=enqueue_usec
-		_worker_profile.wait_usec=collect_started-wait_started;_worker_profile.jobs=count
-	for ordinal in range(indices.size()):
-		var job = jobs[ordinal % count]
-		var slot: int = ordinal / count
-		var index: int = indices[ordinal]
-		var original: Dictionary = particles[index]
-		var computed: Dictionary = job.particles[slot]
-		for field in ["sim_age", "displacement", "sim_velocity", "sim_rotation", "sim_render_velocity", "kill_age", "collision_loss", "collision_hits"]:
-			original[field] = computed[field]
-		_worker_states[index] = job.states[slot]
-	if profile_seek:_worker_profile.collect_usec=Time.get_ticks_usec()-collect_started
+		_worker_profile.foreground_usec = wait_started - foreground_started
+	_collect_worker_states(tasks, draw, chunks, wait_started)
+
+func _collect_worker_states(tasks: Array[int], draw: ParallelBillboards, chunks: Array[ParallelBillboards.Chunk], wait_started: int) -> void:
+	for task in tasks:
+		WorkerThreadPool.wait_for_task_completion(task)
+	if profile_seek:
+		_worker_profile.wait_usec = Time.get_ticks_usec() - wait_started
+		_worker_profile.jobs = tasks.size()
+	if draw != null:
+		var collect_started := Time.get_ticks_usec() if profile_seek else 0
+		if draw.horizontal or draw.stretched:
+			_resolve_parallel_screen_clamps(chunks, get_viewport().get_camera_3d())
+		if _billboard_topology == null: _billboard_topology = ParallelBillboards.Topology.new()
+		_parallel_surface = draw.surface_arrays(chunks, _billboard_topology, _worker_indices.size())
+		for chunk in chunks:
+			_parallel_collision_hits += chunk.collision_hits
+			if profile_seek:
+				_worker_profile.geometry_cpu_usec = int(_worker_profile.get("geometry_cpu_usec", 0)) + chunk.geometry_usec
+		if profile_seek:
+			_worker_profile.geometry_completed = not _parallel_surface.is_empty()
+			_worker_profile.collect_usec = Time.get_ticks_usec() - collect_started
+
+func _resolve_parallel_screen_clamps(chunks: Array[ParallelBillboards.Chunk], camera: Camera3D) -> void:
+	var candidates := 0
+	for chunk in chunks:
+		for i in range(chunk.clamp_slots.size()):
+			var center := chunk.clamp_axes[i * 3]
+			var x := chunk.clamp_axes[i * 3 + 1]
+			var y := chunk.clamp_axes[i * 3 + 2]
+			var scale_factor := _screen_size_scale(center, x, y, camera)
+			if not is_equal_approx(scale_factor, 1.0): _parallel_screen_clamps += 1
+			chunk.write_quad(chunk.clamp_slots[i], center, x * scale_factor, y * scale_factor)
+		candidates += chunk.clamp_slots.size()
+	if profile_seek:
+		_worker_profile.geometry_clamp_candidates = candidates
 
 func _particle_candidates(now: float) -> Array[int]:
-	if get_script().get_base_script() != null:
+	if not _uses_standard_sampling():
 		var unfiltered: Array[int] = []
 		for index in range(particles.size()): unfiltered.append(index)
 		return unfiltered

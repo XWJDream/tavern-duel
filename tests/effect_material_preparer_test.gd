@@ -18,6 +18,8 @@ class MockGame extends Node:
  var native_damage
  var native_card_renderer
  var native_death
+ var native_screen_effects:Node
+ var world_canvas:Node2D
  var rng=RandomNumberGenerator.new()
 class NullAssets extends RefCounted:
  func material(_key:String)->Material:return null
@@ -62,9 +64,19 @@ func run():
  # Expanded queue uses 7 reachable damage prefab materials (not 5 legacy font
  # material records) and 2 real UberText material configurations.
  Preparer.extended=true
+ var combat_particle_texture_jobs:=0
+ if Preparer.ColorDomain.enabled():
+  for key in Preparer.COMBAT_PARTICLE_TEXTURES:
+   if not combat.texture_cache.has(key):combat_particle_texture_jobs+=1
  var expanded=Preparer.new();expanded.setup(game)
  var temporary:WeakRef=weakref(expanded._transmission)
- require(expanded.total==50,"extended 40 sources + 8 capture + 2 glyph tasks")
+ # Mobile preloads two area materials, three death materials and their portrait
+ # sampler, plus the two source textures used by combat particles.
+ var world_material_jobs:=5 if Preparer.ColorDomain.enabled() else 0
+ var world_shader_jobs:=6 if Preparer.ColorDomain.enabled() else 0
+ var portraits:Dictionary=game.native_death.assets.portrait_by_card
+ var portrait_jobs:=portraits.size()
+ require(portrait_jobs>0 and expanded.total==50+world_material_jobs+combat_particle_texture_jobs+portrait_jobs,"extended queue includes all source death portraits and both combat particle textures")
  require(expanded._transmission.get_child_count()==0 and not expanded._transmission.is_inside_tree(),"no transmission viewport or scene")
  var damage=game.native_damage
  var before_damage:Array=[damage.serial,damage.clock_seconds,damage.entries.duplicate(true),damage.events.duplicate(true),damage.history.duplicate(true),damage.dying.duplicate(true)]
@@ -81,7 +93,15 @@ func run():
  while not expanded.done and expanded_calls<100:
   var before:int=expanded.cursor;expanded.advance();expanded_calls+=1
   require(expanded.cursor==before+1,"extended one task per advance")
- require(expanded.done and expanded_calls==50,"extended bounded completion")
+ require(expanded.done and expanded_calls==50+world_shader_jobs+combat_particle_texture_jobs+portrait_jobs,"extended bounded completion")
+ require(expanded.prepared_death_portraits==portrait_jobs,"death portraits loaded during preparation")
+ for key in portraits.values():
+  var texture: Texture2D=game.native_death.assets.texture_cache.get(key)
+  require(texture!=null and texture.get_meta("original_texture_key","")==key,"death uses the prepared source texture and sampler metadata")
+ if Preparer.ColorDomain.enabled():
+  require(combat.texture_cache.has("cab-1c162886f5e4ea6804c80f2e68d53bbb:3312588331240777287"),"missile trail texture prepared")
+  require(combat.texture_cache.has("cab-572cbaceb2612afe464bd92ebbf0736a:7838077546576475677"),"combat rocks texture prepared")
+ require(expanded.prepared_world_shaders==world_shader_jobs,"world variants include the portrait sampler")
  require(expanded.prepared_sources==40 and expanded.prepared_glyphs==2 and expanded.prepared_captures==8,"extended source/glyph/capture counts")
  require(expanded.prepared_transmissions==42,"transmission sources and glyphs only")
  require(expanded.warnings.is_empty(),"extended actual assets available")
@@ -96,7 +116,7 @@ func run():
  Preparer.summon_enabled=true
  var summon_rng:int=game.native_summon.highlight_rng.state
  var summon_prep=Preparer.new();summon_prep.setup(game)
- require(summon_prep.summon_tasks==19 and summon_prep.total==69,"19 summon material tasks")
+ require(summon_prep.summon_tasks==19 and summon_prep.total==69+world_material_jobs,"19 additional summon material tasks")
  var summon_calls:int=0
  while not summon_prep.done and summon_calls<100:
   var before:int=summon_prep.cursor;summon_prep.advance();summon_calls+=1
@@ -137,6 +157,27 @@ func run():
   fail_open._jobs.append({"assets":nulls,"key":key,"identity":key,"kind":"source","capture_needed":false})
  fail_open.advance();require(not fail_open.done and fail_open.cursor==1,"null first item consumed")
  fail_open.advance();require(fail_open.done and fail_open.cursor==2 and fail_open.warnings.size()==2,"null jobs fail open")
+ Preparer.extended=true
+ game.world_canvas=Node2D.new();game.add_child(game.world_canvas)
+ var camera:=Camera3D.new();game.add_child(camera);camera.set_meta("native_phone_registered",true)
+ Preparer.SourceProjection.install(game,camera,Vector2(320,180),Vector2(320,180),Vector2.ZERO,{})
+ var screen:=preload("res://scripts/native_combat_screen_effects.gd").new()
+ game.native_screen_effects=screen;game.add_child(screen);screen.setup(game,combat)
+ var depth_prep:=Preparer.new();depth_prep.setup(game)
+ var planned_depth:=depth_prep._jobs.filter(func(job):return job.kind=="screen_depth_shader").size()
+ require(planned_depth==(3 if Preparer.ColorDomain.enabled() else 0),"depth queue selects the three measured shaders")
+ var planned_meshes:=depth_prep._jobs.filter(func(job):return job.kind=="death_mesh_layout").size()
+ require(planned_meshes==(4 if Preparer.ColorDomain.enabled() else 0),"debris queue selects the four measured meshes")
+ while not depth_prep.done:depth_prep.advance()
+ require(depth_prep.prepared_screen_depth_shaders==planned_depth and screen.depth_shaders.size()==planned_depth,"prepared depth variants belong to the live renderer")
+ require(depth_prep.prepared_debris_layouts==planned_meshes,"debris layouts complete during loading")
+ if planned_meshes>0:
+  for mesh_key in Preparer.DEATH_DEBRIS_MESHES:
+   var mesh: ArrayMesh=game.native_death.assets.geometry(mesh_key)
+   require(mesh.has_meta(Preparer.Particles.SHARED_MESH_PARTICLE_LAYOUT),"prepared layout belongs to the exact debris asset")
+ require(screen.graph==null and screen.depth_materials.is_empty() and screen.active_components.is_empty(),"depth preparation creates no effect graph or materials")
+ screen.clear();require(screen.depth_shaders.size()==planned_depth,"clearing the graph keeps prepared variants")
+ screen.dispose();require(screen.depth_shaders.is_empty(),"disposal releases prepared variants")
  print("EFFECT_MATERIAL_PREPARER_AUDIT ",JSON.stringify(prep.audit()))
  game.free()
  if not failed:print("EFFECT_MATERIAL_PREPARER_PASS bounded 41 jobs, one per advance, no RNG/nodes, null fail-open")

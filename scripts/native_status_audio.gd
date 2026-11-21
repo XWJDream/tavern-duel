@@ -10,6 +10,15 @@ func setup_status(owner_game: Node):
  manifest_path="res://assets/original_status_audio_v34/runtime_manifest.json"
  super.setup(get_node("/root/SoundManager"))
 
+func _plan_loading_streams() -> Array:
+ var jobs: Dictionary={}
+ var definitions: Dictionary=catalog.get("sound_defs",{})
+ var cards: Dictionary=catalog.get("cards",{})
+ for action in catalog.get("action_lookup",{}).values():
+  var events: Dictionary=cards.get(action.card_id,{}).get("events",{})
+  _queue_route_streams(events.get(action.event,{}),definitions,jobs)
+ return jobs.values()
+
 func _clip_problem(clip: Dictionary) -> String:
  var path: String=str(clip.get("path",""));var digest: String=str(clip.get("sha256",""))
  if not path.begins_with("res://assets/original_status_audio_v34/clips/") or path.contains(".."):return "clip_path_invalid"

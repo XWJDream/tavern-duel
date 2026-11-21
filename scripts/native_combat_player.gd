@@ -132,7 +132,7 @@ func advance(delta: float):
 		entry.age+=dt
 		if entry.kind=="attack":_advance_attack(entry)
 		elif entry.kind=="missile_replay":_advance_missile_replay(entry)
-		else:_advance_spell(entry)
+		else:_advance_spell(entry, dt > 0.0000001)
 	if is_instance_valid(effect_player):
 		effect_player.advance(dt);camera_offset+=effect_player.camera_offset
 
@@ -199,7 +199,7 @@ func prepare_spell(key: String,source: Vector2,side: int=0):
 
 func cancel_prepared_spell(instant: bool=false):
 	if prepared_spell.is_empty():return
-	effect_player.cancel_spell_start(prepared_spell.get("effect",{}),instant)
+	if is_instance_valid(effect_player):effect_player.cancel_spell_start(prepared_spell.get("effect",{}),instant)
 	prepared_spell={}
 
 func _take_prepared_spell(key: String,source: Vector2,side: int) -> Dictionary:
@@ -245,17 +245,21 @@ func _advance_missile_replay(entry: Dictionary):
 			if int(shot.index)==0:
 				if entry.on_launch.is_valid():entry.on_launch.call()
 				shot.start_effect=entry.start_effect;shot.start_action_time=entry.start_action_time
-				shot.defer_start_death=entry.shots.size()>1;effect_player.spell_launch(shot)
+				shot.defer_start_death=entry.shots.size()>1
+				if is_instance_valid(effect_player):effect_player.spell_launch(shot)
 				entry.start_effect=shot.get("start_effect",{})
 			else:
-				shot.missile_effect=effect_player._launch_missile(shot,shot.target,float(shot.route.flight))
+				if is_instance_valid(effect_player):
+					shot.missile_effect=effect_player._launch_missile(shot,shot.target,float(shot.route.flight))
 				game._spell_audio(entry.key,"launch",scope,{"event_token":"launch:"+str(shot.index),"skip_spawn_delay":true})
 			if int(shot.index)==entry.shots.size()-1:
 				game._spell_audio(entry.key,"release",entry.scope)
-				if entry.has("start_effect") and effect_player.effects.has(entry.start_effect):effect_player._start_event(entry.start_effect,"Death",entry.start_effect.age)
+				if is_instance_valid(effect_player) and effect_player.effects.has(entry.start_effect):
+					effect_player._start_event(entry.start_effect,"Death",entry.start_effect.age)
 			_emit(entry,"missile_launch_"+str(shot.index),shot.launch)
 		if not shot.arrived and float(entry.age)>=float(shot.arrival):
-			shot.arrived=true;effect_player.spell_impact(shot)
+			shot.arrived=true
+			if is_instance_valid(effect_player):effect_player.spell_impact(shot)
 			game._audio_hit_targets(entry.key,scope,[shot.target]);_emit(entry,"missile_arrival_"+str(shot.index),shot.arrival)
 		if not shot.hit and float(entry.age)>=float(shot.contact):
 			shot.hit=true;game.combat_replay.show_step(int(shot.index));_emit(entry,"visible_damage_"+str(shot.index),shot.contact)
@@ -267,14 +271,19 @@ func _advance_missile_replay(entry: Dictionary):
 		if entry.on_finished.is_valid():entry.on_finished.call()
 		_dispose(entry)
 
-func _advance_spell(entry: Dictionary):
+func _advance_spell(entry: Dictionary, particle_sample_follows: bool = false):
 	if entry.stage=="ready":
 		if float(entry.age)<float(entry.route.launch_delay):return
 		entry.stage="launch";_emit(entry,"launch",entry.route.launch_delay)
 		if entry.on_launch.is_valid():entry.on_launch.call()
-		effect_player.spell_launch(entry)
+		if is_instance_valid(effect_player):effect_player.spell_launch(entry)
 	if not bool(entry.get("impact_started",false)) and float(entry.age)>=float(entry.route.impact_time):
-		entry.impact_started=true;effect_player.spell_impact(entry)
+		entry.impact_started=true
+		# These impact routes use the final seek in this same advance.
+		if particle_sample_follows and entry.key in ["CS2_024", "CS2_029", "CS2_057", "EX1_302", "EX1_308"]:
+			entry._impact_particle_sample_follows = true
+		if is_instance_valid(effect_player):effect_player.spell_impact(entry)
+		entry.erase("_impact_particle_sample_follows")
 		if entry.get("on_visual_impact",Callable()).is_valid():entry.on_visual_impact.call()
 	if not entry.hit and float(entry.age)>=float(entry.route.hit_time):
 		entry.hit=true;entry.stage="impact";_emit(entry,"contact",entry.route.hit_time)

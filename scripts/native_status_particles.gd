@@ -6,7 +6,15 @@ var play_restarts:=0
 var clear_count:=0
 var authored_delay:=0.0
 const EdgeSampler=preload("res://scripts/native_status_edge_sampler.gd")
+const TAUNT_EMITTERS := [
+ "cab-69c88b234dfa427e02d1fcee9337ae34:2922334946158037561",
+ "cab-69c88b234dfa427e02d1fcee9337ae34:-2727159342162916807",
+]
 var edge_sampler
+func _uses_standard_sampling() -> bool:
+ # Neither taunt emitter uses the status adapter's frozen-hero edge sampler.
+ return get_script().resource_path == "res://scripts/native_status_particles.gd" and source_key in TAUNT_EMITTERS
+
 func _is_frozen_hero_edge() -> bool:
  return source_key==EdgeSampler.SYSTEM_KEY and int(raw.get("ShapeModule",{}).get("type",-1))==6 and int(raw.get("ShapeModule",{}).get("placementMode",-1))==1
 func _validate_used_fields() -> void:

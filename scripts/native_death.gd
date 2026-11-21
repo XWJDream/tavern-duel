@@ -2,6 +2,7 @@ extends Node
 ## Ordinary Actor SpellTable type5. Presentation consumes retained death records;
 ## it never damages, selects a target, removes a unit, or uses the rules RNG.
 const Assets=preload("res://scripts/native_death_assets.gd")
+const EMITTERS_PREPARED_PER_FRAME := 2
 var game: Node
 var assets=Assets.new()
 var effects: Node
@@ -26,6 +27,7 @@ func setup(owner_game: Node):
 func sync():
  effects.clock_seconds=float(game.native_damage.clock_seconds)
  _dispatch_voices()
+ var preparation_slots := EMITTERS_PREPARED_PER_FRAME
  for id in game.native_damage.dying:
   var retained: Dictionary=game.native_damage.dying[id]
   if not active.has(id):
@@ -38,6 +40,8 @@ func sync():
   var sample_started:int=Time.get_ticks_usec() if bool(game.get("profile_frame_stages")) else -1
   effects._sample(entry.effect)
   if sample_started>=0:_profile_death_row("sample",id,entry,sample_started)
+  if preparation_slots > 0:
+   preparation_slots -= effects.prepare_emitters(entry.effect, preparation_slots)
  for id in active.keys():
   if game.native_damage.dying.has(id):continue
   var entry: Dictionary=active[id]
@@ -50,6 +54,8 @@ func sync():
   var release_started:int=Time.get_ticks_usec() if bool(game.get("profile_frame_stages")) else -1
   _release(id,"actor_none_release")
   if release_started>=0:_profile_death_row("release",id,entry,release_started)
+ if active.is_empty() and not game.busy and not game.game_over and game.drag_index<0:
+  effects.prepare_death_scene()
 
 func _begin(record: Dictionary):
  var unit: Dictionary=record.unit

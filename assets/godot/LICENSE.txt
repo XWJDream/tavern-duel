@@ -1,0 +1,4 @@
+Godot Engine boot splash artwork by the Godot Engine contributors.
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Unmodified from https://github.com/godotengine/godot/blob/ed1daf0bf/main/splash.png

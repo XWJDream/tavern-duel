@@ -1,0 +1,90 @@
+[gd_scene load_steps=12 format=3]
+
+[sub_resource type="Gradient" id="Gradient_dust"]
+colors = PackedColorArray(1, 1, 1, 0.482353, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture_dust"]
+gradient = SubResource("Gradient_dust")
+
+[sub_resource type="Curve" id="Curve_dust"]
+_data = [Vector2(0, 0.268657), 0.0, 4.069, 0, 0, Vector2(0.0833752, 0.607929), 4.069, 0.998, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_dust"]
+curve = SubResource("Curve_dust")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_dust"]
+lifetime_randomness = 0.8
+spread = 180.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 1.0
+initial_velocity_max = 1.0
+angle_min = 0.0
+angle_max = 360.0
+damping_min = 0.65
+damping_max = 0.65
+scale_min = 0.1
+scale_max = 0.5
+scale_curve = SubResource("CurveTexture_dust")
+color_ramp = SubResource("GradientTexture_dust")
+
+[sub_resource type="Gradient" id="Gradient_frame"]
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture_frame"]
+gradient = SubResource("Gradient_frame")
+
+[sub_resource type="Curve" id="Curve_frame"]
+_data = [Vector2(0, 0.268657), 0.0, 7.621, 0, 0, Vector2(0.042559, 0.593004), 7.621, 0.816, 0, 0, Vector2(1, 0.880597), 0.0, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_frame"]
+curve = SubResource("Curve_frame")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_frame"]
+lifetime_randomness = 0.823529
+spread = 180.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 1.0
+initial_velocity_max = 1.0
+angle_min = 0.0
+angle_max = 360.0
+damping_min = 0.65
+damping_max = 0.65
+scale_min = 0.1
+scale_max = 0.5
+scale_curve = SubResource("CurveTexture_frame")
+color_ramp = SubResource("GradientTexture_frame")
+
+[sub_resource type="QuadMesh" id="QuadMesh_dust"]
+size = Vector2(1, 1)
+
+[node name="DeathDust" type="Node3D"]
+
+[node name="DebrisDust" type="GPUParticles3D" parent="."]
+visible = false
+cast_shadow = 0
+emitting = false
+amount = 32
+lifetime = 1.5
+fixed_fps = 60
+use_fixed_seed = true
+local_coords = true
+visibility_aabb = AABB(-8, -8, -8, 16, 16, 16)
+transform_align = 1
+process_material = SubResource("ParticleProcessMaterial_dust")
+draw_pass_1 = SubResource("QuadMesh_dust")
+
+[node name="FrameDust" type="GPUParticles3D" parent="."]
+visible = false
+cast_shadow = 0
+emitting = false
+amount = 32
+lifetime = 1.7
+fixed_fps = 60
+use_fixed_seed = true
+local_coords = true
+visibility_aabb = AABB(-8, -8, -8, 16, 16, 16)
+transform_align = 1
+process_material = SubResource("ParticleProcessMaterial_frame")
+draw_pass_1 = SubResource("QuadMesh_dust")

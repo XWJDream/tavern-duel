@@ -2,6 +2,7 @@ extends Node
 # Original TurnIndicator geometry/UV plus Unity-sampled font57 glyph atlas; Godot renderer, not original runtime.
 const BASE='res://assets/native_turn_banner/'
 const STAGE_SIZE=Vector2i(3200,1800)
+const COVERAGE_SIZE=Vector2i(1024,768)
 # Godot SubViewport requires at least 2 pixels per axis. Logical stage layout never shrinks.
 const IDLE_STAGE_SIZE=Vector2i(2,2)
 const SOURCE_PIXELS_PER_UNIT=900.0/.72
@@ -12,9 +13,9 @@ var text_targets=[]
 var layer_targets={}
 var banner_blend_targets={}
 var presentation_targets={}
+var cached_coverage:SubViewport
 var rays_mask_links=[]
 var shadow_materials=[]
-var shadow_background:SubViewport
 var display_active=false
 var timeline=preload("res://scripts/native_turn_timeline.gd").new()
 var fade_materials=[]
@@ -24,6 +25,7 @@ var burst
 var screen_sprite:Sprite2D
 var font
 var native_glyph_bundle={}
+var keep_color_target_allocated:bool=false
 func setup(_game):
  viewport=_new_stage_rt(true)
  var root=Node3D.new();root.scale.z=-1;viewport.add_child(root)
@@ -57,12 +59,23 @@ func setup(_game):
   rays=load('res://scripts/native_turn_rays.gd').new();rays.setup(viewport,root)
  if ResourceLoader.exists("res://scripts/native_turn_burst.gd"):
   burst=load("res://scripts/native_turn_burst.gd").new();burst.setup(viewport,root)
- _setup_shadow_background()
- _setup_banner_blend()
+ _setup_banner_blend(mi,cam)
+ # Keeping the HDR target on Metal avoids rebuilding its 3D attachments on
+ # each turn. The sprite samples it and the cached coverage directly.
+ keep_color_target_allocated=cached_coverage!=null and OS.has_feature("macos") and RenderingServer.get_current_rendering_method()=="mobile" and DisplayServer.get_name()!="headless"
  RenderingServer.frame_pre_draw.connect(_sync_mask_materials)
- screen_sprite=Sprite2D.new();screen_sprite.texture=presentation_targets.merged.get_texture();screen_sprite.position=Vector2(800,466);screen_sprite.scale=Vector2(.7,.7);screen_sprite.z_index=90;screen_sprite.visible=false
- var screen_material=ShaderMaterial.new();screen_material.shader=load(BASE+'shaders/banner_premul.gdshader');screen_sprite.material=screen_material;_game.world_canvas.add_child(screen_sprite)
- # Rays setup can enable its parent viewport. Finish setup with all six stage passes dormant.
+ screen_sprite=Sprite2D.new();screen_sprite.position=Vector2(800,466);screen_sprite.scale=Vector2(.7,.7);screen_sprite.z_index=90;screen_sprite.visible=false
+ var screen_material:=ShaderMaterial.new()
+ if keep_color_target_allocated:
+  screen_sprite.texture=viewport.get_texture()
+  screen_material.shader=preload("res://assets/native_turn_banner/shaders/banner_direct_premul.gdshader")
+  screen_material.set_shader_parameter("rgb_rt",viewport.get_texture())
+  screen_material.set_shader_parameter("mask_rt",cached_coverage.get_texture())
+ else:
+  screen_sprite.texture=get_presentation_texture()
+  screen_material.shader=preload("res://assets/native_turn_banner/shaders/banner_premul.gdshader")
+ screen_sprite.material=screen_material;_game.world_canvas.add_child(screen_sprite)
+ # Rays setup enables its parent viewport. All stage passes start dormant.
  _set_banner_redraw(false)
 
 func _process(_delta):
@@ -72,8 +85,27 @@ func _process(_delta):
 
  for target in text_targets:
   if frames==target.freeze_frame:target.viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
- # Text caches warm independently; animated full-stage passes exist at full size only while displayed.
-func get_texture():return banner_blend_targets.merged.get_texture() if not banner_blend_targets.is_empty() else null
+ # Text caches warm independently of the animated passes.
+func get_presentation_texture() -> Texture2D:
+ # Callers that need the composited texture request this before sampling it
+ # after a draw. The direct screen path needs only the two source textures.
+ if presentation_targets.is_empty():return null
+ var merged:SubViewport=presentation_targets.get("merged")
+ if merged==null:
+  merged=_merge_stage(presentation_targets.coverage)
+  presentation_targets.merged=merged
+  if display_active:_set_banner_redraw(true)
+ return merged.get_texture()
+
+func get_texture():
+ # The source framebuffer-alpha view is used for explicit readbacks.
+ if not is_instance_valid(viewport):return null
+ if banner_blend_targets.is_empty():
+  var mask := _build_mask_target(false)
+  var merged := _merge_stage(mask)
+  banner_blend_targets={'mask':mask,'merged':merged}
+  if display_active:_set_banner_redraw(true)
+ return banner_blend_targets.merged.get_texture()
 func get_audit():
  var result=audit.duplicate(true)
  result.rays=rays.get_audit() if is_instance_valid(rays) else {}
@@ -83,7 +115,10 @@ func get_audit():
  for target in _stage_targets():
   result.stage_targets.append({"id":target.get_instance_id(),"size":target.size,"update_mode":target.render_target_update_mode})
   result.stage_pixels+=target.size.x*target.size.y
- result.stage_lifecycle="Same ViewportTexture references; restore 3200x1800 before visible; hidden/disabled 2x2 while idle; GPU first-frame verification required"
+ result.stage_lifecycle="Animated targets restore 3200x1800 before display and release to 2x2 while hidden. Mobile coverage is drawn once at native pixel density."
+ if keep_color_target_allocated:
+  result.stage_lifecycle="Metal Mobile presents the retained 3200x1800 color and cached coverage directly. Requested readback targets release to 2x2 while hidden."
+ result.direct_presentation=keep_color_target_allocated
  result.timeline=timeline.get_audit();result.fade_semantics="recursive material _Color.a target, not final opacity"
  return result
 
@@ -126,7 +161,7 @@ func _build_text_layer(entry,canvas,scale_px):
  aa.set_shader_parameter('upper_color',_rgba(spec.m_GradientLowerColor));aa.set_shader_parameter('lower_color',_rgba(spec.m_GradientUpperColor));display.material=aa
  if spec.m_Shadow:_add_shadow(canvas,merged,spec,display.position,display.size,scale_px)
  canvas.add_child(display)
- audit.layers.append({'name':entry.name,'rt_size':rt_size,'font_size':57,'character_size':char_size,'resize_steps':steps,'outline_texels':spec.m_OutlineSize if spec.m_Outline else 0,'aa_amount':spec.m_AntiAliasAmount,'aa_edge':spec.m_AntiAliasEdge,'gradient_upper':spec.m_GradientUpperColor,'gradient_lower':spec.m_GradientLowerColor,'glyph_backend':'Unity6000.3.10f1 sampled CharacterInfo/atlas','font_sha256':native_glyph_bundle.sample.fontSha256,'shadow_status':'original Hidden/TextShadow eight-neighbor algebra, explicit pre-shadow scene RT, DstColor/OneMinusSrcAlpha; destination alpha unchanged' if spec.m_Shadow else 'disabled by source'})
+ audit.layers.append({'name':entry.name,'rt_size':rt_size,'font_size':57,'character_size':char_size,'resize_steps':steps,'outline_texels':spec.m_OutlineSize if spec.m_Outline else 0,'aa_amount':spec.m_AntiAliasAmount,'aa_edge':spec.m_AntiAliasEdge,'gradient_upper':spec.m_GradientUpperColor,'gradient_lower':spec.m_GradientLowerColor,'glyph_backend':'Unity6000.3.10f1 sampled CharacterInfo/atlas','font_sha256':native_glyph_bundle.sample.fontSha256,'shadow_status':'original Hidden/TextShadow eight-neighbor algebra, DstColor/OneMinusSrcAlpha; destination alpha unchanged' if spec.m_Shadow else 'disabled by source'})
 func _draw_glyph_source(target,material,rt_size,char_size,width,height):
  _draw_native_glyphs(target,material,rt_size,char_size,width)
 
@@ -192,20 +227,52 @@ func _draw_native_glyphs(target,material,rt_size,char_size,width):
   var quad=Polygon2D.new();quad.polygon=vertices;quad.uv=uv;quad.texture=native_glyph_bundle.atlas;quad.material=material;quad.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR;target.add_child(quad);pen+=g.advance
 func layer_height_for_native():return .05000000074505806
 
-func _setup_banner_blend():
- var mask=_new_stage_rt(true)
- for source_child in viewport.get_children():
-  var copy=source_child.duplicate();mask.add_child(copy);_mask_tree(copy)
- var merged=_new_stage_rt(false);var rect=ColorRect.new();rect.size=STAGE_SIZE;var material=ShaderMaterial.new();material.shader=load('res://assets/native_cards/source_alpha_merge.gdshader');material.set_shader_parameter('rgb_rt',viewport.get_texture());material.set_shader_parameter('mask_rt',mask.get_texture());rect.material=material;merged.add_child(rect)
- banner_blend_targets={'rgb':viewport,'mask':mask,'merged':merged}
- var coverage=_new_stage_rt(true)
- for source_child in viewport.get_children():
-  var copy=source_child.duplicate();coverage.add_child(copy);_mask_tree(copy,true)
- var output=_new_stage_rt(false);var output_rect=ColorRect.new();output_rect.size=STAGE_SIZE
- var output_material=ShaderMaterial.new();output_material.shader=load('res://assets/native_cards/source_alpha_merge.gdshader');output_material.set_shader_parameter('rgb_rt',viewport.get_texture());output_material.set_shader_parameter('mask_rt',coverage.get_texture());output_rect.material=output_material;output.add_child(output_rect)
- presentation_targets={'coverage':coverage,'merged':output}
+func _setup_banner_blend(base:MeshInstance3D,source_camera:Camera3D):
+ if preload("res://scripts/legacy_color_domain.gd").enabled():
+  cached_coverage=_build_cached_coverage(base,source_camera)
+ var coverage:=cached_coverage if cached_coverage!=null else _build_mask_target(true)
+ presentation_targets={'coverage':coverage}
  audit.presentation='Separate destination attenuation: opaque coverage1, AA source alpha, rays source alpha, additive particles zero attenuation. Framebuffer alpha retained independently.'
  audit.final_blend='per-pass replay: opaque One/Zero, rays One/OneMinus, text AA SrcAlpha/OneMinus; RGB retained including emissive zero-alpha; mask red merged as output alpha'
+
+func _build_cached_coverage(base:MeshInstance3D,source_camera:Camera3D)->SubViewport:
+ # The rays' source texture alpha is 1, so their clamped coverage is zero.
+ # Glyph coverage lies inside the opaque base, and the burst only adds RGB.
+ # The full animated color pass still draws all four layers.
+ var mask:=_new_stage_rt(true) as SubViewport
+ mask.size=COVERAGE_SIZE
+ var camera:=source_camera.duplicate() as Camera3D
+ camera.size=float(COVERAGE_SIZE.x)/SOURCE_PIXELS_PER_UNIT
+ mask.add_child(camera)
+ camera.make_current()
+ var opaque:=MeshInstance3D.new()
+ opaque.mesh=base.mesh
+ opaque.transform=base.get_parent_node_3d().transform*base.transform
+ opaque.material_override=_mask_material(base.material_override,true)
+ mask.add_child(opaque)
+ mask.render_target_update_mode=SubViewport.UPDATE_ONCE
+ return mask
+
+func _build_mask_target(coverage:bool) -> SubViewport:
+ var mask := _new_stage_rt(true) as SubViewport
+ for source_child in viewport.get_children():
+  var copy=source_child.duplicate()
+  mask.add_child(copy)
+  _mask_tree(copy,coverage)
+ return mask
+
+func _merge_stage(mask:SubViewport) -> SubViewport:
+ var output := _new_stage_rt(false) as SubViewport
+ var rect := ColorRect.new()
+ rect.size=STAGE_SIZE
+ var material := ShaderMaterial.new()
+ material.shader=preload("res://assets/native_turn_banner/shaders/cached_coverage_merge.gdshader") if mask==cached_coverage else load('res://assets/native_cards/source_alpha_merge.gdshader')
+ material.set_shader_parameter('rgb_rt',viewport.get_texture())
+ material.set_shader_parameter('mask_rt',mask.get_texture())
+ rect.material=material
+ output.add_child(rect)
+ return output
+
 func _mask_tree(node,coverage=false):
  node.set_process(false)
  if node is CanvasItem and node.get_meta("source_shadow",false):node.visible=false;return
@@ -245,6 +312,7 @@ func _mask_material(source,coverage=false):
  return material
 
 func _sync_mask_materials():
+ if not display_active:return
  for pair in rays_mask_links:
   if is_instance_valid(pair.source) and is_instance_valid(pair.mask):
    pair.mask.set_shader_parameter('elapsed_seconds',pair.source.get_shader_parameter('elapsed_seconds'))
@@ -259,11 +327,29 @@ func _add_shadow(canvas,merged,spec,position,size,scale_px):
  # Shadow is a child of the plane, whose non-widget rotation is Rx(-90):
  # banner XY=(-offset,-offset), therefore screen XY=(-offset,+offset).
  shadow.position=position+Vector2(-float(spec.m_ShadowOffset)*.01,float(spec.m_ShadowOffset)*.01)*scale_px
- var material=ShaderMaterial.new();material.shader=load(BASE+'shaders/source_text_shadow.gdshader');material.set_shader_parameter('shadow_offset',Vector2.ONE/Vector2(merged.size)*float(spec.m_ShadowBlur));material.set_shader_parameter('shadow_color',_rgba(spec.m_ShadowColor));shadow.material=material;shadow_materials.append(material);shadow.set_meta('source_shadow',true);canvas.add_child(shadow)
+ var material=ShaderMaterial.new()
+ if preload("res://scripts/legacy_color_domain.gd").enabled():
+  material.shader=preload("res://assets/native_turn_banner/shaders/source_text_shadow_multiply.gdshader")
+ else:
+  # Compatibility reads the 3D result before any glyphs.
+  var copy := BackBufferCopy.new()
+  copy.copy_mode=BackBufferCopy.COPY_MODE_RECT
+  copy.rect=Rect2(shadow.position,shadow.size).grow(2.0)
+  copy.set_meta(&"source_shadow",true)
+  canvas.add_child(copy)
+  canvas.move_child(copy,0)
+  material.shader=load(BASE+'shaders/source_text_shadow.gdshader')
+  material.set_shader_parameter('use_stage_backbuffer',true)
+ material.set_shader_parameter('shadow_offset',Vector2.ONE/Vector2(merged.size)*float(spec.m_ShadowBlur))
+ material.set_shader_parameter('shadow_color',_rgba(spec.m_ShadowColor))
+ shadow.material=material
+ shadow_materials.append(material)
+ shadow.set_meta(&"source_shadow",true)
+ canvas.add_child(shadow)
 
 func _stage_targets() -> Array:
  var targets:Array=[]
- if is_instance_valid(shadow_background):targets.append(shadow_background)
+ if is_instance_valid(viewport):targets.append(viewport)
  for target in banner_blend_targets.values():
   if is_instance_valid(target):targets.append(target)
  for target in presentation_targets.values():
@@ -272,20 +358,12 @@ func _stage_targets() -> Array:
 
 func _set_banner_redraw(active:bool):
  var targets=_stage_targets()
+ if cached_coverage!=null:targets.erase(cached_coverage)
  # Resize every dependency before enabling any pass. No object or material is recreated.
  if not active:
   for target in targets:target.render_target_update_mode=SubViewport.UPDATE_DISABLED
- for target in targets:target.size=STAGE_SIZE if active else IDLE_STAGE_SIZE
+ for target in targets:
+  var keep_allocated:bool=keep_color_target_allocated and target==viewport
+  target.size=STAGE_SIZE if active or keep_allocated else IDLE_STAGE_SIZE
  if active:
   for target in targets:target.render_target_update_mode=SubViewport.UPDATE_ALWAYS
-
-func _setup_shadow_background():
- if shadow_materials.is_empty():return
- shadow_background=_new_stage_rt(true)
- for source_child in viewport.get_children():
-  if source_child is CanvasLayer:continue
-  var copy=source_child.duplicate();shadow_background.add_child(copy);_disable_process_tree(copy)
- for material in shadow_materials:material.set_shader_parameter('destination_texture',shadow_background.get_texture())
-func _disable_process_tree(node):
- node.set_process(false)
- for child in node.get_children():_disable_process_tree(child)

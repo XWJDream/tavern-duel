@@ -164,6 +164,7 @@ func _build_state(state,dynamic=false):
   for i in range(0,ix.size(),3):
    var h=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=h
   a[Mesh.ARRAY_INDEX]=ix;mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
+ mesh.set_meta("immutable_source_mesh", true)
  var shader=Shader.new();shader.code='shader_type spatial;\n#include "res://shaders/legacy_color_domain.gdshaderinc"\nrender_mode unshaded,cull_back,depth_draw_opaque,fog_disabled; uniform sampler2D source_tex:LEGACY_SOURCE_COLOR filter_linear,repeat_enable; uniform vec2 source_offset; vec3 inv(vec3 c){\n#if CURRENT_RENDERER == RENDERER_MOBILE\n return clamp(c, vec3(0.0), vec3(1.0)); // Encoded legacy arithmetic, transported by the paired HDR viewport.\n#else\nvec3 target=pow((c+vec3(.055))/1.055,vec3(2.4));vec3 lo=vec3(0);vec3 hi=vec3(1);for(int i=0;i<20;i++){vec3 m=(lo+hi)*.5;vec3 y=m*(m*(m*.305306011+.682171111)+.012522878);vec3 t=step(y,target);lo=mix(lo,m,t);hi=mix(m,hi,t);}return mix((lo+hi)*.5,vec3(0),lessThanEqual(c,vec3(0)));\n#endif\n}void fragment(){ALBEDO=inv(texture(source_tex,UV+source_offset).rgb);}'
  var mat=ShaderMaterial.new();mat.shader=shader;mat.set_shader_parameter('source_tex',load(BASE+'Board_EndTurnButton.png'));mat.set_shader_parameter('source_offset',Vector2(offset.x,-offset.y))
  var mi=MeshInstance3D.new();mi.mesh=mesh;mi.material_override=mat;mesh_node.add_child(mi)

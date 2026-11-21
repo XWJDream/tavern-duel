@@ -80,6 +80,9 @@ func _stream(clip_name: String) -> AudioStream:
 	if stream != null: _streams[clip_name] = stream
 	return stream
 
+func prepare_stream(clip_name: String) -> void:
+	_stream(clip_name)
+
 func _play(route: Dictionary, record: Dictionary):
 	if not is_instance_valid(manager): record.status="manager_unavailable"; return
 	var bus = str(route.get("bus","SFX"))

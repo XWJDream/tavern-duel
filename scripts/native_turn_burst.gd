@@ -27,6 +27,7 @@ func restart(seed:int=-1):
  seed_value=seed if seed>=0 else int(Time.get_ticks_usec())
  var rng=RandomNumberGenerator.new();rng.seed=seed_value
  particles.clear();elapsed_seconds=0.0;active=true
+ if material:material.set_shader_parameter('elapsed_seconds',elapsed_seconds)
  var init=raw.InitialModule
  for i in range(int(raw.EmissionModule.m_Bursts[0].countCurve.scalar)):
   var vi=rng.randi_range(0,source.positions.size()-1)
@@ -38,14 +39,17 @@ func restart(seed:int=-1):
   var tint=Color.WHITE
   if source.colors!=null and source.colors.size()>vi:
    var c=source.colors[vi];tint=Color(c[0],c[1],c[2],c[3])
-  particles.append({'spawn':spawn,'velocity0':velocity,'animated_velocity':animated_velocity,'life':_random_constant(init.startLifetime,rng),'size':_random_constant(init.startSize,rng),'size_mix':rng.randf(),'limit':_random_constant(raw.ClampVelocityModule.magnitude,rng),'color':tint,'vertex':vi})
+  particles.append({'spawn':spawn,'velocity0':velocity,'animated_velocity':animated_velocity,
+   'completed_steps':0,'step_position':spawn,'step_velocity':velocity,'life':_random_constant(init.startLifetime,rng),'size':_random_constant(init.startSize,rng),'size_mix':rng.randf(),'limit':_random_constant(raw.ClampVelocityModule.magnitude,rng),'color':tint,'vertex':vi})
  audit.seed=seed_value;_rebuild()
 func _random_constant(c:Dictionary,rng:RandomNumberGenerator)->float:
  return rng.randf_range(float(c.minScalar),float(c.scalar)) if int(c.minMaxState)==3 else float(c.scalar)
 func advance(delta:float):
  if active:set_elapsed(elapsed_seconds+maxf(delta,0.0))
 func set_elapsed(time:float):
- elapsed_seconds=maxf(time,0.0)
+ var next_time := maxf(time,0.0)
+ if next_time==elapsed_seconds:return
+ elapsed_seconds=next_time
  if material:material.set_shader_parameter('elapsed_seconds',elapsed_seconds)
  active=elapsed_seconds<1.0 and not particles.is_empty();_rebuild()
 func cancel():
@@ -60,28 +64,51 @@ func _curve(keys:Array,t:float)->float:
    var h=float(b.time)-float(a.time);var u=(t-float(a.time))/h
    return (2*u*u*u-3*u*u+1)*float(a.value)+(u*u*u-2*u*u+u)*h*float(a.outSlope)+(-2*u*u*u+3*u*u)*float(b.value)+(u*u*u-u*u)*h*float(b.inSlope)
  return 0.0
-func _position_at(p:Dictionary,t:float)->Vector3:
- # Recompute from spawn so seek and the three shared render passes never diverge.
- var pos:Vector3=p.spawn;var persistent_velocity:Vector3=p.velocity0;var left=t
- while left>0.0000001:
-  var dt=minf(SOLVER_STEP,left)
-  # Unity documents animatedVelocity as recomputed every frame, separate from StartSpeed.
-  var animated_velocity:Vector3=p.animated_velocity
-  var vel=persistent_velocity+animated_velocity
-  var speed=vel.length()
-  if speed>float(p.limit):
-   var excess=(speed-float(p.limit))*pow(1.0-float(raw.ClampVelocityModule.dampen),dt/SOLVER_STEP)
-   vel=vel.normalized()*(float(p.limit)+excess)
-  pos+=vel*dt
-  # Explicit compatibility policy: store correction in persistent channel, not the animated value.
-  # Native LimitVelocity writeback channel and timestep law remain unverified.
-  persistent_velocity=vel-animated_velocity
-  left-=dt
- return pos
+func _damped_velocity(persistent:Vector3, animated:Vector3, limit:float, damping:float) -> Vector3:
+ var velocity := persistent+animated
+ var speed := velocity.length()
+ if speed>limit:
+  var excess := (speed-limit)*damping
+  return velocity.normalized()*(limit+excess)
+ return velocity
+
+func _position_at(p:Dictionary, full_steps:int, tail:float, full_damping:float, tail_damping:float) -> Vector3:
+ # Cache whole steps only. Fractional samples and backward seeks keep the
+ # same integration boundaries as sampling afresh from the spawn.
+ if full_steps<int(p.completed_steps):
+  p.completed_steps=0
+  p.step_position=p.spawn
+  p.step_velocity=p.velocity0
+ var position:Vector3=p.step_position
+ var persistent:Vector3=p.step_velocity
+ var animated:Vector3=p.animated_velocity
+ var limit:float=float(p.limit)
+ if full_steps>int(p.completed_steps):
+  for _step in range(int(p.completed_steps),full_steps):
+   var velocity := _damped_velocity(persistent,animated,limit,full_damping)
+   position+=velocity*SOLVER_STEP
+   persistent=velocity-animated
+  p.completed_steps=full_steps
+  p.step_position=position
+  p.step_velocity=persistent
+ if tail>0.0:
+  position+=_damped_velocity(persistent,animated,limit,tail_damping)*tail
+ return position
+
 func _rebuild():
- mesh.clear_surfaces()
- var vertices=PackedVector3Array();var uvs=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
+ if mesh.get_surface_count()>0:mesh.clear_surfaces()
  if not active:return
+ var vertices=PackedVector3Array();var uvs=PackedVector2Array();var colors=PackedColorArray();var indices=PackedInt32Array()
+ var full_steps := 0
+ var tail:float=elapsed_seconds
+ # Repeated subtraction matches the old seek at values close to a step.
+ while tail>=SOLVER_STEP:
+  full_steps+=1
+  tail-=SOLVER_STEP
+ if tail<=0.0000001:tail=0.0
+ var damping_base := 1.0-float(raw.ClampVelocityModule.dampen)
+ var full_damping := pow(damping_base,1.0)
+ var tail_damping := pow(damping_base,tail/SOLVER_STEP)
  var curve=raw.SizeModule.curve
  # Render-target padding must not enlarge particles. Keep original application logical
  # camera width .72 at 900x500 => logical height .4; source maxParticleSize .5 => .2.
@@ -92,7 +119,7 @@ func _rebuild():
   var age=elapsed_seconds/float(p.life)
   var size=float(p.size)*lerpf(_curve(curve.minCurve.m_Curve,age),_curve(curve.maxCurve.m_Curve,age),float(p.size_mix))
   size=minf(maxf(size,0.0),max_size)
-  var center=_position_at(p,elapsed_seconds);var tint:Color=p.color;tint.a*=1.0-age
+  var center=_position_at(p,full_steps,tail,full_damping,tail_damping);var tint:Color=p.color;tint.a*=1.0-age
   var start=vertices.size();var half=size*.5
   for offset in [Vector3(-half,-half,0),Vector3(-half,half,0),Vector3(half,half,0),Vector3(half,-half,0)]:
    vertices.append(center+offset);colors.append(tint)

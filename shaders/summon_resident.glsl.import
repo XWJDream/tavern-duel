@@ -11,3 +11,4 @@ source_file="res://shaders/summon_resident.glsl"
 dest_files=["res://.godot/imported/summon_resident.glsl-934cd3e81ed0cfb52c17638766657550.res"]
 
 [params]
+

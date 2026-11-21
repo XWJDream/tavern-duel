@@ -3,6 +3,7 @@ extends "res://scripts/native_opening_highlight.gd"
 ## This adapter does not replace the still-unported card movement/DragRotator.
 const HAND_SHADER=preload("res://shaders/native_hand_highlight.gdshader")
 var spatial_geometry:Dictionary={}
+var _shader_uniforms: Dictionary={}
 func setup(host):
  super.setup(host)
  source_materials=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/hand_highlight_materials.json"))
@@ -28,14 +29,25 @@ func state_for(card:Dictionary,index:int)->int:
  return 7 if index==game.hover_card and game.is_pointer_hover_allowed() else 6
 func sync_piece(piece:Dictionary,card:Dictionary,index:int,preview:bool):
  var state=1 if preview else state_for(card,index)
- if piece.has("source_highlight"):piece.source_highlight.visible=false
  if state==1:
+  if piece.has("source_highlight"):piece.source_highlight.hide()
   audit[str(index)]={"state":1,"material":"","backend":"source idle disables selection"}
   return
  var renderer=game.native_card_renderer
  var kind="minion_in_hand" if game.definitions[card.key].kind=="minion" else "spell_in_hand"
  var shape=card_geometry(renderer,kind)
- if shape.is_empty():return
+ if shape.is_empty():
+  if piece.has("source_highlight"):piece.source_highlight.hide()
+  return
+ var record=evidence[kind].highlight_state_component
+ var key=""
+ for i in record.data.m_HighlightStates.size():
+  if int(record.data.m_HighlightStates[i].m_StateType)==state:key=record.refs.get("/m_HighlightStates/%d/m_Material"%i,"");break
+ var mask=record.refs.get("/m_StaticSilouetteTexture","")
+ var mask_texture: Texture2D=renderer.textures.get(mask)
+ if not source_materials.has(key) or mask_texture==null:
+  if piece.has("source_highlight"):piece.source_highlight.hide()
+  return
  if not spatial_geometry.has(kind):
   var arrays=shape.mesh.surface_get_arrays(0)
   var verts=PackedVector3Array()
@@ -47,26 +59,24 @@ func sync_piece(piece:Dictionary,card:Dictionary,index:int,preview:bool):
   var glow=MeshInstance3D.new();glow.name="OriginalHandSelection";piece.root.add_child(glow)
   var mat=ShaderMaterial.new();mat.shader=HAND_SHADER;glow.material_override=mat
   piece.source_highlight=glow;piece.highlight_seed=seed_rng.randf()
+  mat.set_shader_parameter("_Seed",piece.highlight_seed)
  var glow:MeshInstance3D=piece.source_highlight
- glow.mesh=spatial_geometry[kind]
- var record=evidence[kind].highlight_state_component
- var key=""
- for i in record.data.m_HighlightStates.size():
-  if int(record.data.m_HighlightStates[i].m_StateType)==state:key=record.refs.get("/m_HighlightStates/%d/m_Material"%i,"");break
- if not source_materials.has(key):return
- var mask=record.refs.get("/m_StaticSilouetteTexture","")
- if not renderer.textures.has(mask):return
+ if glow.mesh!=spatial_geometry[kind]:glow.mesh=spatial_geometry[kind]
  var mat:ShaderMaterial=glow.material_override
- var uniforms={}
- for u in HAND_SHADER.get_shader_uniform_list():uniforms[u.name]=true
- var md=source_materials[key]
- for f in md.floats:
-  if uniforms.has(f.name):mat.set_shader_parameter(f.name,float(f.value))
- for c in md.colors:
-  if uniforms.has(c.name):mat.set_shader_parameter(c.name,renderer.col(c.value))
- for t in md.textures:
-  if uniforms.has(t.name) and renderer.textures.has(t.key):mat.set_shader_parameter(t.name,renderer.textures[t.key])
- mat.set_shader_parameter("_MainTex",renderer.textures[mask]);mat.set_shader_parameter("_Seed",piece.highlight_seed)
+ var binding := [key,mask_texture,renderer.get_instance_id()]
+ if piece.get("highlight_binding")!=binding:
+  if _shader_uniforms.is_empty():
+   for uniform in HAND_SHADER.get_shader_uniform_list():_shader_uniforms[uniform.name]=true
+  var source: Dictionary=source_materials[key]
+  for item in source.floats:
+   if _shader_uniforms.has(item.name):mat.set_shader_parameter(item.name,float(item.value))
+  for item in source.colors:
+   if _shader_uniforms.has(item.name):mat.set_shader_parameter(item.name,renderer.col(item.value))
+  for item in source.textures:
+   if _shader_uniforms.has(item.name) and renderer.textures.has(item.key):
+    mat.set_shader_parameter(item.name,renderer.textures[item.key])
+  mat.set_shader_parameter("_MainTex",mask_texture)
+  piece.highlight_binding=binding
  mat.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
  glow.visible=true
  audit[str(index)]={"state":state,"material":key,"mask":mask,"mesh":shape.source_mesh,"backend":"original selection geometry and assets; Godot spatial shader adapter"}

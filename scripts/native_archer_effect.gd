@@ -27,11 +27,14 @@ func get_prepared_pool():
 	return prepared_pool
 
 func _take_prepared_scene(root_key:String)->Dictionary:
+	var spell_scene:Dictionary=super._take_prepared_scene(root_key)
+	if not spell_scene.is_empty():return spell_scene
 	if not PreparedPool.available():return {}
 	return get_prepared_pool().take(root_key)
 
 func _exit_tree():
 	if prepared_pool!=null:prepared_pool.dispose()
+	super._exit_tree()
 
 func play_archer(unit:Dictionary,target:Dictionary,audio_scope:String="",on_impact:Callable=Callable(),on_complete:Callable=Callable(),on_cancel:Callable=Callable())->int:
 

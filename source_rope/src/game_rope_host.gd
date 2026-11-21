@@ -18,6 +18,9 @@ var releasing:=false
 var release_complete:=false
 func setup(host):game=host
 func enabled()->bool:return bool(ProjectSettings.get_setting('native_rope/enabled',false))
+func prepare_for_loading()->bool:
+ # Report only new work so the loader can yield after construction.
+ return not is_instance_valid(session) and _ensure_session()
 func _ensure_session()->bool:
  if releasing or not enabled():return false
  if is_instance_valid(session):return true

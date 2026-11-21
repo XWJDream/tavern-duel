@@ -6,9 +6,103 @@ const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "ColorModule", "UVModule", "VelocityModule", "ClampVelocityModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]
 const ColorSampler = preload("res://scripts/particle_color_sampler.gd")
+const BillboardBounds = preload("res://scripts/particle_billboard_size_bound.gd")
 const WorkerJob = preload("res://scripts/particle_worker_job.gd")
 const WorkerKernel = preload("res://scripts/particle_kernel_board.gd")
 const ForceKernel = preload("res://scripts/particle_kernel_board_force.gd")
+const ParallelBillboards = preload("res://scripts/particle_parallel_billboards.gd")
+
+class BoardBillboardBatch extends RefCounted:
+	var draw := ParallelBillboards.new()
+	var chunk := ParallelBillboards.Chunk.new()
+	var projection := ParticleScreenProjection.new()
+	var kernel: RefCounted
+	var particles: Array
+	var indices: Array[int] = []
+	var states: Array[Dictionary] = []
+	var local_scale: Vector3
+	var task: int
+	var clamped: int
+
+	func run() -> void:
+		chunk.complete = false
+		chunk.collision_hits = 0
+		chunk.clamp_slots.clear()
+		chunk.clamp_axes.clear()
+		clamped = 0
+		states.resize(indices.size())
+		for i in indices.size():
+			var particle: Dictionary = particles[indices[i]]
+			states[i] = kernel._particle_state(particle, draw.time - float(particle.birth))
+		draw.build_chunk(chunk, 0, indices.size(), particles, indices, states)
+		for i in chunk.clamp_slots.size():
+			var center := chunk.clamp_axes[i * 3]
+			var x := chunk.clamp_axes[i * 3 + 1]
+			var y := chunk.clamp_axes[i * 3 + 2]
+			var factor := projection.scale_quad(center, x, y)
+			if not is_equal_approx(factor, 1.0): clamped += 1
+			chunk.write_quad(chunk.clamp_slots[i], center, x * factor, y * factor)
+
+class ParticleScreenProjection extends RefCounted:
+	var view_origin: Vector3
+	var view_basis: Basis
+	var projection: Projection
+	var viewport_size: Vector2
+	var camera_origin: Vector3
+	var camera_z: Vector3
+	var camera_back: Vector3
+	var near_clip: float
+	var min_size: float
+	var max_size: float
+
+	func capture(camera: Camera3D, renderer: Dictionary) -> void:
+		var pose := camera.get_camera_transform()
+		view_origin = pose.origin
+		view_basis = pose.basis.transposed()
+		projection = camera.get_camera_projection()
+		viewport_size = camera.get_viewport().get_visible_rect().size
+		var global_pose := camera.global_transform
+		camera_origin = global_pose.origin
+		camera_z = global_pose.basis.z
+		camera_back = camera_z.normalized()
+		near_clip = camera.near
+		min_size = maxf(0.0, float(renderer.get("m_MinParticleSize", 0.0)))
+		max_size = maxf(min_size, float(renderer.get("m_MaxParticleSize", INF)))
+
+	func _project(point: Vector3) -> Vector2:
+		# Match Camera3D.unproject_position's transform and rounding order.
+		var local := view_basis * (point - view_origin)
+		var clip := projection * Vector4(local.x, local.y, local.z, 1.0)
+		if clip.w == 0.0: return Vector2.ZERO
+		var ndc := Vector3(clip.x, clip.y, clip.z) / clip.w
+		return Vector2((ndc.x * 0.5 + 0.5) * viewport_size.x, (-ndc.y * 0.5 + 0.5) * viewport_size.y)
+
+	func _fraction(center: Vector3, x: Vector3, y: Vector3) -> float:
+		var a := _project(center + (-x + y))
+		var b := _project(center + (x + y))
+		var c := _project(center + (x - y))
+		var d := _project(center + (-x - y))
+		var extent := (a.max(b).max(c).max(d) - a.min(b).min(c).min(d)) / viewport_size
+		return maxf(extent.x, extent.y)
+
+	func scale_quad(center: Vector3, x: Vector3, y: Vector3) -> float:
+		if viewport_size.x <= 0.0 or viewport_size.y <= 0.0: return 1.0
+		if -camera_back.dot(center - camera_origin) < near_clip: return 1.0
+		var fraction := _fraction(center, x, y)
+		if fraction <= EPSILON: return 1.0
+		var target := clampf(fraction, min_size, max_size)
+		if is_equal_approx(target, fraction): return 1.0
+		var scale := target / fraction
+		if absf(camera_z.dot(x)) + absf(camera_z.dot(y)) > EPSILON:
+			var low := 0.0
+			var high := maxf(1.0, scale * 2.0)
+			for iteration in 18:
+				var middle := (low + high) * 0.5
+				if _fraction(center, x * middle, y * middle) > target: high = middle
+				else: low = middle
+			scale = (low + high) * 0.5
+		return scale
+
 var _candidate_indices: Array[int] = []
 var _candidate_source: Array = []
 var _candidate_seen: int = 0
@@ -739,6 +833,9 @@ func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
 # Diagnostic switch for same-process equivalence/performance tests only.
 var frame_draw_snapshot_enabled:bool=true
 var _quad_index_cache:=PackedInt32Array()
+var _batch_topology: ParallelBillboards.Topology
+var _board_billboard_batch: BoardBillboardBatch
+
 func _quad_indices(count:int)->PackedInt32Array:
 	if _quad_index_cache.size()!=count*6:
 		_quad_index_cache.resize(count*6)
@@ -749,12 +846,16 @@ func _quad_indices(count:int)->PackedInt32Array:
 	return _quad_index_cache
 
 func seek(seconds: float) -> void:
+	var sample := _advance_for_seek(seconds)
+	if not sample.is_empty(): _draw_seek(sample[0], sample[1], sample[2])
+
+func _advance_for_seek(seconds: float) -> Array:
 	elapsed_seconds = maxf(seconds, 0.0)
 	# The wrapper is not the original emitter GO. Destroying that GO must also
 	# destroy its particles, unlike an explicit StopEmitting action.
 	if source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
 		source_destroy()
-		return
+		return []
 	var now := _to_sim_time(elapsed_seconds)
 	var frame := _emitter_transform()
 	var local_scale := _emitter_scale()
@@ -766,8 +867,93 @@ func seek(seconds: float) -> void:
 		_emit_until(now, frame, local_scale)
 		simulation_time = now; last_emitter = frame; last_local_scale = local_scale; last_wall_seconds = elapsed_seconds
 	_update_subemitters(now)
+	return [now, frame, local_scale]
+
+func begin_billboard_seek(seconds: float, overlaps_game: bool) -> BoardBillboardBatch:
+	var mode := int(source_renderer.get("m_RenderMode", 0))
+	var minimum_count := 20
+	if overlaps_game: minimum_count = 6 if mode == 0 else 12
+	var uv: Dictionary = raw.get("UVModule", {})
+	if particles.size() < minimum_count or not frame_draw_snapshot_enabled or (mode != 2 and not (overlaps_game and mode == 0)) \
+			or int(raw.get("moveWithTransform", 0)) != 0 or not subemitter_templates.is_empty() \
+			or bool(uv.get("enabled", false)) or float(uv.get("flipU", 0.0)) > 0.0 or float(uv.get("flipV", 0.0)) > 0.0 \
+			or not (_can_constant_step() or _can_random_force_step()):
+		seek(seconds)
+		return null
+	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var bound := BillboardBounds.build(camera, source_renderer)
+	if bound == null:
+		seek(seconds)
+		return null
+	var sample := _advance_for_seek(seconds)
+	if sample.is_empty(): return null
+	var now: float = sample[0]
+	_collect_worker_indices(now)
+	if _worker_indices.size() < minimum_count:
+		_draw_seek(now, sample[1], sample[2])
+		return null
+	# The board controller finishes one batch before scheduling the next.
+	if _board_billboard_batch == null:
+		_board_billboard_batch = BoardBillboardBatch.new()
+		_board_billboard_batch.kernel = _new_worker_kernel()
+	var job := _board_billboard_batch
+	var draw := job.draw
+	draw.time = now
+	draw.frame = sample[1]
+	job.local_scale = sample[2]
+	draw.motion = _motion_basis(draw.frame, job.local_scale)
+	draw.scale_x = draw.motion.x.length()
+	draw.horizontal = mode == 2
+	if draw.horizontal:
+		draw.scale_y = draw.motion.z.length()
+		draw.right = compatibility_basis.x.normalized()
+		draw.up = compatibility_basis.z.normalized()
+	else:
+		draw.scale_y = draw.motion.y.length()
+		draw.right = (capture_camera_right if capture_camera_right.length_squared() > 0.0 else camera.global_basis.x).normalized()
+		draw.up = (capture_camera_up if capture_camera_up.length_squared() > 0.0 else camera.global_basis.y).normalized()
+	draw.normal = draw.right.cross(draw.up).normalized()
+	draw.screen_bound = bound
+	var size: Dictionary = raw.get("SizeModule", {})
+	if draw.size_sampler == null and bool(size.get("enabled", false)):
+		draw.size_sampler = preload("res://scripts/particle_size_sampler.gd").new()
+		draw.size_sampler.setup(size.curve, Curves)
+	var color: Dictionary = raw.get("ColorModule", {})
+	if draw.color_sampler == null and bool(color.get("enabled", false)):
+		draw.color_sampler = ColorSampler.new()
+		draw.color_sampler.setup(color.gradient, Curves)
+	draw.flip_u = float(uv.get("flipU", 0.0))
+	draw.flip_v = float(uv.get("flipV", 0.0))
+	job.projection.capture(camera, source_renderer)
+	job.kernel.source_gravity = source_gravity
+	job.kernel.compatibility_basis = compatibility_basis
+	job.particles = particles
+	job.indices.assign(_worker_indices)
+	if source_sort_mode and int(source_renderer.get("m_SortMode", 0)) == 2: job.indices.reverse()
+	# The board host joins before reading these particles or changing this emitter.
+	job.task = WorkerThreadPool.add_task(job.run, true, "Board particle batch")
+	return job
+
+func finish_billboard_seek(job: BoardBillboardBatch) -> void:
+	WorkerThreadPool.wait_for_task_completion(job.task)
+	job.particles = []
+	var draw := job.draw
+	if not job.chunk.complete:
+		_draw_seek(draw.time, draw.frame, job.local_scale)
+		return
+	screen_size_clamped = job.clamped
+	live_count = job.indices.size()
+	collision_count = job.chunk.collision_hits
+	_update_draw_state(draw.time)
+	if _batch_topology == null: _batch_topology = ParallelBillboards.Topology.new()
+	var arrays := draw.surface_arrays([job.chunk], _batch_topology, live_count)
+	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3) -> void:
 	_prepare_worker_states(now)
-	mesh.clear_surfaces()
+	if mesh.get_surface_count() > 0:
+		mesh.clear_surfaces()
 	live_count = 0
 	screen_size_clamped = 0
 	collision_count = 0
@@ -777,7 +963,7 @@ func seek(seconds: float) -> void:
 	var quad_cursor: int = 0
 	if indexed_quads:
 		var count: int = _worker_indices.size()
-		vertices.resize(count * 4); uvs.resize(count * 4); colors.resize(count * 4); normals.resize(count * 4); indices.resize(count * 6)
+		vertices.resize(count * 4); uvs.resize(count * 4); colors.resize(count * 4); normals.resize(count * 4)
 	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	var view_right := camera.global_basis.x.normalized() if camera != null else compatibility_basis.x.normalized()
 	var view_up := camera.global_basis.y.normalized() if camera != null else compatibility_basis.y.normalized()
@@ -795,10 +981,16 @@ func seek(seconds: float) -> void:
 	var frame_length_scale:float=float(source_renderer.get("m_LengthScale",1.0))
 	var frame_velocity_scale:float=float(source_renderer.get("m_VelocityScale",0.0))
 	var frame_rotate_stretch:bool=bool(source_renderer.get("m_RotateWithStretchDirection",true))
-	if frame_draw_snapshot and indexed_quads:
-		indices=_quad_indices(_worker_indices.size())
-		var frame_normal:Vector3=compatibility_basis.x.normalized().cross(compatibility_basis.z.normalized()).normalized() if frame_mode==2 else view_normal
-		normals.fill(frame_normal)
+	var horizontal_right := compatibility_basis.x.normalized() if frame_draw_snapshot and frame_mode == 2 else Vector3.ZERO
+	var horizontal_up := compatibility_basis.z.normalized() if frame_draw_snapshot and frame_mode == 2 else Vector3.ZERO
+	var horizontal_normal := horizontal_right.cross(horizontal_up).normalized() if frame_draw_snapshot and frame_mode == 2 else Vector3.ZERO
+	var screen_bound := BillboardBounds.build(camera, source_renderer) if frame_draw_snapshot and frame_mode != 4 else null
+	if indexed_quads:
+		if frame_draw_snapshot:
+			indices = _quad_indices(_worker_indices.size())
+			normals.fill(horizontal_normal if frame_mode == 2 else view_normal)
+		else:
+			indices.resize(_worker_indices.size() * 6)
 	var size_module: Dictionary = raw.get("SizeModule", {})
 	var color_module: Dictionary = raw.get("ColorModule", {})
 	var size_enabled: bool = bool(size_module.get("enabled", false))
@@ -848,7 +1040,6 @@ func seek(seconds: float) -> void:
 		var world_space:bool=frame_world_space if frame_draw_snapshot else int(raw.get("moveWithTransform", 0)) == 1
 		var motion: Basis = p.motion_basis if world_space else (frame_motion if frame_draw_snapshot else _motion_basis(frame, local_scale))
 		var center: Vector3 = p.start + motion * state.position if world_space else frame * p.shape_point + motion * state.position
-		var velocity: Vector3 = motion * state.get("render_velocity", state.velocity)
 		var scale_x:float=frame_motion_scale.x if frame_draw_snapshot and not world_space else motion.x.length(); var scale_y:float=frame_motion_scale.y if frame_draw_snapshot and not world_space else motion.y.length()
 		var right := view_right; var up := view_up; var normal := view_normal
 		var mode:int=frame_mode if frame_draw_snapshot else int(source_renderer.get("m_RenderMode", 0))
@@ -860,30 +1051,37 @@ func seek(seconds: float) -> void:
 			vertices.append_array(output.vertices); normals.append_array(output.normals); uvs.append_array(output.uvs); colors.append_array(output.colors); indices.append_array(output.indices)
 			continue
 		if mode == 2:
-			right = compatibility_basis.x.normalized(); up = compatibility_basis.z.normalized()
-			normal = right.cross(up).normalized(); scale_y = frame_motion_scale.z if frame_draw_snapshot and not world_space else motion.z.length()
+			right = horizontal_right if frame_draw_snapshot else compatibility_basis.x.normalized()
+			up = horizontal_up if frame_draw_snapshot else compatibility_basis.z.normalized()
+			normal = horizontal_normal if frame_draw_snapshot else right.cross(up).normalized()
+			scale_y = frame_motion_scale.z if frame_draw_snapshot and not world_space else motion.z.length()
 		elif mode == 1:
+			var velocity: Vector3 = motion * state.get("render_velocity", state.velocity)
 			var projected := velocity - view_normal * velocity.dot(view_normal)
 			if projected.length_squared() > EPSILON: up = projected.normalized(); right = up.cross(view_normal).normalized()
 			scale_y = scale_y * (frame_length_scale if frame_draw_snapshot else float(source_renderer.get("m_LengthScale", 1.0))) + velocity.length() * (frame_velocity_scale if frame_draw_snapshot else float(source_renderer.get("m_VelocityScale", 0.0))) / maxf(absf(size), EPSILON)
 		var rotation: float = state.rotation
 		# Stretched particles follow velocity when the source renderer requests it.
 		if mode != 1 or not (frame_rotate_stretch if frame_draw_snapshot else bool(source_renderer.get("m_RotateWithStretchDirection", true))):
-			right = right.rotated(normal, rotation); up = up.rotated(normal, rotation)
+			var rotation_basis := Basis(normal, rotation)
+			right = rotation_basis * right
+			up = rotation_basis * up
 		var x := right * size * scale_x * 0.5
 		var y := up * size * scale_y * 0.5
-		var screen_scale := _screen_size_scale(center, x, y, camera)
+		var screen_scale := 1.0 if screen_bound != null and screen_bound.fits(center, x, y) else _screen_size_scale(center, x, y, camera)
 		if not is_equal_approx(screen_scale, 1.0): screen_size_clamped += 1
 		x *= screen_scale; y *= screen_scale
 		var start: int = quad_cursor * 4 if indexed_quads else vertices.size()
-		var corners: Array = [-x + y, x + y, x - y, -x - y]
 		if indexed_quads:
+			vertices[start] = center + (-x + y)
+			vertices[start + 1] = center + (x + y)
+			vertices[start + 2] = center + (x - y)
+			vertices[start + 3] = center + (-x - y)
 			for corner in range(4):
-				vertices[start + corner] = center + corners[corner]
 				colors[start + corner] = color
 				if not frame_draw_snapshot:normals[start + corner] = normal
 		else:
-			for offset in corners: vertices.append(center + offset); colors.append(color); normals.append(normal)
+			for offset in [-x + y, x + y, x - y, -x - y]: vertices.append(center + offset); colors.append(color); normals.append(normal)
 		var particle_uvs: Array
 		if not basic_uvs.is_empty():
 			var variant: int = (1 if float(p.flip_u) < flip_u else 0) + (2 if float(p.flip_v) < flip_v else 0)
@@ -903,14 +1101,17 @@ func seek(seconds: float) -> void:
 			indices.append_array(PackedInt32Array([start, start + 1, start + 2, start, start + 2, start + 3]))
 	if indexed_quads and quad_cursor * 4 != vertices.size():
 		vertices.resize(quad_cursor * 4); uvs.resize(quad_cursor * 4); colors.resize(quad_cursor * 4); normals.resize(quad_cursor * 4); indices.resize(quad_cursor * 6)
-	var can_emit := emission_playing and bool(raw.get("EmissionModule", {}).get("enabled", false)) and (not period_events.is_empty() or runtime_emission_rate>0.0 or constant_source_rate>0.0) and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
-	active = live_count > 0 or can_emit
-	for template in subemitter_templates: active = active or template.solver.active
-	mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
+	_update_draw_state(now)
 	if vertices.is_empty(): return
 	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices; arrays[Mesh.ARRAY_TEX_UV] = uvs; arrays[Mesh.ARRAY_COLOR] = colors; arrays[Mesh.ARRAY_INDEX] = indices; arrays[Mesh.ARRAY_NORMAL] = normals
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+func _update_draw_state(now: float) -> void:
+	var can_emit := emission_playing and bool(raw.get("EmissionModule", {}).get("enabled", false)) and (not period_events.is_empty() or runtime_emission_rate>0.0 or constant_source_rate>0.0) and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
+	active = live_count > 0 or can_emit
+	for template in subemitter_templates: active = active or template.solver.active
+	mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
 
 func _projected_particle_fraction(center: Vector3, x: Vector3, y: Vector3, camera: Camera3D) -> float:
 	var viewport_size := camera.get_viewport().get_visible_rect().size
@@ -1244,25 +1445,37 @@ func _subemitter_audits() -> Array:
 	for template in subemitter_templates: result.append(template.solver.get_audit())
 	return result
 
-func _prepare_worker_states(now: float) -> void:
-	_worker_states.clear()
+func _new_worker_kernel() -> RefCounted:
+	var kernel = ForceKernel.new() if bool(raw.get("ForceModule", {}).get("enabled", false)) and bool(raw.get("ForceModule", {}).get("randomizePerFrame", false)) else WorkerKernel.new()
+	kernel.raw = raw
+	kernel.compatibility_basis = compatibility_basis
+	kernel.source_gravity = source_gravity
+	kernel.prepare()
+	return kernel
+
+func _collect_worker_indices(now: float) -> void:
 	_worker_indices.clear()
-	_worker_filtered = false
-	if not (_can_constant_step() or _can_random_force_step()): return
-	var indices: Array[int] = _worker_indices
 	for index in _particle_candidates(now):
 		var p: Dictionary = particles[index]
 		var age: float = now - float(p.birth)
 		if age < 0.0 or age >= minf(float(p.life), float(p.get("kill_age", INF))) or (float(p.birth) > stop_time and not bool(p.get("manual_emit", false))): continue
-		indices.append(index)
+		_worker_indices.append(index)
+
+func _prepare_worker_states(now: float) -> void:
+	_worker_states.clear()
+	_worker_filtered = false
+	if not (_can_constant_step() or _can_random_force_step()):
+		_worker_indices.clear()
+		return
+	_collect_worker_indices(now)
+	var indices := _worker_indices
 	_worker_filtered = true
 	# Small environmental emitters do not amortize thread dispatch, particle
 	# Dictionary copies and join/copy-back. Reuse the same eligible numerical
 	# kernel in place, preparing immutable module constants once per seek.
 	if indices.is_empty():return
 	if indices.size() <= 128:
-		var kernel=ForceKernel.new() if bool(raw.get("ForceModule", {}).get("enabled", false)) and bool(raw.get("ForceModule", {}).get("randomizePerFrame", false)) else WorkerKernel.new()
-		kernel.raw=raw;kernel.compatibility_basis=compatibility_basis;kernel.source_gravity=source_gravity;kernel.prepare()
+		var kernel := _new_worker_kernel()
 		for index in indices:
 			_worker_states[index]=kernel._particle_state(particles[index],now-float(particles[index].birth))
 		return
@@ -1271,11 +1484,7 @@ func _prepare_worker_states(now: float) -> void:
 	var count: int = mini(4, maxi(2, ceili(indices.size() / 32.0)))
 	for chunk in range(count):
 		var job = WorkerJob.new()
-		job.kernel = ForceKernel.new() if bool(raw.get("ForceModule", {}).get("enabled", false)) and bool(raw.get("ForceModule", {}).get("randomizePerFrame", false)) else WorkerKernel.new()
-		job.kernel.raw = raw
-		job.kernel.compatibility_basis = compatibility_basis
-		job.kernel.source_gravity = source_gravity
-		job.kernel.prepare()
+		job.kernel = _new_worker_kernel()
 		for slot in range(chunk, indices.size(), count):
 			var index: int = indices[slot]
 			job.indices.append(index)

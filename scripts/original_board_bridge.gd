@@ -70,7 +70,7 @@ func _cache_gate()->Dictionary:
  if not is_instance_valid(controller) or not controller.enabled or not controller.auto_bake:return {"ready":false,"reason":"card_cache_disabled"}
  var ready=card_cache_ready(renderer.cards,renderer.pending_freezes,controller.draw_pending,game.retired_native_renderers.size())
  return {"ready":ready,"cards":renderer.cards.size(),"pending_freezes":renderer.pending_freezes.size(),"retired_renderers":game.retired_native_renderers.size(),"draw_pending":controller.draw_pending,"reason":"ready" if ready else "waiting_for_completed_card_cache"}
-func advance(dt):
+func advance(dt,defer_particles:=false):
  if closed:return
  if waiting_for_cache:
   build_wait_frames+=1;last_cache_gate=_cache_gate()
@@ -80,8 +80,11 @@ func advance(dt):
   if ready_cache_frames>=2:_build_probe()
  if not is_instance_valid(probe):return
  _sync_opening_board(minf(maxf(dt,0.0),0.05))
- advance_count+=1;probe.advance_host(maxf(dt,0.0))
+ advance_count+=1;probe.advance_host(maxf(dt,0.0),defer_particles)
  sync_source_camera()
+func finish_particles():
+ if is_instance_valid(probe) and is_instance_valid(probe.water_particles):
+  probe.water_particles.finish_advance()
 func try_pointer_press(board_position:Vector2)->bool:
  if closed or not is_instance_valid(probe) or not Rect2(Vector2.ZERO,Vector2(1600,900)).has_point(board_position):return false
  var event=InputEventMouseButton.new();event.button_index=MOUSE_BUTTON_LEFT;event.pressed=true;event.position=(board_position+game.presentation_offset)*Vector2(viewport.size)/game.presentation_size

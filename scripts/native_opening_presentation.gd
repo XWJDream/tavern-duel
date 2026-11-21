@@ -16,11 +16,18 @@ const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const CameraPolicy=preload("res://scripts/source_board_camera_policy.gd")
 const BoardProbe=preload("res://original_board/scripts/board_probe.gd")
 const PREFIX="cab-69c88b234dfa427e02d1fcee9337ae34:"
+const OPENING_PHASES=["intro","deal","mulligan","replace","coin","gather"]
+const WELD_LINE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-2139291312852994735"
+const MULLIGAN_REPLACE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-3574521398674857064"
+enum Preparation { ASSETS, VIEWPORTS, WELD, HERO_LABELS, INTERFACE, READY }
+var preparation:=Preparation.ASSETS
 var disposed:=false
 var game
 var assets
 var layout:Dictionary={}
 var roots:Dictionary={}
+var camera_config:Dictionary={}
+var last_late_composite_frame:=-1
 var mobile:=true
 var viewport:SubViewport
 var camera_root:Node3D
@@ -38,6 +45,10 @@ var tooltip_transmission:Node
 var ui:Dictionary={}
 var cards:Dictionary={}
 var particles:Array=[]
+var _deal_particle_cursor:=0
+var _deal_particle_rng:=RandomNumberGenerator.new()
+var _prepared_deal_particles:Dictionary={}
+var _generated_mirror_shader_step := 0
 var phase:=""
 var match_time:=0.0
 var phase_frames:=0
@@ -66,7 +77,27 @@ var highlight_materials:Dictionary={}
 var audit:Dictionary={"build":"37.0.0.255130.254477","compatibility":["Godot source-camera/shader bridge","Godot original-font rasterization, not Unity glyph parity","source ParticleSystem modules on compatibility solver","announcer and START scheduling uses decoded duration, not original SoundManager frame-polling","START option12 enabled as local presentation setting; START actor-light fade not ported","Godot cosmetic RNG differs from Unity global RNG"]}
 
 func setup(host):
+ begin_setup(host)
+ while not prepare_step():pass
+
+func begin_setup(host):
  game=host;mobile=CameraPolicy.is_phone();cosmetic.randomize()
+ set_process(false)
+
+func prepare_step()->bool:
+ match preparation:
+  Preparation.ASSETS:_setup_assets()
+  Preparation.VIEWPORTS:_setup_world()
+  Preparation.WELD:
+   weld=preload("res://scripts/source_opening_weld.gd").new();add_child(weld);weld.setup(game,assets,world);weld.play_source_audio=game.sound_enabled
+  Preparation.HERO_LABELS:
+   hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world);hero_labels.fade_out_start=.6+intro_extension
+  Preparation.INTERFACE:_setup_interface()
+  Preparation.READY:return true
+ preparation+=1
+ return preparation==Preparation.READY
+
+func _setup_assets():
  intro_audio=IntroAudio.new();add_child(intro_audio);intro_audio.setup(game);intro_audio.muted=not game.sound_enabled
  starting_taunts=preload("res://scripts/source_opening_starting_taunts.gd").new();add_child(starting_taunts);starting_taunts.setup(game);starting_taunts.muted=not game.sound_enabled
  assets=Assets.new();assets.setup(game.native_card_renderer)
@@ -76,8 +107,11 @@ func setup(host):
  var source=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/OriginalCards/highlight_selection_evidence.json"))
  for profile in source.profiles:highlight_source[profile.label]=profile
  highlight_materials=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/opening_highlight_materials.json"))
+ camera_config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
+
+func _setup_world():
  viewport=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(viewport);viewport.name="OriginalOpeningViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;add_child(viewport)
- var config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
+ var config:=camera_config
  camera_root=Node3D.new();camera_root.transform=BoardProbe.raw_transform(config.unity_camera_root.data);viewport.add_child(camera_root)
  camera=Camera3D.new();camera_root.add_child(camera);camera.transform=BoardProbe.raw_transform(config.unity_camera.transform)
  var c=config.unity_camera.data;camera.fov=float(c["field of view"]);camera.near=float(c["near clip plane"]);camera.far=float(c["far clip plane"]);camera.current=true;camera.keep_aspect=Camera3D.KEEP_HEIGHT
@@ -88,14 +122,65 @@ func setup(host):
  background_copy=BackBufferCopy.new();background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;background_copy.z_index=4;game.world_canvas.add_child(background_copy)
  sprite=Sprite2D.new();sprite.name="OriginalOpeningPresentation";sprite.texture=transmission.get_color_texture();sprite.z_index=4;sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(sprite)
  _setup_tooltip_pass()
- weld=preload("res://scripts/source_opening_weld.gd").new();add_child(weld);weld.setup(game,assets,world);weld.play_source_audio=game.sound_enabled
- hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world);hero_labels.fade_out_start=.6+intro_extension
+ set_active(false)
+
+func _setup_interface():
  ui.vs=assets.instantiate_opening(roots.versus,world,mobile);ui.vs.root.position=anchor("VS_Position")
  ui.banner=assets.instantiate_opening(roots.mulliganChooseBannerPrefab,world,mobile);ui.banner.root.position=anchor("ChoiceBanner")
  ui.confirm=assets.instantiate_opening(roots.confirm,world,mobile)
  button_original_position=ui.confirm.nodes[PREFIX+"-8031207015573253587"].position
  for state in ui.values():state.root.visible=false
  refresh_layout();process_priority=101
+
+func prepare_card_step()->bool:
+ for index in game.flow.first_hand_count:
+  if cards.has(index):continue
+  cards[index]=_source_card(game.flow.opening_hand[index])
+  cards[index].root.hide()
+  _selection_nodes(index)
+  return false
+ return true
+
+func prepare_deal_particle_step()->bool:
+ # Cards consume cosmetic randomness while loading. Preview the same emitter
+ # seeds once they are ready, and consume the real draws only when dealing.
+ if _deal_particle_cursor==0:
+  _deal_particle_rng.state=cosmetic.state
+  # The last intro frame starts the camera shake. Its three draws precede
+  # the next frame's deal even though the flow has already changed phase.
+  if SourceProjection.from_game(game)!=null:
+   Shake.draw_offset(0.0,_deal_particle_rng.randf_range)
+ var sources:Array=ui.banner.particles.values()
+ while _deal_particle_cursor<sources.size():
+  var spec:Dictionary=sources[_deal_particle_cursor]
+  _deal_particle_cursor+=1
+  if spec.renderer.is_empty():continue
+  var particle_seed:=_deal_particle_rng.randi()
+  var system:Dictionary=spec.system.data
+  if bool(system.get("SubModule",{}).get("enabled",false)) or bool(system.get("CollisionModule",{}).get("enabled",false)):continue
+  _prepared_deal_particles[spec.system.key]=_create_particle(spec,particle_seed,true)
+  return false
+ return true
+
+func prepare_generated_mirror_shader_step() -> bool:
+ # These shaders are generated from the source material records. Compiling
+ # a file shader here would omit the material's original blend state.
+ if not is_instance_valid(transmission.radiance_capture): return true
+ var material: ShaderMaterial
+ var renderer: Node
+ match _generated_mirror_shader_step:
+  0:
+   material = weld.assets.material(WELD_LINE_MATERIAL) as ShaderMaterial
+   renderer = transmission
+  1:
+   material = assets.material(MULLIGAN_REPLACE_MATERIAL) as ShaderMaterial
+   renderer = tooltip_transmission
+  _: return true
+ _generated_mirror_shader_step += 1
+ if material != null and material.shader != null:
+  renderer.prepare_shader_variant(material.shader)
+  renderer.radiance_capture.prepare_shader_variant(material.shader)
+ return false
 
 func _setup_tooltip_pass():
  # Original HS_ForwardPerspectiveRenderer (globalgamemanagers.assets:7801)
@@ -141,14 +226,17 @@ static func deal_delay(index:int)->float:return Timeline.bonus_card_launch() if 
 static func deal_duration(first_side:int)->float:return Timeline.deal_duration(first_side==0)
 func refresh_layout():
  viewport.size=game.board_render_target_size;sprite.position=Vector2(800,450);sprite.scale=game.presentation_size/Vector2(viewport.size)
- var config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
- CameraPolicy.apply(camera,camera_root,config,game.presentation_size,mobile)
+ CameraPolicy.apply(camera,camera_root,camera_config,game.presentation_size,mobile)
  _sync_tooltip_camera()
+func owns_late_composite()->bool:
+ # A node enabled during the host's callback may join the process list
+ # on the following frame. Keep the host sync until the late pass has run.
+ return not disposed and is_processing() and can_process() and is_instance_valid(sprite) and sprite.visible and game.flow.phase in OPENING_PHASES and last_late_composite_frame==Engine.get_process_frames()-1
 func _process(_delta:float):
  if disposed or not is_instance_valid(sprite) or not sprite.visible:return
  # finish_opening runs after visuals.tick and creates the real hand this frame.
  # Hide clones before the late source-camera presentation pass, not next tick.
- if not game.flow.phase in ["intro","deal","mulligan","replace","coin","gather"]:
+ if not game.flow.phase in OPENING_PHASES:
   set_active(false);dispose();return
  var projection=SourceProjection.from_game(game)
  _apply_intro_shake(projection)
@@ -164,7 +252,9 @@ func _process(_delta:float):
  if is_instance_valid(game.flow.visuals.source_coin):game.flow.visuals.source_coin.sync_composite()
  if is_instance_valid(game.native_transmission):game.native_transmission.sync()
  transmission.sync()
- _sync_tooltip_camera();tooltip_transmission.sync()
+ if tooltip_sprite.visible:
+  _sync_tooltip_camera();tooltip_transmission.sync()
+ last_late_composite_frame=Engine.get_process_frames()
 func _exit_tree():dispose()
 func dispose():
  if disposed:return
@@ -183,12 +273,39 @@ func dispose():
  if is_instance_valid(tooltip_sprite):tooltip_sprite.texture=null;tooltip_sprite.queue_free()
  if is_instance_valid(tooltip_background_copy):tooltip_background_copy.queue_free()
 func set_active(value:bool):
- sprite.visible=value;background_copy.visible=value
- viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
- transmission.transmission_view.render_target_update_mode=viewport.render_target_update_mode
+ if sprite.visible!=value:
+  set_process(value)
+  sprite.visible=value;background_copy.visible=value
+  var mode:=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
+  viewport.render_target_update_mode=mode
+  transmission.transmission_view.render_target_update_mode=mode
+ if not value:_set_tooltip_active(false)
+
+func set_startup_preview(active: bool) -> void:
+ # Draw the prepared opening geometry behind the splash without advancing
+ # the opening clock, emitting particles or starting audio.
+ if active:
+  refresh_layout()
+  var projection = SourceProjection.from_game(game)
+  if projection != null: projection.copy_camera(camera)
+  _place_confirm()
+  set_active(true)
+  set_process(false)
+ for state in [ui.vs,ui.banner,ui.confirm]: state.root.visible=active
+ for index in cards:
+  var card: Dictionary=cards[index]
+  card.root.position=row_position(index) if active else Vector3.ZERO
+  card.root.visible=active
+ weld.set_startup_preview(active)
+ if active: transmission.sync()
+ else: set_active(false)
+
+func _set_tooltip_active(value:bool):
+ if tooltip_sprite.visible==value:return
  tooltip_sprite.visible=value;tooltip_background_copy.visible=value
- tooltip_viewport.render_target_update_mode=viewport.render_target_update_mode
- tooltip_transmission.transmission_view.render_target_update_mode=viewport.render_target_update_mode
+ var mode:=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
+ tooltip_viewport.render_target_update_mode=mode
+ tooltip_transmission.transmission_view.render_target_update_mode=mode
 
 func _source_card(key:String)->Dictionary:
  var actor:Dictionary=game.native_card_renderer.clone_world_hand(key)
@@ -244,9 +361,10 @@ func _deck_top()->Vector3:
 
 func advance(delta:float):
  if disposed:return
+ while not prepare_step():pass
  if viewport.size!=game.board_render_target_size:refresh_layout()
  var next:String=game.flow.phase
- if not next in ["intro","deal","mulligan","replace","coin","gather"]:set_active(false);_restore_heroes();return
+ if not next in OPENING_PHASES:set_active(false);_restore_heroes();return
  set_active(true)
  if next!=phase:_enter_phase(next)
  var t:float=game.flow.phase_time+delta
@@ -284,6 +402,7 @@ func advance(delta:float):
    card.highlight.material_override=card.highlights.get(state_id)
    if card.highlight.material_override!=null:card.highlight.material_override.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
   _selection(i,card)
+ _set_tooltip_active(phase=="mulligan" and not game.flow.selected.is_empty())
  _audio_tick(t)
  for row in particles:
   row.node.visible=match_time>=float(row.start)
@@ -329,9 +448,37 @@ func _start_particles(state:Dictionary,start:float,filter:String=""):
     ancestor=ancestor.get_parent()
    if not accepted:continue
   if spec.renderer.is_empty():continue
-  var player=preload("res://scripts/native_combat_particles.gd").new()
-  spec=spec.duplicate();spec.autoplay=true;spec.source_scope_root=world;spec.compatibility_basis=world.global_basis
-  player.setup(spec,assets,world,cosmetic.randi());particles.append({"node":player,"start":match_time+start})
+  var particle_seed:=cosmetic.randi()
+  var player:Node3D=_prepared_deal_particles.get(spec.system.key)
+  _prepared_deal_particles.erase(spec.system.key)
+  if is_instance_valid(player):
+   # An intervening cosmetic event or a changed emitter pose needs a fresh
+   # exact time-zero sample. The hidden preview has never entered the timeline.
+   if player.instance_seed!=particle_seed or player.source_node!=spec.node or player.last_emitter!=spec.node.global_transform or player.last_local_scale!=spec.node.scale or player.compatibility_basis!=world.global_basis:
+    player.queue_free()
+    player=null
+  if player==null:
+   player=_create_particle(spec,particle_seed,false)
+  else:
+   player.reparent(world,false)
+   player.activate_prepared_renderer(spec.renderer)
+   player.seek(0.0)
+   player.show()
+  particles.append({"node":player,"start":match_time+start})
+
+func _create_particle(source:Dictionary,particle_seed:int,dormant:bool)->Node3D:
+ var player=preload("res://scripts/native_combat_particles.gd").new()
+ player.visible=not dormant
+ var spec:=source.duplicate()
+ spec.autoplay=true
+ spec.prepare_simulation_only=dormant
+ spec.source_scope_root=world
+ spec.compatibility_basis=world.global_basis
+ player.setup(spec,assets,world,particle_seed)
+ # The paired worlds discover the emitter when its renderer is attached
+ # during the deal, in the same order as an event-time allocation.
+ if dormant:player.reparent(self,false)
+ return player
 func _button_sample(t:float):
  var enabled=ui.confirm.nodes.get(PREFIX+"-990170164037840339")
  var disabled=ui.confirm.nodes.get(PREFIX+"8618818023545999917")
@@ -347,12 +494,17 @@ func _button_sample(t:float):
  var bone:Node3D=ui.confirm.nodes[PREFIX+"8981422828628578861"]
  if phase=="mulligan" and game.is_pointer_hover_allowed() and confirm_contains(game.pointer):button.global_position=bone.global_position
  else:button.position=button_original_position
-func _selection(index:int,card:Dictionary):
+func _selection_nodes(index:int)->Dictionary:
  var id="selection:"+str(index)
  if not ui.has(id):
   ui[id]={"x":assets.instantiate_opening(roots.mulliganXlabelPrefab,tooltip_world,mobile),"text":assets.instantiate_opening(roots.mulliganReplaceLabelPrefab,tooltip_world,mobile)}
+  ui[id].x.root.hide()
+  ui[id].text.root.hide()
+ return ui[id]
+func _selection(index:int,card:Dictionary):
+ var row:=_selection_nodes(index)
  var selected=phase=="mulligan" and game.flow.selected.has(index)
- var row:Dictionary=ui[id];row.x.root.visible=selected;row.text.root.visible=selected
+ row.x.root.visible=selected;row.text.root.visible=selected
  if not selected:return
  row.x.root.position=card.pose.position;row.x.root.basis=Rotation.source_basis(card.pose.rotation).scaled(Vector3.ONE*(1.700000047683716 if mobile else 1.91))
  row.text.root.position=card.pose.position+Vector3(0,.1,-1.1 if mobile else -float(layout.StartingHandZone.desktop.bounds_size[2])/2.6)

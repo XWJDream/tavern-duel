@@ -274,25 +274,30 @@ func play_ability_sound(event_name: String, card_id: String, unit_id: int) -> Au
 	return _play_definition(event_name,definition,{"category":"keyword_specific","card_id":card_id,
 		"unit_id":unit_id,"source_name_verified":true,"source_url":definition.source_url})
 
+func _cache_stream(stream_key: String, path: String, loop: bool) -> AudioStream:
+	if _streams.has(stream_key): return _streams[stream_key]
+	var stream: AudioStream
+	if ResourceLoader.exists(path):
+		stream = load(path) as AudioStream
+	elif path.get_extension().to_lower()=="wav" and FileAccess.file_exists(path):
+		stream = AudioStreamWAV.load_from_buffer(FileAccess.get_file_as_bytes(path))
+	if stream == null: return null
+	if loop:
+		stream = stream.duplicate()
+		if stream is AudioStreamWAV:
+			stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			stream.loop_end = int(stream.get_length() * stream.mix_rate)
+		elif stream is AudioStreamOggVorbis: stream.loop = true
+	_streams[stream_key] = stream
+	return stream
+
 func _play_definition(event_name: String, definition: Dictionary, details: Dictionary) -> AudioStreamPlayer:
 	if shutdown_pending: return null
 	var now = Time.get_ticks_msec()
 	if _last_played.has(event_name) and now - _last_played[event_name] < definition.cooldown_ms: return null
 	var stream_key = str(definition.get("stream_key", event_name))
-	if not _streams.has(stream_key):
-		var stream:AudioStream
-		if ResourceLoader.exists(definition.path):stream=load(definition.path)
-		elif str(definition.path).get_extension().to_lower()=="wav" and FileAccess.file_exists(definition.path):
-			stream=AudioStreamWAV.load_from_buffer(FileAccess.get_file_as_bytes(definition.path))
-		else:return null
-		if not stream is AudioStream: return null
-		if definition.get("loop",false):
-			stream = stream.duplicate()
-			if stream is AudioStreamWAV:
-				stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
-				stream.loop_end = int(stream.get_length() * stream.mix_rate)
-			elif stream is AudioStreamOggVorbis: stream.loop = true
-		_streams[stream_key] = stream
+	var stream := _cache_stream(stream_key, definition.path, definition.get("loop", false))
+	if stream == null: return null
 	var chosen: AudioStreamPlayer = null
 	for player in players:
 		if not player.playing:
@@ -310,7 +315,7 @@ func _play_definition(event_name: String, definition: Dictionary, details: Dicti
 		_track_playback(chosen)
 		chosen.stop()
 	_track_playback(chosen)
-	chosen.stream = _streams[stream_key]
+	chosen.stream = stream
 	chosen.volume_db = definition.gain_db
 	# Character audio always plays at original pitch; it does not consume RNG.
 	chosen.pitch_scale = float(definition.fixed_pitch) if definition.has("fixed_pitch") else (1.0 if details.get("category", "") == "card_specific" else _rng.randf_range(definition.pitch_min,definition.pitch_max))

@@ -5,6 +5,8 @@ const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Assets=preload("res://scripts/native_combat_assets.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
 const BASE="res://assets/original_damage_v32_1/"
+const PREPARED_SPLAT := &"prepared_damage_splat"
+const MAX_CACHED_TEXT_MESHES := 64
 var game: Node
 var assets=Assets.new()
 var entries: Dictionary={}
@@ -17,7 +19,11 @@ var death_timing: Dictionary={}
 var glyph_bundle: Dictionary={}
 var unavailable: Array=[]
 var reflected_shaders: Dictionary={}
+var _splat_sources: Dictionary={}
+var _text_meshes: Dictionary={}
+var _prepared_heroes: Array[Dictionary]=[{},{}]
 static var retain_glyph_shader:bool=true
+static var prepare_splats_enabled := true
 
 func setup(owner_game: Node):
  game=owner_game;assets.setup(game.native_card_renderer,BASE)
@@ -30,6 +36,8 @@ func setup(owner_game: Node):
  # cached queue (DoApplyToMaterial 0x06000159). Read every original component:
  # minion10 gives3010; hero1 gives3001. Register both before creating materials.
  for record in assets.objects.values():
+  if record.get("class_name","")=="DamageSplatSpell":
+   _splat_sources[record.refs[".m_GameObject"]]=record
   if record.get("class_name","")!="UberText":continue
   var increment: int=int(record.data.m_RenderQueue)
   var text_queue: int=clampi(3000+increment,1,5000)
@@ -66,7 +74,7 @@ func present(event: Dictionary):
  entry.scale=0.0;entry.alpha=1.0;entry.text=("+" if int(event.amount)<0 else "-")+str(absi(int(event.amount)))
  entry.source_root=assets.manifest.root_labels.hero_damage_splat if event.target_type=="hero" else assets.manifest.root_labels.minion_damage_splat
  # UpdateElements+DoSplatAnims cancels/restarts this one Actor's instance.
- if not entry.state.is_empty():_update_elements(entry)
+ if is_instance_valid(entry.state.get("root")):_update_elements(entry)
 
 func retain_dead(unit: Dictionary):
  var id: int=int(unit.id)
@@ -100,13 +108,31 @@ func advance(delta: float):
   var item: Dictionary=dying[id]
   if death_timing.has(item.kind) and clock_seconds-float(item.start)>=float(death_timing[item.kind].release_seconds):dying.erase(id)
 
-func sync():
+func sync(boards: Array=[]):
  _sync_dying_actors()
+ var card_by_unit: Dictionary={}
+ if not entries.is_empty():
+  for board in (game._presentation_boards() if boards.is_empty() else boards):
+   for unit in board:
+    var id := int(unit.id)
+    if not card_by_unit.has(id):card_by_unit[id]=str(unit.key)
  for id in entries.keys():
   var entry: Dictionary=entries[id]
   var target: Dictionary=entry.event
-  if target.target_type=="unit" and not _unit_exists(int(target.unit_id),str(target.card_id)):
-   _dispose_entry(id,"actor_destroyed");continue
+  if target.target_type=="unit":
+   var unit_id:=int(target.unit_id)
+   if not card_by_unit.has(unit_id) or (str(target.card_id)!="" and card_by_unit[unit_id]!=str(target.card_id)):
+    _dispose_entry(id,"actor_destroyed");continue
+   if not game.headless and not entry.state.is_empty():
+    var piece: Dictionary=game.spatial_scene.pieces.get(unit_id,{})
+    var actor_root: Node3D=piece.get("actor",{}).get("root")
+    if not is_instance_valid(entry.spells_parent) or entry.spells_parent.get_parent()!=actor_root:
+     if is_instance_valid(entry.spells_parent):
+      _retire_render_tree(entry.spells_parent)
+      entry.spells_parent.queue_free()
+     entry.state={}
+     entry.spells_parent=null
+     entry.text_node=null
   if entry.state.is_empty() and not game.headless:_bind(entry)
   if bool(entry.get("pending_yield",false)):
    # Original UniTask Yield(PlayerLoopTiming8) crosses to the next source loop
@@ -114,14 +140,17 @@ func sync():
    entry.pending_yield=false;entry.callback_time=clock_seconds
   if not entry.state.is_empty():
    var actor: Node3D=entry.state.root
+   if actor.visible!=bool(entry.active):actor.visible=bool(entry.active)
+   if not bool(entry.active):continue
    actor.scale=Vector3.ONE*float(entry.scale)
-   actor.visible=bool(entry.active)
-   for materials in entry.state.materials.values():
-    for material in materials:assets.set_material_float(material,"_Color.a",float(entry.alpha))
-   if is_instance_valid(entry.get("text_node")):
-    entry.text_node.visible=bool(entry.active)
-    var mat: ShaderMaterial=entry.text_node.get_surface_override_material(0)
-    var tint: Color=mat.get_shader_parameter("text_tint");tint.a=float(entry.alpha);mat.set_shader_parameter("text_tint",tint)
+   if entry.alpha!=entry.get("applied_alpha",-1.0):
+    for materials in entry.state.materials.values():
+     for material in materials:assets.set_material_float(material,"_Color.a",float(entry.alpha))
+    if is_instance_valid(entry.get("text_node")):
+     var mat: ShaderMaterial=entry.text_node.material_override
+     var tint: Color=mat.get_shader_parameter("text_tint")
+     tint.a=float(entry.alpha);mat.set_shader_parameter("text_tint",tint)
+    entry.applied_alpha=entry.alpha
    if is_instance_valid(entry.hero_proxy):
     var source_projection=SourceProjection.from_game(game)
     if source_projection!=null:
@@ -133,54 +162,108 @@ func sync():
       entry.hero_proxy.get_child(0).basis=SourceProjection.REFLECTION*Basis(anchor.rotation)*Basis.from_scale(anchor.scale)
      else:source_projection.block("Hero damage proxy requires full verified source pose")
     else:entry.hero_proxy.position=game.spatial_scene.screen_to_world((game.PLAYER_HERO if int(target.side)==0 else game.ENEMY_HERO)+game.shake_offset)
+ if prepare_splats_enabled and not game.headless and not game.busy and not game.game_over:
+  if not prepare_hero_splat(0):prepare_hero_splat(1)
 
-func _unit_exists(id: int,card_id: String="") -> bool:
- for board in game._presentation_boards():
-  for unit in board:
-   if int(unit.id)==id:return card_id.is_empty() or str(unit.key)==card_id
- return false
+func prepare_minion_splat(actor: Node3D, reflected: bool) -> void:
+ if prepare_splats_enabled and not actor.has_meta(PREPARED_SPLAT):
+  actor.set_meta(PREPARED_SPLAT,_build_splat(actor,assets.manifest.root_labels.minion_damage_splat,reflected))
+
+func prepare_hero_splat(side: int) -> bool:
+ if not prepare_splats_enabled or game.headless or not _prepared_heroes[side].is_empty() or entries.has("hero:%d"%side):
+  return false
+ _prepared_heroes[side]=_build_hero_splat()
+ return true
+
+func prepare_splat_pipelines() -> void:
+ var camera: Camera3D=game.spatial_view.get_camera_3d()
+ if camera==null:return
+ var preview:=Node3D.new()
+ game.spatial_scene.add_child(preview)
+ preview.global_transform=camera.global_transform.translated_local(Vector3(0,0,-3))
+ var projection:=Node3D.new()
+ projection.basis=SourceProjection.REFLECTION*0.25
+ preview.add_child(projection)
+ for label in ["minion_damage_splat","hero_damage_splat"]:
+  var slot:=_build_splat(projection,assets.manifest.root_labels[label],true)
+  slot.state.root.show()
+  for mesh in slot.state.renderers.values():mesh.show()
+  if is_instance_valid(slot.text_node):slot.text_node.mesh=_text_mesh("-3",slot.text_spec)
+ # These meshes compile in the real match viewport under the startup splash.
+ await RenderingServer.frame_post_draw
+ if is_instance_valid(preview):preview.queue_free()
+
+func _build_hero_splat() -> Dictionary:
+ var proxy:=Node3D.new()
+ proxy.name="DamageHeroCompatibilityAnchor"
+ var projection:=Node3D.new()
+ proxy.add_child(projection)
+ projection.basis=SourceProjection.REFLECTION if SourceProjection.from_game(game)!=null else Basis(Vector3.RIGHT,Vector3(0,sin(PI/12.0),cos(PI/12.0)),Vector3(0,cos(PI/12.0),-sin(PI/12.0)))*(.78*.9)
+ var prepared:=_build_splat(projection,assets.manifest.root_labels.hero_damage_splat,projection.basis.determinant()<0)
+ prepared.hero_proxy=proxy
+ game.spatial_scene.add_child(proxy)
+ return prepared
 
 func _bind(entry: Dictionary):
- var actor: Node3D
+ var prepared: Dictionary
  if entry.event.target_type=="unit":
   var piece: Dictionary=game.spatial_scene.pieces.get(int(entry.event.unit_id),{})
   if piece.is_empty() or not piece.get("native_actor",false):return
-  actor=piece.actor.root;entry.reflected_projection=piece.projection.basis.determinant()<0
+  var actor: Node3D=piece.actor.root
+  prepared=actor.get_meta(PREPARED_SPLAT,{})
+  if prepared.is_empty():
+   prepared=_build_splat(actor,entry.source_root,piece.projection.basis.determinant()<0)
+  else:
+   actor.remove_meta(PREPARED_SPLAT)
  else:
-  var proxy:=Node3D.new();proxy.name="DamageHeroCompatibilityAnchor";game.spatial_scene.add_child(proxy)
-  var projection:=Node3D.new();proxy.add_child(projection)
-  projection.basis=Basis(Vector3.RIGHT,Vector3(0,sin(PI/12.0),cos(PI/12.0)),Vector3(0,cos(PI/12.0),-sin(PI/12.0)))*(.78*.9)
-  if SourceProjection.from_game(game)!=null:projection.basis=SourceProjection.REFLECTION
-  actor=projection;entry.hero_proxy=proxy;entry.reflected_projection=projection.basis.determinant()<0
- var parent:=Node3D.new();parent.name="Spells";actor.add_child(parent);entry.spells_parent=parent
- entry.state=assets.instantiate(entry.source_root,parent)
- if entry.get("reflected_projection",false):
-  for materials in entry.state.materials.values():
-   for material in materials:_compensate_reflected_culling(material)
- var source_transform: Dictionary=assets.component(entry.source_root,"Transform").data
- entry.state.root.position=Curves.vec(source_transform.m_LocalPosition)
+  var side := int(entry.event.side)
+  prepared=_prepared_heroes[side]
+  _prepared_heroes[side]={}
+  if prepared.is_empty():prepared=_build_hero_splat()
+ entry.merge(prepared,true)
  _update_elements(entry)
 
+func _build_splat(actor: Node3D, source_root: String, reflected: bool) -> Dictionary:
+ var parent:=Node3D.new()
+ parent.name="Spells"
+ var state: Dictionary=assets.instantiate(source_root,parent)
+ if reflected:
+  for materials in state.materials.values():
+   for material in materials:_compensate_reflected_culling(material)
+ var source_transform: Dictionary=assets.component(source_root,"Transform").data
+ state.root.position=Curves.vec(source_transform.m_LocalPosition)
+ state.root.hide()
+ var text_component: Dictionary=assets.objects[_splat_sources[source_root].refs[".m_DamageTextMesh"]]
+ var text_node: MeshInstance3D
+ if not glyph_bundle.is_empty():
+  text_node=MeshInstance3D.new()
+  text_node.name="OriginalDamageGlyphs"
+  text_node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  text_node.material_override=_make_text_material(text_component.data)
+  state.nodes[text_component.refs[".m_GameObject"]].add_child(text_node)
+ actor.add_child(parent)
+ return {"spells_parent":parent,"state":state,"reflected_projection":reflected,"text_node":text_node,"text_spec":text_component.data}
+
 func _update_elements(entry: Dictionary):
- var spell: Dictionary={}
- for object in assets.objects.values():
-  if object.get("class_name","")=="DamageSplatSpell" and object.refs.get(".m_GameObject","")==entry.source_root:spell=object;break
+ var spell: Dictionary=_splat_sources[entry.source_root]
  var state: Dictionary=entry.state
  for mesh in state.renderers.values():mesh.visible=false
  var chosen: String=spell.refs.get(".m_HealSplat","") if int(entry.event.amount)<0 else spell.refs.get(".m_StandardSplat","")
  if state.renderers.has(chosen):state.renderers[chosen].visible=true
- for materials in state.materials.values():
-  for material in materials:assets.set_material_float(material,"_Color.a",1.0)
- var text_component: Dictionary=assets.objects[spell.refs[".m_DamageTextMesh"]]
  if is_instance_valid(entry.get("text_node")):
-  var old: Node=entry.text_node;_retire_render_tree(old);old.get_parent().remove_child(old);old.queue_free()
- entry.text_node=null
- if not glyph_bundle.is_empty():entry.text_node=_make_text(state.nodes[text_component.refs[".m_GameObject"]],str(entry.text),text_component.data)
+  entry.text_node.mesh=_text_mesh(str(entry.text),entry.text_spec)
+ entry.applied_alpha=-1.0
  state.root.scale=Vector3.ZERO;state.root.visible=true
  entry.chosen=chosen
 
-func _make_text(parent: Node3D,text: String,spec: Dictionary) -> MeshInstance3D:
- var size: float=float(glyph_bundle.source.requestSize)
+func prepare_text_meshes(spec: Dictionary) -> void:
+ for digit in 10:
+  _text_mesh("-%d"%digit,spec)
+  _text_mesh("+%d"%digit,spec)
+
+func _text_mesh(text: String,spec: Dictionary) -> ArrayMesh:
+ var layout_key := [text,spec.m_CharacterSize,spec.m_Width,spec.m_Height]
+ if _text_meshes.has(layout_key):return _text_meshes[layout_key]
  var advance:=0.0
  for ch in text:
   if not glyph_bundle.glyphs.has(ch):unavailable.append("Missing damage glyph: "+ch);return null
@@ -204,9 +287,8 @@ func _make_text(parent: Node3D,text: String,spec: Dictionary) -> MeshInstance3D:
   cursor+=float(glyph.advance)
  var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=indices
  var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
- var material:=_make_text_material(spec)
- var node:=MeshInstance3D.new();node.name="OriginalDamageGlyphs";node.mesh=mesh;node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- node.set_surface_override_material(0,material);parent.add_child(node);return node
+ if _text_meshes.size()<MAX_CACHED_TEXT_MESHES:_text_meshes[layout_key]=mesh
+ return mesh
 
 func _make_text_material(spec: Dictionary) -> ShaderMaterial:
  var material:=ShaderMaterial.new();material.shader=preload("res://scripts/immutable_shader_cache.gd").load_shader("res://shaders/native_damage_text_outline.gdshader") if retain_glyph_shader else load("res://shaders/native_damage_text_outline.gdshader")
@@ -233,6 +315,9 @@ func _dispose_entry(id: String,reason: String):
 
 func clear():
  for id in entries.keys():_dispose_entry(id,"new_match")
+ for slot in _prepared_heroes:
+  if is_instance_valid(slot.get("hero_proxy")):slot.hero_proxy.queue_free()
+ _prepared_heroes.assign([{},{}])
  dying.clear();events.clear();history.clear();serial=0;clock_seconds=0.0
 
 func get_audit() -> Dictionary:
@@ -279,13 +364,16 @@ func _compensate_reflected_culling(material: Material):
  # the source's front-face selection; this is not a change to source CullBack.
  # GPU isolation: source back=0 pixels, front/disabled=the identical15249 pixels;
  # disabling depth changes neither result. Original vertices/indices stay intact.
- var values: Dictionary={}
- var declaration:=RegEx.new();declaration.compile("\\buniform\\s+(?:(?:lowp|mediump|highp)\\s+)?[A-Za-z_][A-Za-z_0-9]*\\s+([A-Za-z_][A-Za-z_0-9]*)")
- for found in declaration.search_all(code):
-  var name: String=found.get_string(1);values[name]=material.get_shader_parameter(name)
  if not reflected_shaders.has(code):
-  var shader:=Shader.new();shader.code=code.replace("cull_back","cull_front");reflected_shaders[code]=shader
- material.shader=reflected_shaders[code]
+  var declaration:=RegEx.new();declaration.compile("\\buniform\\s+(?:(?:lowp|mediump|highp)\\s+)?[A-Za-z_][A-Za-z_0-9]*\\s+([A-Za-z_][A-Za-z_0-9]*)")
+  var uniforms:=PackedStringArray()
+  for found in declaration.search_all(code):uniforms.append(found.get_string(1))
+  var shader:=Shader.new();shader.code=code.replace("cull_back","cull_front")
+  reflected_shaders[code]={"shader":shader,"uniforms":uniforms}
+ var reflected: Dictionary=reflected_shaders[code]
+ var values: Dictionary={}
+ for name in reflected.uniforms:values[name]=material.get_shader_parameter(name)
+ material.shader=reflected.shader
  # A shader swap may reset overrides. Restore each value, including textures/ST.
  for name in values:material.set_shader_parameter(name,values[name])
  material.set_meta("source_cull_mode","Back")

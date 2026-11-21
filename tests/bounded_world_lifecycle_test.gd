@@ -49,10 +49,29 @@ func run():
   shader_material.shader.code=CODE;shader_material.set_shader_parameter("tint",.7)
   mesh.material_override=shader_material;pair.sync()
   var shader_copy=capture.material_cache[shader_material.get_instance_id()]
+  var transmission_copy=pair.material_cache[shader_material.get_instance_id()]
   assert(shader_copy.shader!=shader_material.shader and shader_material.shader.code==CODE)
-  assert(shader_copy.get_shader_parameter("tint")==.7)
+  assert(shader_copy!=transmission_copy and shader_copy.shader!=transmission_copy.shader)
+  assert(shader_copy.get_shader_parameter("tint")==.7 and transmission_copy.get_shader_parameter("tint")==.7)
   shader_material.set_shader_parameter("tint",.4);pair.sync()
-  assert(shader_copy.get_shader_parameter("tint")==.4 and shader_material.shader.code==CODE)
+  assert(shader_copy.get_shader_parameter("tint")==.4 and transmission_copy.get_shader_parameter("tint")==.4)
+  shader_material.set_shader_parameter("tint",.6);capture.sync()
+  assert(shader_copy.get_shader_parameter("tint")==.6 and transmission_copy.get_shader_parameter("tint")==.4)
+  pair.sync()
+  assert(shader_copy.get_shader_parameter("tint")==.6 and transmission_copy.get_shader_parameter("tint")==.6)
+  var next:=ShaderMaterial.new();next.shader=shader_material.shader
+  next.set_shader_parameter("tint",.9);shader_material.next_pass=next
+  pair.sync()
+  assert(shader_copy.next_pass!=transmission_copy.next_pass)
+  assert(shader_copy.next_pass.get_shader_parameter("tint")==.9 and transmission_copy.next_pass.get_shader_parameter("tint")==.9)
+  shader_material.next_pass=null;shader_material.set_shader_parameter("tint",null);pair.sync()
+  assert(shader_copy.next_pass==null and transmission_copy.next_pass==null)
+  var default_tint=shader_material.get_shader_parameter("tint")
+  assert(shader_copy.get_shader_parameter("tint")==default_tint and transmission_copy.get_shader_parameter("tint")==default_tint)
+  assert(shader_material.shader.code==CODE)
+  mesh.custom_aabb=AABB(Vector3.ONE,Vector3.ONE);mesh.position=Vector3(1,2,3);pair.sync()
+  for target in [pair.mirrors[mesh.get_instance_id()],capture.mirrors[mesh.get_instance_id()]]:
+   assert(target.custom_aabb==mesh.custom_aabb and target.global_transform==mesh.global_transform)
   # A source-root replacement must update C and T and retire old light mirrors.
   var other:=Node3D.new();view.add_child(other)
   var replacement:=MeshInstance3D.new();replacement.mesh=QuadMesh.new();other.add_child(replacement)

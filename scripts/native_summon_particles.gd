@@ -2,6 +2,7 @@ extends Node3D
 ## Source ParticleSystem modules, with an explicit Godot compatibility solver.
 ## Unity's native RNG, integration and billboard rasterization are not recovered.
 const Curves = preload("res://scripts/native_summon_curves.gd")
+const Topology = preload("res://scripts/particle_parallel_billboards.gd").Topology
 const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "ColorModule", "UVModule", "VelocityModule", "ClampVelocityModule", "RotationModule", "RotationBySpeedModule"]
@@ -11,6 +12,7 @@ static var source_times:Dictionary = {}
 var constant_plan_enabled := true
 var _constant_plan:RefCounted
 var _resident:RefCounted
+var _topology: Topology
 var fraction_snapshot_enabled := true
 var uv_snapshot_enabled := true
 var size_snapshot_enabled := true
@@ -50,7 +52,7 @@ var dropped_at_capacity := 0
 var shape_mesh_key := ""
 var source_destroyed := false
 
-func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int) -> void:
+func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, defer_initial_geometry: bool = false) -> void:
 	raw = spec.system.data
 	source_renderer = spec.renderer.get("data", {})
 	source_key = spec.system.key
@@ -82,7 +84,9 @@ func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int) -> vo
 	_validate_used_fields()
 	_load_shape_mesh(spec, assets)
 	_build_emission_period()
-	seek(0.0)
+	# The caller can submit geometry after the rest of the same schedule sample.
+	# Births still use the emitter pose at this point in the schedule.
+	seek(0.0, not defer_initial_geometry or preload("res://scripts/summon_resident.gd").enabled)
 
 func _unsupported(field: String) -> void:
 	if not unsupported.has(field): unsupported.append(field)
@@ -174,14 +178,14 @@ func _build_emission_period() -> void:
 				period_events.append({"at": float(i) / rate, "count": 1})
 	period_events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 
-func stop_emitting(seconds: float = -1.0) -> void:
+func stop_emitting(seconds: float = -1.0, defer_geometry: bool = false) -> void:
 	# Unity Stop(bool) forwards StopEmitting (1), not StopEmittingAndClear.
 	var requested := elapsed_seconds if seconds < 0.0 else maxf(seconds, 0.0)
 	stop_time = minf(stop_time, requested * float(raw.get("simulationSpeed", 1.0)))
 	# Also handle a caller delivering a source stop event after a coarse seek.
 	particles = particles.filter(func(p): return float(p.birth) <= stop_time)
 	pending_events = pending_events.filter(func(event): return float(event.at) < stop_time)
-	seek(elapsed_seconds)
+	seek(elapsed_seconds, not defer_geometry or preload("res://scripts/summon_resident.gd").enabled)
 
 func _emitter_transform() -> Transform3D:
 	return source_node.global_transform if is_instance_valid(source_node) else last_emitter
@@ -412,19 +416,19 @@ func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
 		corners.append(origin + corner / Vector2(cols, rows))
 	return corners
 
-func seek(seconds: float) -> void:
+func seek(seconds: float, submit_geometry: bool = true) -> void:
 	if not profile_sources:
-		_seek_impl(seconds)
+		_seek_impl(seconds, submit_geometry)
 		return
 	var started:=Time.get_ticks_usec()
-	_seek_impl(seconds)
+	_seek_impl(seconds, submit_geometry)
 	var key:=source_key+('/visible' if is_instance_valid(mesh_instance) and mesh_instance.is_visible_in_tree() else '/hidden')
 	var row:Dictionary=source_times.get(key,{"calls":0,"usec":0,"max_usec":0,"max_live":0})
 	var cost:=Time.get_ticks_usec()-started
 	row.calls+=1;row.usec+=cost;row.max_usec=maxi(row.max_usec,cost);row.max_live=maxi(row.max_live,live_count)
 	source_times[key]=row
 
-func _seek_impl(seconds: float) -> void:
+func _seek_impl(seconds: float, submit_geometry: bool) -> void:
 	_prepare_constant_steps()
 	elapsed_seconds = maxf(seconds, 0.0)
 	# The wrapper is not the original emitter GO. Destroying that GO must also
@@ -453,17 +457,34 @@ func _seek_impl(seconds: float) -> void:
 			p.sim_age=0.0;p.displacement=Vector3.ZERO;p.sim_velocity=p.velocity+_velocity_over_life(p,0.0);p.sim_rotation=p.rotation
 	if preload("res://scripts/summon_compute.gd").enabled and _constant_step_valid:
 		preload("res://scripts/summon_compute.gd").apply(particles,raw,now,stop_time)
-	var render_geometry:=not skip_hidden_geometry or (bool(source_renderer.get("m_Enabled",true)) and source_node.is_visible_in_tree())
-	mesh.clear_surfaces()
+	var render_geometry := submit_geometry and (not skip_hidden_geometry or (bool(source_renderer.get("m_Enabled",true)) and source_node.is_visible_in_tree()))
+	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
 	live_count = 0
-	var vertices := PackedVector3Array(); var uvs := PackedVector2Array(); var colors := PackedColorArray(); var indices := PackedInt32Array(); var normals := PackedVector3Array()
+	var vertices := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var colors := PackedColorArray()
+	var normals := PackedVector3Array()
 	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
 	var view_right := camera.global_basis.x.normalized() if camera != null else compatibility_basis.x.normalized()
 	var view_up := camera.global_basis.y.normalized() if camera != null else compatibility_basis.y.normalized()
 	var view_normal := view_right.cross(view_up).normalized()
+	# Only the base sampler can hold renderer and emitter values across a solve.
+	var snapshot := get_script().get_base_script() == null
+	var render_mode := int(source_renderer.get("m_RenderMode", 0))
+	var world_particles := int(raw.get("moveWithTransform", 0)) == 1
+	var has_local_motion := false
+	var local_motion := Basis.IDENTITY
+	var horizontal_right := compatibility_basis.x.normalized() if render_mode == 2 else Vector3.ZERO
+	var horizontal_up := compatibility_basis.z.normalized() if render_mode == 2 else Vector3.ZERO
+	var horizontal_normal := horizontal_right.cross(horizontal_up).normalized()
+	var uv_module: Dictionary = raw.get("UVModule", {})
+	var constant_uv := snapshot and uv_snapshot_enabled and (not bool(uv_module.get("enabled", false)) or int(uv_module.get("mode", 0)) != 0) \
+		and float(uv_module.get("flipU", 0.0)) == 0.0 and float(uv_module.get("flipV", 0.0)) == 0.0
+	if render_geometry and _topology == null:
+		_topology = Topology.new()
 	var color_sampler = _frame_color_sampler() if render_geometry and not particles.is_empty() else null
 	var size_sampler = _frame_size_sampler() if render_geometry and not particles.is_empty() else null
-	var uv_sampler = _frame_uv_snapshot() if render_geometry and not particles.is_empty() else null
+	var uv_sampler = _frame_uv_snapshot() if render_geometry and not constant_uv and not particles.is_empty() else null
 	if constant_plan_enabled and _constant_step_valid and not particles.is_empty():
 		_constant_plan = preload("res://scripts/summon_constant_plan.gd").new()
 		_constant_plan.setup(raw, Curves)
@@ -482,17 +503,28 @@ func _seek_impl(seconds: float) -> void:
 		if color_sampler != null: color *= color_sampler.sample(normalized, p.color_mix)
 		elif bool(raw.get("ColorModule", {}).get("enabled", false)): color *= sample_color(raw.ColorModule.gradient, normalized, p.color_mix)
 		var state := _particle_state(p, age)
-		var world_space := int(raw.get("moveWithTransform", 0)) == 1
-		var motion: Basis = p.motion_basis if world_space else _motion_basis(frame, local_scale)
+		var world_space := world_particles if snapshot else int(raw.get("moveWithTransform", 0)) == 1
+		var motion: Basis
+		if world_space:
+			motion = p.motion_basis
+		elif snapshot:
+			if not has_local_motion:
+				local_motion = _motion_basis(frame, local_scale)
+				has_local_motion = true
+			motion = local_motion
+		else:
+			motion = _motion_basis(frame, local_scale)
 		var center: Vector3 = p.start + motion * state.position if world_space else frame * p.shape_point + motion * state.position
-		var velocity: Vector3 = motion * state.velocity
 		var scale_x := motion.x.length(); var scale_y := motion.y.length()
 		var right := view_right; var up := view_up; var normal := view_normal
-		var mode := int(source_renderer.get("m_RenderMode", 0))
+		var mode := render_mode if snapshot else int(source_renderer.get("m_RenderMode", 0))
 		if mode == 2:
-			right = compatibility_basis.x.normalized(); up = compatibility_basis.z.normalized()
-			normal = right.cross(up).normalized(); scale_y = motion.z.length()
+			right = horizontal_right if snapshot else compatibility_basis.x.normalized()
+			up = horizontal_up if snapshot else compatibility_basis.z.normalized()
+			normal = horizontal_normal if snapshot else right.cross(up).normalized()
+			scale_y = motion.z.length()
 		elif mode == 1:
+			var velocity: Vector3 = motion * state.velocity
 			var projected := velocity - view_normal * velocity.dot(view_normal)
 			if projected.length_squared() > EPSILON: up = projected.normalized(); right = up.cross(view_normal).normalized()
 			scale_y = scale_y * float(source_renderer.get("m_LengthScale", 1.0)) + velocity.length() * float(source_renderer.get("m_VelocityScale", 0.0)) / maxf(absf(size), EPSILON)
@@ -502,15 +534,34 @@ func _seek_impl(seconds: float) -> void:
 			right = right.rotated(normal, rotation); up = up.rotated(normal, rotation)
 		var x := right * size * scale_x * 0.5
 		var y := up * size * scale_y * 0.5
-		var start := vertices.size()
-		for offset in [-x + y, x + y, x - y, -x - y]: vertices.append(center + offset); colors.append(color); normals.append(normal)
-		for uv in (uv_sampler.sample(p, age, state.velocity.length()) if uv_sampler != null else _uv_corners(p, age, state.velocity.length())): uvs.append(uv)
-		indices.append_array(PackedInt32Array([start, start + 1, start + 2, start, start + 2, start + 3]))
+		vertices.append(center + (-x + y))
+		vertices.append(center + (x + y))
+		vertices.append(center + (x - y))
+		vertices.append(center + (-x - y))
+		for corner in 4:
+			colors.append(color)
+			if not snapshot: normals.append(normal)
+		if constant_uv and (float(p.flip_u) < 0.0 or float(p.flip_v) < 0.0):
+			# Preserve the literal flip predicate for particles with edited mixes.
+			_topology.reserve(live_count)
+			uvs = _topology.uvs.slice(0, (live_count - 1) * 4)
+			constant_uv = false
+		if not constant_uv:
+			var speed: float = state.velocity.length()
+			for uv in (uv_sampler.sample(p, age, speed) if uv_sampler != null else _uv_corners(p, age, speed)):
+				uvs.append(uv)
 	_constant_plan = null
 	var can_emit := bool(raw.get("EmissionModule", {}).get("enabled", false)) and not period_events.is_empty() and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
 	active = live_count > 0 or can_emit
 	mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
 	if vertices.is_empty(): return
+	_topology.reserve(live_count)
+	if constant_uv:
+		uvs = _topology.uvs if live_count == _topology.capacity else _topology.uvs.slice(0, live_count * 4)
+	if snapshot:
+		normals.resize(vertices.size())
+		normals.fill(horizontal_normal if render_mode == 2 else view_normal)
+	var indices := _topology.indices if live_count == _topology.capacity else _topology.indices.slice(0, live_count * 6)
 	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices; arrays[Mesh.ARRAY_TEX_UV] = uvs; arrays[Mesh.ARRAY_COLOR] = colors; arrays[Mesh.ARRAY_INDEX] = indices; arrays[Mesh.ARRAY_NORMAL] = normals
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

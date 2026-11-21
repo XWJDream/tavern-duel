@@ -17,6 +17,7 @@ var coin_texture = load("res://assets/original_flow_v20/coin_token.webp")
 var game
 var source_opening:Node
 var source_coin:Node
+var prepared_source_coin:Node
 var source_birth_sent=false
 var source_card_started=false
 var coin_effects: Array = []
@@ -33,6 +34,8 @@ var last_turn_side = -1
 func reset():
 	_clear_source_opening()
 	_clear_source_coin()
+	if is_instance_valid(prepared_source_coin):prepared_source_coin.queue_free()
+	prepared_source_coin=null
 	coin_effects.clear();button_previous="disabled";button_current="disabled"
 	button_transition=1;button_hover=0;button_pressed=false;button_press_depth=0
 	timeout_age=-1;visual_time=0;last_turn_side=-1
@@ -220,13 +223,26 @@ func _clear_source_opening():
 	if is_instance_valid(source_opening):source_opening.dispose();source_opening.queue_free()
 	source_opening=null
 
+func prepare_opening_step()->bool:
+	if not is_instance_valid(source_opening):source_opening=game._create_opening_presentation()
+	if not source_opening.prepare_step():return false
+	if not source_opening.prepare_card_step():return false
+	if not source_opening.prepare_deal_particle_step():return false
+	if not is_instance_valid(prepared_source_coin):
+		prepared_source_coin=_create_source_coin()
+		return false
+	if game.flow.first_side==1 and prepared_source_coin.prepare_source_card():return false
+	if not source_opening.weld.prepare_instance_step():return false
+	if not source_opening.prepare_generated_mirror_shader_step():return false
+	return true
+
 func _tick_source_opening(dt:float):
 	if game.headless:return
 	if not game.flow.phase in ["intro","deal","mulligan","replace","coin","gather"]:
 		if is_instance_valid(source_opening):_clear_source_opening()
 		return
 	if not is_instance_valid(source_opening):
-		source_opening=preload("res://scripts/native_opening_presentation.gd").new();game.add_child(source_opening);source_opening.setup(game)
+		source_opening=game._create_opening_presentation()
 	source_opening.advance(dt)
 
 func _draw_spell_blueprint(pose: Dictionary,amount: float):
@@ -315,6 +331,11 @@ func _clear_source_coin():
 	if is_instance_valid(source_coin):source_coin.set_active(false);source_coin.queue_free()
 	source_coin=null;source_birth_sent=false;source_card_started=false
 
+func _create_source_coin()->Node:
+	var coin=load("res://scripts/native_coin_presentation.gd").new()
+	game.add_child(coin);coin.setup(game)
+	return coin
+
 func _advance_source_coin_piece(delta:float):
 	if delta<=0 or not is_instance_valid(source_coin):return
 	source_coin.advance_source(delta,float(game.elapsed))
@@ -329,7 +350,8 @@ func _tick_source_coin(delta:float):
 		return
 	if not is_instance_valid(source_coin):
 		if phase=="deal" and t+delta<0.37:return
-		source_coin=load("res://scripts/native_coin_presentation.gd").new();game.add_child(source_coin);source_coin.setup(game)
+		source_coin=prepared_source_coin if is_instance_valid(prepared_source_coin) else _create_source_coin()
+		prepared_source_coin=null
 		source_coin.player.audio_enabled=game.sound_enabled
 		source_coin.begin_source_drop(game.flow.first_side==0)
 		if phase=="deal":delta=maxf(0,t+delta-maxf(t,0.37))

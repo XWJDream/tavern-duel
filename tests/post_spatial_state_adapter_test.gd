@@ -98,7 +98,7 @@ func _run():
 	game.hover_card=-1
 	game.spatial_scene=Node.new()
 	adapter.update(game)
-	assert(_entries(view)==[["A",0],["E",4],["C",-1],["D",-1]],"Native spatial actors own the pending preview; no 2D duplicate")
+	assert(_entries(view).is_empty(),"Native spatial actors own the hand and pending preview")
 	var viewport=FakeViewport.new()
 	var image=Image.create(2,2,false,Image.FORMAT_RGBA8)
 	image.fill(Color.WHITE)
@@ -115,7 +115,10 @@ func _run():
 	game.native_transmission=null;composite.free();adapter.update(game)
 	assert(view.spatial_texture==viewport.texture,"A host without a compositor retains its original viewport output")
 	assert(view.spatial_rect==Rect2(-120,-10,1840,920),"Source projection expands the composite around the presentation offset")
-	assert(view.units[0].id==22 and view.units[1].id==11,"Unit order is the prepared presentation order")
+	assert(view.units.is_empty(),"Phone actors own their status presentation")
+	adapter.update(game, true)
+	assert(view.has_spatial_layer and view.spatial_texture==null,"The board already draws the shared viewport")
+	assert(view.units.is_empty(),"Phone actors still own their status in the shared viewport")
 	game.source_projection=null
 	adapter.update(game)
 	assert(view.spatial_rect==Rect2(0,0,1600,900),"Removing projection restores the desktop rectangle")

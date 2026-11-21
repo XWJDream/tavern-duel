@@ -7,6 +7,40 @@ func setup_endgame(owner_game: Node,source_assets,owner_controller: Node,source_
  super.setup(owner_game,source_assets)
  routes=source_routes
 
+func prepare_hero_scene(route_id: String) -> void:
+ if not routes.has(route_id):return
+ var route: Dictionary = routes[route_id]
+ var root_key: String = route.root_key
+ if not _prepared_spell_scenes.get(root_key, []).is_empty() or not prepare_spell_scene(root_key):return
+ var prepared: Dictionary = _prepared_spell_scenes[root_key].back()
+ var sources: Dictionary = prepared.state.particles
+ var playing := {}
+ for key in sources:
+  if bool(sources[key].system.data.get("playOnAwake", false)):playing[key] = true
+ for step in route.event_schedules.Action.state_enter_schedule:
+  for action in step.actions:
+   if action.class_name != "ParticlePlayAction" or not bool(action.get("enabled", true)):continue
+   var key: String = action.get("target_object_key", root_key)
+   var targets: Array = _descendants(key) if bool(action.params.get("m_IncludeChildren", {}).get("value", false)) else [key]
+   for target in targets:
+    if sources.has(target):playing[target] = true
+ prepared.particles = {}
+ for key in playing:
+  var spec: Dictionary = sources[key].duplicate()
+  spec.source_scope_nodes = prepared.state.nodes
+  var solver: Node3D = particle_script.new()
+  prepared.projection.add_child(solver)
+  solver.prepare_resources(spec, assets, prepared.projection)
+  prepared.particles[key] = solver
+
+func _new_particle(key: String, effect: Dictionary) -> Node3D:
+ var pending: Dictionary = effect.get("prepared_scene", {}).get("particles", {})
+ if pending.has(key):
+  var solver: Node3D = pending[key]
+  pending.erase(key)
+  return solver
+ return super._new_particle(key, effect)
+
 func _action(effect: Dictionary,action: Dictionary,moment: float):
  var params: Dictionary=action.params
  match str(action.class_name):
@@ -52,11 +86,11 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
    effect.events.append({"event":"source_resolved_branch","action":action.class_name,"time":moment})
   _ :super._action(effect,action,moment)
 
-func _apply_continuous(effect: Dictionary,action: Dictionary):
+func _apply_continuous(effect: Dictionary,action: Dictionary,particle_sample_follows: bool=false):
  if action.kind=="endgame_time_scale":
   var params: Dictionary=action.params
   controller.set_source_time_scale(effect,float(_value(effect,params.get("timeScale",params.get("m_Scale")),1.0)))
- else:super._apply_continuous(effect,action)
+ else:super._apply_continuous(effect,action,particle_sample_follows)
 
 func _target_key(effect: Dictionary,action: Dictionary) -> String:
  var params: Dictionary=action.params

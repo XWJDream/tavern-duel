@@ -5,6 +5,8 @@ const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
 const START_POSITION=Vector3(-7.8,8.2,-5.0)
 const PROJECTION_SCALE=0.702
+const VICTORY_ROOT := "cab-69c88b234dfa427e02d1fcee9337ae34:-1629742064369035632"
+const DEFEAT_ROOT := "cab-33ac7a42de0e5712cf0d622e368df924:-213764320460570505"
 signal source_event(event: String)
 signal closed
 var game: Node
@@ -35,6 +37,8 @@ var binding: Dictionary={}
 var root_key: String=""
 var source_screen: Dictionary={}
 var initial_poses: Dictionary={}
+var _preparation_parent: Node3D
+var _prepared_screens: Dictionary = {}
 
 func setup(owner_game: Node,source_assets):
  game=owner_game;assets=source_assets
@@ -45,10 +49,37 @@ func setup(owner_game: Node,source_assets):
  scene_binder=preload("res://scripts/native_combat_effects.gd").new();add_child(scene_binder);scene_binder.game=game
  text_renderer=preload("res://scripts/native_endgame_text.gd").new();text_renderer.setup(assets)
 
+func prepare_screen(victory: bool) -> bool:
+ if game.headless or _prepared_screens.has(victory):return false
+ if not is_instance_valid(_preparation_parent):
+  _preparation_parent=Node3D.new()
+  _preparation_parent.name="PreparedEndgameScreens"
+  _preparation_parent.hide()
+  add_child(_preparation_parent)
+ var prepared := _instantiate_screen(victory, _preparation_parent)
+ if not binding.is_empty():
+  prepared.actor = assets.instantiate(str(binding.actor_root), _preparation_parent)
+  for row in binding.portraits:
+   assets.load_texture(row.portrait_texture)
+ _prepared_screens[victory] = prepared
+ return true
+
+func _instantiate_screen(victory: bool, parent: Node3D) -> Dictionary:
+ var key := VICTORY_ROOT if victory else DEFEAT_ROOT
+ var class_name_key := "VictoryScreen" if victory else "DefeatScreen"
+ var descriptor: Dictionary = {}
+ for record in assets.objects.values():
+  if record.get("class_name", "") == class_name_key and record.refs.get(".m_GameObject") == key:
+   descriptor = record
+   break
+ return {"state": assets.instantiate(key, parent), "descriptor": descriptor}
+
 func show(snapshot: Dictionary) -> bool:
  if phase!="idle":return false
- result=snapshot.duplicate(true);screen_kind="victory_screen" if result.get("outcome","")=="win" else "defeat_screen"
- root_key="cab-69c88b234dfa427e02d1fcee9337ae34:-1629742064369035632" if screen_kind=="victory_screen" else "cab-33ac7a42de0e5712cf0d622e368df924:-213764320460570505"
+ result=snapshot.duplicate(true)
+ var victory: bool = result.get("outcome", "") == "win"
+ screen_kind="victory_screen" if victory else "defeat_screen"
+ root_key=VICTORY_ROOT if victory else DEFEAT_ROOT
  phase="showing";age=0.0
  history.append({"event":"show","screen":screen_kind,"outcome":result.get("outcome"),"at":age})
  if not game.headless:
@@ -64,10 +95,15 @@ func show(snapshot: Dictionary) -> bool:
    # TwoScoop source START_POSITION and phone root override are already world
    # placement. Do not subtract the source origin or add a synthetic 10-unit lift.
    projection.basis=SourceProjection.REFLECTION;projection.position=Vector3.ZERO
-  state=assets.instantiate(root_key,projection);state.root.visible=true
+  var prepared: Dictionary = _prepared_screens.get(victory, {})
+  if prepared.is_empty():
+   prepared = _instantiate_screen(victory, projection)
+  else:
+   _prepared_screens.erase(victory)
+   prepared.state.root.reparent(projection, false)
+  state=prepared.state;state.root.visible=true
+  source_screen=prepared.descriptor
   _apply_screen_overrides(state)
-  for obj in assets.objects.values():
-   if obj.get("class_name","")==("VictoryScreen" if screen_kind=="victory_screen" else "DefeatScreen") and obj.refs.get(".m_GameObject")==root_key:source_screen=obj;break
   var component: Dictionary=assets.objects.get(source_screen.get("refs",{}).get(".m_twoScoop",""),{})
   for field in component.get("refs",{}):
    var target: String=component.refs[field]
@@ -79,7 +115,7 @@ func show(snapshot: Dictionary) -> bool:
    var rotation: Quaternion=state.source_rotations.get(key,Quaternion.IDENTITY)
    initial_poses[field]={"position":Curves.vec(tr.get("m_LocalPosition",{})),"scale":Curves.vec(tr.get("m_LocalScale",{})),"rotation_degrees":rotation.get_euler()*180.0/PI,"quaternion":rotation}
   _reset_positions()
-  _setup_actor(component)
+  _setup_actor(component, prepared.get("actor", {}))
   # These controller children depend on real account/game rewards. They are not
   # inferred from a local practice outcome and no reward prefabs are instantiated.
   for field in [".m_noGoldRewardText",".m_gamesWonIndicator"]:
@@ -121,12 +157,17 @@ func _apply_screen_overrides(scope: Dictionary):
    scope.source_rotations[key]=rotation
    history.append({"event":"source_screen_transform_override","source":record.key,"target":key,"category":category,"index":selected,"at":0.0})
 
-func _setup_actor(component: Dictionary):
+func _setup_actor(component: Dictionary, prepared: Dictionary):
  if binding.is_empty():blockers.append("Original HeroActor binding metadata unavailable");return
  var bone_key: String=str(component.get("refs",{}).get(".m_heroBone",""))
  var bone: Node3D=state.nodes.get(bone_key)
- if not is_instance_valid(bone):blockers.append("Original hero bone missing");return
- actor=assets.instantiate(str(binding.actor_root),scoop)
+ if not is_instance_valid(bone):
+  if not prepared.is_empty():prepared.root.queue_free()
+  blockers.append("Original hero bone missing");return
+ if prepared.is_empty():actor=assets.instantiate(str(binding.actor_root),scoop)
+ else:
+  actor=prepared
+  actor.root.reparent(scoop, false)
  _apply_screen_overrides(actor)
  actor.root.transform=bone.transform;actor.root.visible=true
  var health_key: String=binding.actor_component.refs.get(".m_healthObject","")

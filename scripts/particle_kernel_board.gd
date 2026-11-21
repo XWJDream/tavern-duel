@@ -13,9 +13,11 @@ var _constant_zero_spatial := false
 var _linear_zero := false
 var _spatial_zero := false
 var _world_velocity := false
+var _unlimited_local_motion := false
 # Caller has already proved eligibility and keeps raw immutable until join.
 func prepare() -> void:
 	_constant_plan=preload("res://scripts/particle_constant_plan.gd").new(); _constant_plan.setup(raw,Curves)
+	_unlimited_local_motion = collision_planes.is_empty() and _constant_plan.supports_unlimited_local_motion()
 	_linear_zero = false; _spatial_zero = false; _world_velocity = false
 	var module: Dictionary = raw.get("VelocityModule", {})
 	if bool(module.get("enabled", false)):
@@ -31,6 +33,10 @@ func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	if _constant_zero_linear and _world_velocity and (not is_finite(p.motion_basis.determinant()) or absf(p.motion_basis.determinant()) <= EPSILON): _constant_zero_linear = false
 	if age + EPSILON < float(p.sim_age):
 		p.sim_age = 0.0; p.displacement = Vector3.ZERO; p.sim_velocity = p.velocity + _velocity_over_life(p, 0.0) + _inherit_velocity(p, 0.0); p.sim_rotation = p.rotation; p.sim_render_velocity = p.sim_velocity + _spatial_velocity(p, Vector3.ZERO, 0.0); p.kill_age = INF; p.collision_loss = 0.0; p.collision_hits = 0
+	if _unlimited_local_motion:
+		_constant_zero_linear = previous_linear
+		_constant_zero_spatial = previous_spatial
+		return _constant_plan.unlimited_local_motion(p, age)
 	var state: Dictionary = {"age": p.sim_age, "position": p.displacement, "velocity": p.sim_velocity, "rotation": p.sim_rotation, "render_velocity": p.sim_render_velocity, "kill_age": p.kill_age, "collision_loss": p.collision_loss, "collision_hits": p.collision_hits}
 	state = _constant_step_state(p, state, age)
 	p.sim_age = state.age; p.displacement = state.position; p.sim_velocity = state.velocity; p.sim_rotation = state.rotation; p.sim_render_velocity = state.get("render_velocity", state.velocity); p.kill_age = state.kill_age; p.collision_loss = state.collision_loss; p.collision_hits = state.collision_hits

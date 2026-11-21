@@ -3,21 +3,26 @@ extends RefCounted
 const State = preload("res://scripts/presentation/post_spatial_render_state.gd")
 var view := State.new()
 
-func update(game: Node) -> State:
+func update(game: Node, spatial_already_drawn := false) -> State:
 	view.has_spatial_layer = is_instance_valid(game.spatial_view)
 	var composite=game.get("native_transmission")
 	view.spatial_texture=null
-	if view.has_spatial_layer:
+	if view.has_spatial_layer and not spatial_already_drawn:
 		view.spatial_texture=composite.get_color_texture() if is_instance_valid(composite) else game.spatial_view.get_texture()
 	view.spatial_rect = Rect2(-game.presentation_offset, game.presentation_size) if game.source_projection != null else Rect2(0, 0, game.W, game.H)
 	view.shake_offset = game.shake_offset
-	view.units.assign(game._presentation_units())
+	if game.source_projection == null:
+		view.units.assign(game._presentation_units())
+	else:
+		view.units.clear()
 	view.particles = game.particles
 	view.floats = game.floats
 	view.ripples = game.ripples
 	view.bolts = game.bolts
 	view.card_entries.clear()
-	if not game.pending_battlecry.is_empty() and not is_instance_valid(game.spatial_scene):
+	if is_instance_valid(game.spatial_scene):
+		return view
+	if not game.pending_battlecry.is_empty():
 		var preview: Dictionary = game.cards[game.pending_battlecry.index].duplicate()
 		preview.pos = game.pending_battlecry.pos
 		preview.scale = 0.72

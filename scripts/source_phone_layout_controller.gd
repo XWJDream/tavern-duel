@@ -35,6 +35,9 @@ var _projection_key:Array=[]
 var layout_builds:=0
 var projection_builds:=0
 var _resource_revisions: Array=[]
+var _configuration_errors: PackedStringArray
+var _anchors: Dictionary = {}
+var _unit_projections: Array[Array] = [[], []]
 func setup(host):
  game=host
  viewport=get_node_or_null("RegistrationViewport")
@@ -58,13 +61,13 @@ func refresh():
  if revisions!=_resource_revisions:
   _resource_revisions=revisions
   _layout_key.clear();_projection_key.clear();source_items.clear()
- var errors=layout_resource.validation_errors(revisions[1])
- errors.append_array(camera_profile.validation_errors())
- if not errors.is_empty():
-  _reject_configuration(errors)
+  _configuration_errors=layout_resource.validation_errors(revisions[1])
+  _configuration_errors.append_array(camera_profile.validation_errors())
+ if not _configuration_errors.is_empty():
+  _reject_configuration(_configuration_errors)
   return
  var canvas:Vector2=game.presentation_size
- viewport.size=game.board_render_target_size
+ if viewport.size!=game.board_render_target_size:viewport.size=game.board_render_target_size
  Policy.apply(camera,camera_root,{},canvas,true,camera_profile)
  var flow=game.get("flow")
  var temporary=int(flow.temporary_mana[0]) if flow!=null else 0
@@ -90,15 +93,17 @@ func refresh():
  if not enabled:
   if context!=null:SourceProjection.unregister(game);context=null
   return
- var anchors={}
- for side in range(2):
-  var prefix="friendly_" if side==0 else "opposing_"
-  for kind in ["hero","power","play","deck","mana"]:
-   var row:Dictionary=source_items[prefix+kind]
-   anchors[kind+":"+str(side)]={"position":Layout.vector(row.center_world),"rotation":row.get("source_rotation",Quaternion.IDENTITY),"scale":row.get("source_scale",Vector3.ONE),"verified":row.verified,"source":row.source}
- if context==null:context=SourceProjection.install(game,camera,Vector2(viewport.size),canvas,game.presentation_offset,anchors)
+ if changed or context==null:
+  _anchors={}
+  for side in range(2):
+   var prefix="friendly_" if side==0 else "opposing_"
+   for kind in ["hero","power","play","deck","mana"]:
+    var row:Dictionary=source_items[prefix+kind]
+    _anchors[kind+":"+str(side)]={"position":Layout.vector(row.center_world),"rotation":row.get("source_rotation",Quaternion.IDENTITY),"scale":row.get("source_scale",Vector3.ONE),"verified":row.verified,"source":row.source}
+ if context==null:context=SourceProjection.install(game,camera,Vector2(viewport.size),canvas,game.presentation_offset,_anchors)
  else:
-  context.configure(camera,Vector2(viewport.size),canvas,game.presentation_offset,anchors)
+  if changed or context.viewport_size!=Vector2(viewport.size) or context.canvas_size!=canvas or context.presentation_offset!=game.presentation_offset:
+   context.configure(camera,Vector2(viewport.size),canvas,game.presentation_offset,_anchors)
   context.blockers.clear()
 func contains(key:String,point:Vector2)->bool:return enabled and Layout.contains(snapshot,key,point)
 func update_units(delta:float=0.0):
@@ -106,7 +111,9 @@ func update_units(delta:float=0.0):
  for side in range(2):
   var units=game.allies if side==0 else game.enemies
   var actors=snapshot.items["friendly_play" if side==0 else "opposing_play"].actors
-  for i in range(mini(units.size(),actors.size())):
+  var projections: Array = _unit_projections[side]
+  projections.resize(mini(units.size(),actors.size()))
+  for i in projections.size():
    var unit:Dictionary=units[i];var actor:Dictionary=actors[i]
    unit.source_world_target=actor.source_world_position
    unit.source_world_target_scale=actor.source_scale
@@ -131,14 +138,20 @@ func update_units(delta:float=0.0):
     # Ordinary play-row rotations are identical across slots. Nonordinary
     # overrides are rejected by the source layout contract, never slerped here.
     unit.source_world_rotation=actor.source_rotation
-    unit.pos=Layout.project(unit.source_world_position,camera,Vector2(viewport.size),game.presentation_size,game.presentation_offset)
    var source_basis=Basis(unit.source_world_rotation)
    var source_scale:Vector3=unit.source_world_scale
    var current_pose=Transform3D(Basis(source_basis.x*source_scale.x,source_basis.y*source_scale.y,source_basis.z*source_scale.z),unit.source_world_position)
-   var from_target:Transform3D=current_pose*actor.source_pose.affine_inverse()
-   var moved_corners=[]
-   for corner in actor.hit_polygon_world:moved_corners.append(from_target*corner)
-   unit.source_hit_polygon=Geometry2D.convex_hull(Layout.project_polygon(moved_corners,camera,Vector2(viewport.size),game.presentation_size,game.presentation_offset));unit.target=actor.center
+   var cached = projections[i]
+   if cached==null or cached.projection!=projection_builds or cached.pose!=current_pose:
+    var from_target:Transform3D=current_pose*actor.source_pose.affine_inverse()
+    var moved_corners=[]
+    for corner in actor.hit_polygon_world:moved_corners.append(from_target*corner)
+    var hull := Geometry2D.convex_hull(Layout.project_polygon(moved_corners,camera,Vector2(viewport.size),game.presentation_size,game.presentation_offset))
+    var center := Layout.project(unit.source_world_position,camera,Vector2(viewport.size),game.presentation_size,game.presentation_offset)
+    cached={"projection":projection_builds,"pose":current_pose,"hull":hull,"center":center}
+    projections[i]=cached
+   if not unit.animating:unit.pos=cached.center
+   unit.source_hit_polygon=cached.hull;unit.target=actor.center
 
 func reproject():
  if enabled:_refresh_snapshot()

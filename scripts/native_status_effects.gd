@@ -1,7 +1,12 @@
 extends "res://scripts/native_combat_effects.gd"
 ## The original status FSMs use the shared mesh/material/curve/particle engine.
 ## Added actions are status-specific source operations, never generic visuals.
+const TAUNT_DEATH_LIBRARY = preload("res://resources/animations/taunt_death.res")
+const TAUNT_DEATH_ROOT := "cab-69c88b234dfa427e02d1fcee9337ae34:-8083812114505348551"
+const TAUNT_DEATH_CLIP := "cab-66e7137de3b79380e05eb711ae004556:-9087830074128989552"
+static var baked_taunt_enabled := true
 var controller: Node
+var _shader_uniforms: Dictionary = {}
 
 func setup_status(owner_game: Node,source_assets,owner_controller: Node,source_routes: Dictionary):
  controller=owner_controller;super.setup(owner_game,source_assets);routes=source_routes
@@ -14,6 +19,12 @@ func _spawn(root_key: String,anchor: Vector2,route_id: String,owner_serial: int)
  if not game.headless:
   for materials in effect.state.materials.values():
    for material in materials:game.native_damage._compensate_reflected_culling(material)
+  if baked_taunt_enabled and route_id == "taunt/root" and effect.state.nodes.has(TAUNT_DEATH_ROOT):
+   var player := AnimationPlayer.new()
+   player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+   player.add_animation_library(&"", TAUNT_DEATH_LIBRARY)
+   effect.state.nodes[TAUNT_DEATH_ROOT].add_child(player)
+   effect.taunt_player = player
  return effect
 
 func _target_key(effect: Dictionary,action: Dictionary) -> String:
@@ -78,6 +89,11 @@ func _play_clip(effect: Dictionary,key: String,name: String,start: float,speed: 
  var player: Dictionary=effect.clips[key]
  player.status_speed=float(effect.get("animation_speeds",{}).get(key,speed))
  player.status_clip_time=0.0;player.status_clock_age=start
+ if name == TAUNT_DEATH_CLIP and key == TAUNT_DEATH_ROOT and effect.has("taunt_player"):
+  var animation: AnimationPlayer = effect.taunt_player
+  animation.stop(true)
+  animation.play(&"death")
+  player.baked_player = animation
 
 func _advance_clip_clock(player: Dictionary,time: float):
  # Unity AnimationState.speed integrates elapsed playback time. Re-evaluating
@@ -93,11 +109,11 @@ func _advance_clip_clock(player: Dictionary,time: float):
 func _set_clip_speed(player: Dictionary,value: float,time: float):
  _advance_clip_clock(player,time);player.status_speed=value
 
-func _apply_continuous(effect: Dictionary,action: Dictionary):
+func _apply_continuous(effect: Dictionary,action: Dictionary,particle_sample_follows: bool=false):
  if action.kind=="status_animation_speed":
   var speed: float=float(_value(effect,action.params.get("speed"),1.0));effect.animation_speeds[action.key]=speed
   if effect.clips.has(action.key):_set_clip_speed(effect.clips[action.key],speed,float(effect.get("status_action_time",effect.age)))
- else:super._apply_continuous(effect,action)
+ else:super._apply_continuous(effect,action,particle_sample_follows)
 
 func _project(effect: Dictionary):
  super._project(effect)
@@ -131,6 +147,22 @@ func _audit(effect: Dictionary) -> Dictionary:
    var issue: String="particle:"+str(particle.get("source_key",""))+":"+str(field)
    if not result.unsupported.has(issue):result.unsupported.append(issue)
  return result
+
+func _material_frame(effect: Dictionary) -> MaterialFrame:
+ var frame: MaterialFrame = effect.state.get(MaterialFrame.STATE_KEY)
+ if frame == null:
+  frame = MaterialFrame.new()
+  frame.bind(effect.state, true, _shader_uniforms)
+  effect.state[MaterialFrame.STATE_KEY] = frame
+ return frame
+
+func _sync_material_clock(effect: Dictionary):
+ if not game.headless:
+  _material_frame(effect).set_clock(clock_seconds * 0.05)
+
+func _bind_scene_inputs(effect: Dictionary):
+ if not game.headless and is_instance_valid(game.spatial_scene):
+  _material_frame(effect).sync_scene(game.spatial_scene, effect.state.get("lights", {}))
 
 func _sample_animations(effect: Dictionary,time: float):
  for player in effect.clips.values():_advance_clip_clock(player,time)

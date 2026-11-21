@@ -5,6 +5,34 @@ extends RefCounted
 ## explicit Godot compatibility solver, not recovered Unity native rendering.
 const Curves = preload("res://scripts/native_summon_curves.gd")
 const EPSILON := 0.000001
+
+class GradientLane extends RefCounted:
+	var colors := PackedColorArray()
+	var starts := PackedFloat64Array()
+	var ends := PackedFloat64Array()
+	var stepped: bool
+
+	func setup(gradient: Dictionary, alpha: bool) -> void:
+		var prefix := "atime" if alpha else "ctime"
+		var count := int(gradient.get("m_NumAlphaKeys" if alpha else "m_NumColorKeys",0))
+		stepped=int(gradient.get("m_Mode",0))==1
+		for i in range(count):
+			colors.append(Curves.color(gradient.get("key"+str(i),{})))
+			if i>0:
+				starts.append(float(gradient.get(prefix+str(i-1),0))/65535.0)
+				ends.append(float(gradient.get(prefix+str(i),65535))/65535.0)
+
+	func sample(fraction: float) -> Color:
+		if colors.is_empty():return Color.WHITE
+		var t := clampf(fraction,0.0,1.0)
+		for i in range(ends.size()):
+			var end := ends[i]
+			if t>end:continue
+			var weight := clampf((t-starts[i])/maxf(EPSILON,end-starts[i]),0.0,1.0)
+			if stepped:weight=0.0 if t<end else 1.0
+			return colors[i].lerp(colors[i+1],weight)
+		return colors[-1]
+
 var state: Dictionary = {}
 var assets
 var projection: Node3D
@@ -57,6 +85,10 @@ func setup(effect_state: Dictionary, source_assets, source_projection: Node3D) -
 		if materials.is_empty(): _warn("Original trail has no material: " + str(record.key))
 		state.renderers[storage_key] = mi; state.materials[storage_key] = materials; state.trail_renderers[go_key] = mi
 		var entry: Dictionary = {"key":record.key, "go_key":go_key, "storage_key":storage_key, "source":node, "data":data, "mesh":mesh, "renderer":mi, "materials":materials, "points":[], "head":{}, "committed_count":0, "vertices":0, "resets":0, "emitting":bool(data.get("m_Emitting",true)), "last_active":false, "last_motion":0.0, "source_destroyed":false, "source_shadow_pass":_source_has_shadow_pass(record)}
+		var gradient: Dictionary = data.get("m_Parameters",{}).get("colorGradient",{})
+		var color := GradientLane.new();color.setup(gradient,false)
+		var alpha := GradientLane.new();alpha.setup(gradient,true)
+		entry.color_gradient=color;entry.alpha_gradient=alpha
 		_validate(entry)
 		entries.append(entry)
 
@@ -97,7 +129,8 @@ func set_emitting(go_key: String, value: bool) -> void:
 func clear(go_key: String = "") -> void:
 	for entry in entries:
 		if go_key != "" and entry.go_key != go_key: continue
-		entry.points.clear(); entry.head.clear(); entry.mesh.clear_surfaces(); entry.vertices = 0
+		entry.points.clear(); entry.head.clear();entry.vertices=0
+		if entry.mesh.get_surface_count()>0:entry.mesh.clear_surfaces()
 
 func advance(seconds: float) -> void:
 	if disposed: return
@@ -151,31 +184,10 @@ func _advance_entry(entry: Dictionary, now: float) -> void:
 		entry.source_destroyed = true; entry.source.visible = false
 	_rebuild(entry, now)
 
-static func gradient_sample(gradient: Dictionary, fraction: float) -> Color:
-	var t := clampf(fraction, 0.0, 1.0)
-	var color := Color.WHITE
-	for alpha_only in [false, true]:
-		var prefix := "atime" if alpha_only else "ctime"
-		var count := int(gradient.get("m_NumAlphaKeys" if alpha_only else "m_NumColorKeys", 0))
-		if count <= 0: continue
-		var value := Curves.color(gradient.get("key0", {}))
-		for index in range(1, count):
-			var b := float(gradient.get(prefix + str(index), 65535)) / 65535.0
-			var a := float(gradient.get(prefix + str(index - 1), 0)) / 65535.0
-			var next := Curves.color(gradient.get("key" + str(index), {}))
-			if t <= b:
-				var weight := clampf((t - a) / maxf(EPSILON, b - a), 0.0, 1.0)
-				if int(gradient.get("m_Mode", 0)) == 1: weight = 0.0 if t < b else 1.0
-				value = Curves.color(gradient.get("key" + str(index - 1), {})).lerp(next, weight)
-				break
-			value = next
-		if alpha_only: color.a = value.a
-		else: color.r = value.r; color.g = value.g; color.b = value.b
-	return color
-
 func _live_points(entry: Dictionary, now: float) -> Array:
-	var result: Array = entry.points.duplicate(true)
-	if not entry.head.is_empty() and (result.is_empty() or entry.head.position.distance_squared_to(result[-1].position) > EPSILON * EPSILON): result.append(entry.head.duplicate())
+	# Only the array order and clipped endpoint change, not the stored samples.
+	var result: Array = entry.points.duplicate()
+	if not entry.head.is_empty() and (result.is_empty() or entry.head.position.distance_squared_to(result[-1].position) > EPSILON * EPSILON): result.append(entry.head)
 	var cutoff := now - maxf(0.0, float(entry.data.get("m_Time", 0.0)))
 	while result.size() >= 2 and float(result[1].time) <= cutoff: result.pop_front()
 	if result.size() >= 2 and float(result[0].time) < cutoff:
@@ -187,7 +199,8 @@ func _live_points(entry: Dictionary, now: float) -> Array:
 	return result
 
 func _rebuild(entry: Dictionary, now: float) -> void:
-	var mesh: ArrayMesh = entry.mesh; mesh.clear_surfaces(); entry.vertices = 0
+	var mesh: ArrayMesh = entry.mesh;entry.vertices=0
+	if mesh.get_surface_count()>0:mesh.clear_surfaces()
 	var points := _live_points(entry, now)
 	if points.size() < 2: return
 	var p: Dictionary = entry.data.get("m_Parameters", {})
@@ -198,40 +211,50 @@ func _rebuild(entry: Dictionary, now: float) -> void:
 	var camera: Camera3D = entry.renderer.get_viewport().get_camera_3d()
 	var view_normal := Vector3.BACK
 	if is_instance_valid(camera): view_normal = camera.global_basis.z.normalized()
+	var follows_emitter := int(p.get("alignment",0))==1
+	if follows_emitter:
+		var forward: Vector3=entry.source.global_basis.z
+		if forward.length_squared()>EPSILON:view_normal=forward.normalized()
+	var perspective := not follows_emitter and is_instance_valid(camera) and camera.projection==Camera3D.PROJECTION_PERSPECTIVE
+	var camera_position := camera.global_position if perspective else Vector3.ZERO
 	var positions := PackedVector3Array(); var colors := PackedColorArray(); var uv := PackedVector2Array(); var normals := PackedVector3Array(); var indices := PackedInt32Array()
 	var texture_scale: Dictionary = p.get("textureScale", {"x":1.0,"y":1.0})
+	var texture_x := float(texture_scale.get("x",1.0))
+	var texture_y := 1.0-float(texture_scale.get("y",1.0))
+	var texture_mode := int(p.get("textureMode",0))
+	var width_keys: Array=p.get("widthCurve",{}).get("m_Curve",[])
+	var width_multiplier := float(p.get("widthMultiplier",1.0))
+	var color_gradient: GradientLane=entry.color_gradient
+	var alpha_gradient: GradientLane=entry.alpha_gradient
 	for index in range(points.size()):
 		var center: Vector3 = points[index].position
 		var before: Vector3 = points[maxi(0, index - 1)].position
 		var after: Vector3 = points[mini(points.size() - 1, index + 1)].position
 		var tangent := (before - after).normalized()
-		var normal := view_normal
-		if int(p.get("alignment", 0)) == 1:
-			var forward: Vector3 = entry.source.global_basis.z
-			if forward.length_squared() > EPSILON: normal = forward.normalized()
-		elif is_instance_valid(camera) and camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
-			normal = (camera.global_position - center).normalized()
+		var normal := (camera_position-center).normalized() if perspective else view_normal
 		var side := tangent.cross(normal)
 		if side.length_squared() <= EPSILON: side = tangent.cross(Vector3.UP)
 		if side.length_squared() <= EPSILON: side = Vector3.RIGHT
 		side = side.normalized()
 		var fraction := lengths[index] / total
-		var width := maxf(0.0, float(p.get("widthMultiplier", 1.0)) * Curves.scalar_keys(p.get("widthCurve", {}).get("m_Curve", []), fraction, 1.0))
+		var width := maxf(0.0,width_multiplier*Curves.scalar_keys(width_keys,fraction,1.0))
 		var half_side := side * (width * 0.5 / maxf(EPSILON, (_metric_inverse * side).length()))
-		var tint := gradient_sample(p.get("colorGradient", {}), fraction)
+		var tint := color_gradient.sample(fraction)
+		tint.a=alpha_gradient.sample(fraction).a
 		var u := fraction
-		match int(p.get("textureMode", 0)):
+		match texture_mode:
 			1: u = lengths[index]
 			2: u = float(index) / float(points.size() - 1)
 			3: u = float(index)
-		u *= float(texture_scale.get("x", 1.0))
+		u *= texture_x
 		positions.append(center - half_side); positions.append(center + half_side)
 		colors.append(tint); colors.append(tint); normals.append(normal); normals.append(normal)
 		# Original v=[0,scaleY] converted once to upper-left Godot UV.
-		uv.append(Vector2(u, 1.0)); uv.append(Vector2(u, 1.0 - float(texture_scale.get("y", 1.0))))
+		uv.append(Vector2(u,1.0));uv.append(Vector2(u,texture_y))
 		if index > 0:
 			var k := index * 2
-			indices.append_array(PackedInt32Array([k-2,k-1,k,k,k-1,k+1]))
+			indices.append(k-2);indices.append(k-1);indices.append(k)
+			indices.append(k);indices.append(k-1);indices.append(k+1)
 	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions; arrays[Mesh.ARRAY_COLOR] = colors; arrays[Mesh.ARRAY_TEX_UV] = uv; arrays[Mesh.ARRAY_NORMAL] = normals; arrays[Mesh.ARRAY_INDEX] = indices
 	# Unity renders the same ribbon once per material. Reuse the exact source

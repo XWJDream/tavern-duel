@@ -5,11 +5,13 @@ extends Node
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Vector3Helper=preload("res://scripts/native_summon_curves.gd")
 const Assets=preload("res://scripts/native_state_assets.gd")
+const HERO_ASSET_ROOT := "res://assets/original_endgame_v33/"
 var game: Node
 var assets=Assets.new()
 var hero_assets
 var renderer: Node
 var heroes: Dictionary={}
+var _prepared_heroes: Dictionary={}
 var state_audit: Dictionary={}
 var blockers: Array=[]
 
@@ -20,6 +22,32 @@ func setup(owner_game: Node):
  assets.mesh_color_channels.merge(metadata.get("meshes",metadata),true)
  renderer=preload("res://scripts/native_target_highlight_gpu.gd").new();add_child(renderer)
  renderer.setup(game,assets)
+ if is_instance_valid(game.native_status) and game.native_status.assets != null:
+  _retain_silhouette_meshes(game.native_status.assets, "attached")
+
+func _retain_silhouette_meshes(source_assets, kind: String) -> void:
+ for route in renderer.surfaces.get(kind, {}).values():
+  if route.surfaces.any(func(surface): return bool(surface.eligible)):
+   source_assets.highlight_mesh_keys[str(route.mesh_key)] = true
+
+func _hero_geometry_assets():
+ if is_instance_valid(game.native_endgame):
+  var prepared = game.native_endgame.assets
+  if prepared != null and prepared.base_path == HERO_ASSET_ROOT:
+   var compatible := true
+   for route in renderer.surfaces.hero.values():
+    var key: String = route.mesh_key
+    if not assets.mesh_color_channels.has(key) or not route.surfaces.any(func(surface): return bool(surface.eligible)):
+     continue
+    var endgame_channels: Dictionary = prepared.mesh_color_channels.get(key, {})
+    if endgame_channels.is_empty() or float(endgame_channels.get("normalization_divisor", 1.0)) != float(assets.mesh_color_channels[key].get("normalization_divisor", 1.0)):
+     compatible = false
+     break
+   if compatible: return prepared
+ var source := Assets.new()
+ source.setup(null, HERO_ASSET_ROOT)
+ source.mesh_color_channels.merge(assets.mesh_color_channels, true)
+ return source
 
 func _attachments(subject: String,actor: Dictionary) -> Array:
  var result: Array=[]
@@ -36,12 +64,7 @@ func _attachments(subject: String,actor: Dictionary) -> Array:
  return result
 
 func _retire(id):
- if renderer.entries.has(id):
-  var mesh=renderer.entries[id].mesh
-  if is_instance_valid(mesh):mesh.queue_free()
-  renderer.entries.erase(id)
- if renderer.gpu_pipelines.has(id):
-  renderer.gpu_pipelines[id].root.queue_free();renderer.gpu_pipelines.erase(id)
+ renderer.retire_actor(id)
 
 func _show(id,actor: Dictionary,kind: String,state: int,attachments: Array):
  if renderer.entries.has(id) and renderer.entries[id].actor.get("root")!=actor.get("root"):_retire(id)
@@ -54,20 +77,39 @@ func _show(id,actor: Dictionary,kind: String,state: int,attachments: Array):
 
 func _hero(side: int) -> Dictionary:
  if heroes.has(side):return heroes[side].actor
+ var prepared: Dictionary = _prepared_heroes.get(side, {})
+ _prepared_heroes.erase(side)
+ if not prepared.is_empty() and prepared.phone == (SourceProjection.from_game(game) != null):
+  prepared.holder.show()
+  heroes[side] = prepared
+ else:
+  if not prepared.is_empty(): prepared.holder.queue_free()
+  heroes[side] = _build_hero(side)
+ return heroes[side].actor
+
+func prepare_hero_mask(side: int) -> bool:
+ if heroes.has(side) or _prepared_heroes.has(side): return false
+ var prepared := _build_hero(side)
+ var ready: bool = renderer.prepare_hero_mask(prepared.actor)
+ prepared.holder.hide()
+ _prepared_heroes[side] = prepared
+ return ready
+
+func _build_hero(side: int) -> Dictionary:
  var holder:=Node3D.new();holder.name="OriginalHeroSilhouette_%d"%side;game.spatial_scene.add_child(holder)
  var projection:=Node3D.new();holder.add_child(projection);projection.basis=game.native_targeting._projection_basis()
  if hero_assets==null:
-  hero_assets=Assets.new();hero_assets.setup(null,"res://assets/original_endgame_v33/")
-  hero_assets.mesh_color_channels.merge(assets.mesh_color_channels,true)
+  hero_assets = _hero_geometry_assets()
+  _retain_silhouette_meshes(hero_assets, "hero")
  var actor: Dictionary={"root":null,"nodes":{},"renderers":{}}
  _hero_node("cab-69c88b234dfa427e02d1fcee9337ae34:-2507336562026496370",projection,actor,true)
- if SourceProjection.from_game(game)!=null:
+ var phone := SourceProjection.from_game(game) != null
+ if phone:
   # Actor.SetCard0x060127f5 identities Actor and RootObject under Card parent.
   actor.root.transform=Transform3D.IDENTITY
   for node in actor.nodes.values():
    if node.name=="RootObject":node.transform=Transform3D.IDENTITY
- heroes[side]={"holder":holder,"actor":actor,"projection":projection}
- return actor
+ return {"holder":holder,"actor":actor,"projection":projection,"phone":phone}
 
 func _hero_node(key: String,parent: Node3D,actor: Dictionary,is_root: bool=false):
  var go: Dictionary=hero_assets.objects[key]
@@ -87,14 +129,14 @@ func _hero_node(key: String,parent: Node3D,actor: Dictionary,is_root: bool=false
    var child: Dictionary=hero_assets.objects[tr.refs[field]]
    _hero_node(str(child.refs[".m_GameObject"]),node,actor)
 
-func sync_from_game(delta: float=0.0):
+func sync_from_game(delta: float=0.0, boards: Array=[]):
  if not is_instance_valid(renderer):return
  renderer.advance(delta)
  state_audit={}
  if game.game_over or game.help_visible or game.settings_visible or not game.flow.accepts_actions():clear("not_action_surface");return
  var aiming: bool=game._is_aiming() and game.player_turn and not game.busy
  var live: Dictionary={}
- for board in game._presentation_boards():
+ for board in (game._presentation_boards() if boards.is_empty() else boards):
   for unit in board:
    var id: String="unit:%d"%int(unit.id);live[id]=true
    var state: int=1

@@ -95,11 +95,17 @@ func source_delta_to_screen(anchor:Vector3,delta:Vector3)->Vector2:
 
 func copy_camera(target:Camera3D)->bool:
  if not is_enabled() or not is_instance_valid(target):return false
- for property in ["projection","keep_aspect","fov","size","frustum_offset","near","far","h_offset","v_offset"]:target.set(property,camera.get(property))
- target.global_transform=camera.global_transform
- target.set_meta("native_phone_registered",true)
- if camera.has_meta("source_unshaken_global_transform"):target.set_meta("source_unshaken_global_transform",camera.get_meta("source_unshaken_global_transform"))
- target.set_meta("source_camera_shake_offset",camera.get_meta("source_camera_shake_offset",Vector3.ZERO))
+ for property in [&"projection",&"keep_aspect",&"fov",&"size",&"frustum_offset",&"near",&"far",&"h_offset",&"v_offset"]:
+  var value=camera.get(property)
+  if target.get(property)!=value:target.set(property,value)
+ var pose:=camera.global_transform
+ if target.global_transform!=pose:target.global_transform=pose
+ if target.get_meta(&"native_phone_registered",false)!=true:target.set_meta(&"native_phone_registered",true)
+ if camera.has_meta(&"source_unshaken_global_transform"):
+  var source_base=camera.get_meta(&"source_unshaken_global_transform")
+  if not target.has_meta(&"source_unshaken_global_transform") or target.get_meta(&"source_unshaken_global_transform")!=source_base:target.set_meta(&"source_unshaken_global_transform",source_base)
+ var offset=camera.get_meta(&"source_camera_shake_offset",Vector3.ZERO)
+ if not target.has_meta(&"source_camera_shake_offset") or target.get_meta(&"source_camera_shake_offset")!=offset:target.set_meta(&"source_camera_shake_offset",offset)
  return true
 
 func get_audit()->Dictionary:

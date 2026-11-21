@@ -15,6 +15,7 @@ var game
 var assets
 var world:Node3D
 var states:Array=[]
+var _prepared_states: Array[Dictionary] = []
 var active:=false
 var last_age:float=-1.0
 var play_source_audio:bool=true
@@ -35,6 +36,53 @@ func setup(host,source_assets,parent_world:Node3D)->void:
 		var record:Dictionary=weld.objects[key]
 		if record.type=="AnimationClip":assets.clips[record.name]=record;assets.clips[key]=record
 
+func prepare_instance_step() -> bool:
+	if _prepared_states.size() == 2:
+		return true
+	# Prepare one hero per loading frame. A detached hierarchy preserves the
+	# original insertion order and avoids activating lights or particles early.
+	var detached := Node3D.new()
+	var state := _create_state(detached)
+	detached.remove_child(state.root)
+	detached.free()
+	_prepared_states.append(state)
+	return false
+
+func _create_state(parent: Node3D) -> Dictionary:
+	var state: Dictionary = assets.instantiate_opening(ROOT, parent, false)
+	state.lights = {}; state.weld_players = {}; state.blocked = {}
+	for key in state.nodes:
+		var light: Dictionary = assets.component(key, "Light")
+		if light.is_empty(): continue
+		var node := OmniLight3D.new()
+		state.nodes[key].add_child(node)
+		node.light_color = Curves.color(light.data.m_Color)
+		node.light_energy = float(light.data.m_Intensity)
+		node.omni_range = float(light.data.m_Range)
+		node.shadow_enabled = false
+		node.set_meta("source_light", light.key)
+		node.set_meta("source_culling_mask", light.data.m_CullingMask.m_Bits)
+		state.lights[key] = node
+	for key in state.materials:
+		for material in state.materials[key]:
+			if material != null and str(material.get_meta("compatibility", "")).begins_with("Untranslated"):
+				state.blocked[key] = true
+	return state
+
+func set_startup_preview(visible: bool) -> void:
+	var actors: Node = game.spatial_scene.phone_board_actors
+	for side in _prepared_states.size():
+		var state: Dictionary = _prepared_states[side]
+		if not visible:
+			if state.root.get_parent() == world: world.remove_child(state.root)
+			continue
+		if not is_instance_valid(actors): continue
+		var hero: Dictionary = actors.actors.get("hero:" + str(side), {})
+		if hero.is_empty(): continue
+		world.add_child(state.root)
+		state.root.position = SourceProjection.render_to_source(hero.actor.root.global_position)
+		_sample(state, 0.0)
+
 func begin(source_positions:Array=[])->void:
 	clear()
 	var positions:Array=source_positions.duplicate()
@@ -46,22 +94,11 @@ func begin(source_positions:Array=[])->void:
 				return
 			positions.append(SourceProjection.render_to_source(entry.actor.root.global_position))
 	for side in range(positions.size()):
-		var state:Dictionary=assets.instantiate_opening(ROOT,world,false)
+		var state: Dictionary = _create_state(world) if _prepared_states.is_empty() else _prepared_states.pop_front()
+		if state.root.get_parent() == null:
+			world.add_child(state.root)
 		state.root.position=positions[side];state.root.visible=true
-		state["lights"]={};state["weld_players"]={};state["blocked"]={}
-		for key in state.nodes:
-			var light:Dictionary=assets.component(key,"Light")
-			if light.is_empty():continue
-			var node:=OmniLight3D.new();state.nodes[key].add_child(node)
-			node.light_color=Curves.color(light.data.m_Color)
-			node.light_energy=float(light.data.m_Intensity);node.omni_range=float(light.data.m_Range)
-			node.shadow_enabled=false;node.visible=true
-			node.set_meta("source_light",light.key);node.set_meta("source_culling_mask",light.data.m_CullingMask.m_Bits)
-			state.lights[key]=node
-		for key in state.materials:
-			for material in state.materials[key]:
-				if material!=null and str(material.get_meta("compatibility","")).begins_with("Untranslated"):
-					state.blocked[key]=true;audit.suppressed_renderers.append(key)
+		audit.suppressed_renderers.append_array(state.blocked.keys())
 		states.append(state)
 		if play_source_audio and Audio.permitted(game):
 			var path:String="res://assets/original_opening/audio/hero_weld_FX_GameStart_HeroCoin_EmblemSear_FULL.wav"
@@ -146,3 +183,8 @@ func clear()->void:
 			if is_instance_valid(row.node):row.node.queue_free()
 		if is_instance_valid(state.root):state.root.queue_free()
 	states.clear();active=false;last_age=-1.0
+
+func _exit_tree() -> void:
+	for state in _prepared_states:
+		state.root.free()
+	_prepared_states.clear()

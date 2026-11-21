@@ -21,6 +21,20 @@ func run():
   assert(renderer._portrait(key)!=null)
  assert(renderer._portrait_material_key("CS2_034")=="HERO_08bp")
  assert(renderer._portrait_material_key("CS2_056")=="HERO_07bp")
+ var jobs:Array[Dictionary]=renderer.preparation_jobs()
+ assert(jobs.size()==renderer.source.profiles.size()+renderer.source.portrait_pixels.size())
+ for job in jobs:assert(renderer.prepare_job(job))
+ assert(renderer.entries.is_empty() and renderer.get_child_count()==0)
+ assert(host.native_history_events.entries.is_empty())
+ var resource_counts:Array=[renderer.mesh_cache.size(),renderer.texture_cache.size(),renderer.shared_material_cache.size()]
+ for key in renderer.source.portrait_pixels:
+  for kind in renderer.source.profiles:
+   for side in 2:
+    var prepared:Dictionary=renderer._make({"serial":0,"key":key,"kind":kind,"side":side})
+    assert(not prepared.is_empty() and prepared.root.visible)
+    prepared.root.free()
+ assert(resource_counts==[renderer.mesh_cache.size(),renderer.texture_cache.size(),renderer.shared_material_cache.size()])
+ print("HISTORY_PREPARATION_PASS ",jobs.size()," jobs for existing meshes, textures and both tile sides")
  # Preserve original CullBack through the reflected source-world root.
  # 37405 omitted this backend adaptation: only CullOff shadows were visible.
  for kind in renderer.source.profiles:

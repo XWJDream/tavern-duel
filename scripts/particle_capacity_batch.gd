@@ -13,6 +13,8 @@ static func count(context:Dictionary,particles:Array,at:float)->int:
 			if birth<end:births.append(birth);ends.append(end)
 		births.sort();ends.sort()
 		context.births=births;context.ends=ends;context.bi=0;context.ei=0;context.heap=[];context.living=0
+	elif at == float(context.at):
+		return int(context.living)
 	var births:Array=context.births;var ends:Array=context.ends;var heap:Array=context.heap
 	var bi:int=context.bi;var ei:int=context.ei;var living:int=context.living
 	while bi<births.size() and float(births[bi])<=at:living+=1;bi+=1

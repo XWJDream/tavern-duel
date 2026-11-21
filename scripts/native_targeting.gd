@@ -8,6 +8,7 @@ const SCALE: float=0.78*0.9
 const LINK_LENGTH: float=1.2000000476837158
 const PARABOLA_HEIGHT: float=1.5
 const LINK_SPEED: float=0.5
+const MAX_LINKS: int=15
 var text_indicator=preload("res://scripts/native_target_text.gd").new()
 var audio: Node
 var game: Node
@@ -163,7 +164,7 @@ func sample_links(length: float,offset: float) -> Dictionary:
  var rows: Array=[];var tip_z: float=-0.34883952140808105
  if count==0:return {"count":0,"links":[],"tip_y":0.0,"tip_pitch":300.0,"tip_z":tip_z}
  var mid: float=-length*0.5;var coefficient: float=-PARABOLA_HEIGHT/(mid*mid)
- for index in range(mini(count,15)):
+ for index in range(mini(count,MAX_LINKS)):
   var z: float=-LINK_LENGTH*(index+1)+offset
   var height: float=coefficient*pow(z-mid,2.0)+PARABOLA_HEIGHT
   var alpha: float=1.0
@@ -176,11 +177,39 @@ func sample_links(length: float,offset: float) -> Dictionary:
 
 func _ensure_visuals():
  if game.headless or not source_missing.is_empty() or not is_instance_valid(game.spatial_scene):return
- if is_instance_valid(root):root.visible=true;return
- root=Node3D.new();root.name="OriginalTargetReticle";game.spatial_scene.add_child(root)
- projection=Node3D.new();projection.basis=_projection_basis();root.add_child(projection)
- arrow=assets.instantiate(assets.manifest.root_labels.arrow_bullseye,projection)
- _compensate(arrow)
+ if not is_instance_valid(root):
+  root=Node3D.new();root.name="OriginalTargetReticle";root.visible=false;game.spatial_scene.add_child(root)
+  projection=Node3D.new();root.add_child(projection)
+  arrow=assets.instantiate(assets.manifest.root_labels.arrow_bullseye,projection)
+  _compensate(arrow)
+ projection.basis=_projection_basis()
+
+func preparation_step_count()->int:
+ return MAX_LINKS+1 if source_missing.is_empty() else 0
+
+func prepare_visual_step()->bool:
+ if not is_instance_valid(root):
+  _ensure_visuals()
+  return is_instance_valid(root)
+ if links.size()>=MAX_LINKS:return false
+ _append_link()
+ return true
+
+func prepared_shaders() -> Array[Shader]:
+ # These materials already have the runtime winding adaptation.
+ var shaders: Array[Shader] = []
+ for state in [arrow] + links:
+  for materials in state.get("materials", {}).values():
+   for material in materials:
+    if material is ShaderMaterial and material.shader != null and not shaders.has(material.shader):
+     shaders.append(material.shader)
+ return shaders
+
+func _append_link():
+ var link:Dictionary=assets.instantiate(assets.manifest.root_labels.arrow_link,arrow.root)
+ link.root.visible=false
+ _compensate(link)
+ links.append(link)
 
 func _compensate(state: Dictionary):
  if not is_instance_valid(game.native_damage):return
@@ -204,9 +233,7 @@ func _render(direction: Vector3):
  if is_instance_valid(ring):
   var ring_key: String=ring.get_meta("source_key","")
   if arrow.renderers.has(ring_key):arrow.renderers[ring_key].visible=active.bullseye
- while links.size()<mini(int(active.samples.count),15):
-  var link: Dictionary=assets.instantiate(assets.manifest.root_labels.arrow_link,arrow.root)
-  _compensate(link);links.append(link)
+ while links.size()<mini(int(active.samples.count),MAX_LINKS):_append_link()
  for i in range(links.size()):
   var link: Dictionary=links[i];var visible: bool=i<int(active.samples.count)
   link.root.visible=visible

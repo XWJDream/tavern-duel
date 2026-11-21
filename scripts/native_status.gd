@@ -42,10 +42,10 @@ func _wants_sleep(unit: Dictionary) -> bool:
  # summoning_sick is this bounded 5834 engine's numTurnsInPlay==0 equivalent.
  return bool(unit.get("summoning_sick",false)) and int(unit.get("attacks_used",0))==0 and game.definitions[unit.key].get("keyword","")!="冲锋"
 
-func desired_states() -> Dictionary:
+func desired_states(boards: Array=[]) -> Dictionary:
  var desired: Dictionary={};observed_corruption=[]
  if game.game_over:return desired
- for board in game._presentation_boards():
+ for board in (game._presentation_boards() if boards.is_empty() else boards):
   for unit in board:
    var subject: String="unit:%d"%int(unit.id)
    if bool(unit.get("corrupted",false)):observed_corruption.append({"id":unit.id,"side":unit.side,"key":unit.key,"rule_state":true,"marker":"No persistent source effect in CS2_063e; finite skull impact remains in combat"})
@@ -76,10 +76,11 @@ func desired_states() -> Dictionary:
    desired["hero:%d:frozen_hero"%side]={"subject":"hero:%d"%side,"status":"frozen_hero","unit":{},"side":side,"key":"HERO_07" if game.hero_classes[side]=="WARLOCK" else "HERO_08","pos":game.PLAYER_HERO if side==0 else game.ENEMY_HERO}
  return desired
 
-func sync_from_game(delta: float=0.0):
+func sync_from_game(delta: float=0.0, boards: Array=[]):
  if game.game_over:_sync_terminal(maxf(delta,0.0));return
+ if boards.is_empty():boards=game._presentation_boards()
  var current_keys: Dictionary={}
- for board in game._presentation_boards():
+ for board in boards:
   for unit in board:current_keys["unit:%d"%int(unit.id)]=str(unit.key)
  # Current ordinary Polymorph changes CardDef on the same source Actor. Do not
  # convert a cardID change into owner destruction or restart unchanged sleep.
@@ -96,7 +97,7 @@ func sync_from_game(delta: float=0.0):
    if not current_keys.has(stored.subject) or str(current_keys[stored.subject])!=str(stored.key):
     if live.has(identity):_retire(identity,"owner_released",true)
     else:effects.release_instance(stored.effect)
- var desired: Dictionary=desired_states()
+ var desired: Dictionary=desired_states(boards)
  for identity in live.keys():
   var current: Dictionary=live[identity]
   if not desired.has(identity) or current.key!=desired[identity].key:
@@ -119,7 +120,8 @@ func sync_from_game(delta: float=0.0):
    entry.pos=item.pos;entry.shown=bool(item.get("shown",true))
    if not item.unit.is_empty():entry.effect.follow_unit=item.unit
    entry.effect.anchor=item.pos
- effects.advance(maxf(delta,0.0));effects.sync_projection()
+ # Status is sampled after the board actors and camera have their final pose.
+ effects.advance(maxf(delta,0.0))
 
 func _begin(identity: String,item: Dictionary):
  var route_id: String=item.status+"/root"
@@ -205,7 +207,7 @@ func _sync_terminal(delta: float):
   if keep:continue
   if live.has(identity):_retire(identity,"game_over",true)
   else:effects.release_instance(entry.effect)
- effects.advance(delta);effects.sync_projection()
+ effects.advance(delta)
  for identity in instances.keys():
   var entry: Dictionary=instances[identity]
   if bool(entry.effect.get("cached_none",false)) and terminal_hero_deaths.has(int(entry.side)):

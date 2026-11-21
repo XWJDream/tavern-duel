@@ -39,6 +39,32 @@ var phone_opposing_hand: Node3D
 var phone_projection_active:=false
 var phone_blockers:Array[String]=[]
 var _desktop_camera_state: Dictionary = {}
+var _prepared_minion_actors: Dictionary = {}
+var _prepared_minion_renderer_id := 0
+
+func prepare_minion_actor(key: String) -> bool:
+	var renderer: Node = game.native_card_renderer
+	var definition: Dictionary = game.definitions.get(key, {})
+	if not is_instance_valid(renderer) or definition.get("kind") != "minion":
+		return false
+	var renderer_id := renderer.get_instance_id()
+	if _prepared_minion_renderer_id != renderer_id:
+		_free_prepared_minion_actors()
+		_prepared_minion_renderer_id = renderer_id
+	if _prepared_minion_actors.has(key):
+		return false
+	var portrait: Texture2D = game.raw_portraits[int(definition.art)]
+	var actor: Dictionary = renderer.build_world_minion(key, definition, portrait)
+	_prepared_minion_actors[key] = {"actor":actor, "definition":definition.duplicate(true), "portrait":portrait}
+	return true
+
+func _free_prepared_minion_actors() -> void:
+	for prepared in _prepared_minion_actors.values():
+		prepared.actor.root.free()
+	_prepared_minion_actors.clear()
+
+func _exit_tree() -> void:
+	_free_prepared_minion_actors()
 
 func source_projection():
 	var context=game.get("source_projection") if is_instance_valid(game) else null
@@ -60,7 +86,7 @@ func _sync_projection_camera():
 				camera.set(property, _desktop_camera_state[property])
 		_resize_camera()
 
-func setup(owner_game: Node, viewport_size: Vector2i = Vector2i(1600, 900)) -> void:
+func setup(owner_game: Node, viewport_size: Vector2i = Vector2i(1600, 900), shared_world := false) -> void:
 	game = owner_game
 	logical_size = viewport_size
 	if _configured:
@@ -70,15 +96,15 @@ func setup(owner_game: Node, viewport_size: Vector2i = Vector2i(1600, 900)) -> v
 	name = "ClassicSpatialMinions"
 	hand_highlight=preload("res://scripts/native_hand_highlight.gd").new();add_child(hand_highlight);hand_highlight.setup(game)
 	_make_materials()
-	_setup_world()
+	_setup_world(shared_world)
 	if not game.native_initial_loading:sync_from_game()
 
-func _setup_world() -> void:
+func _setup_world(shared_world: bool) -> void:
 	var viewport := get_viewport()
 	if viewport is SubViewport:
 		preload("res://scripts/legacy_color_domain.gd").configure(viewport)
 		viewport.own_world_3d = true
-		viewport.transparent_bg = true
+		viewport.transparent_bg = not shared_world
 		viewport.msaa_3d = Viewport.MSAA_4X
 	# Scene instances retain Inspector edits. Direct script.new() callers use the
 	# same rig scene, so tests and the main scene share one authored definition.
@@ -91,7 +117,14 @@ func _setup_world() -> void:
 	for property in ["transform", "projection", "keep_aspect", "fov", "frustum_offset", "near", "far", "h_offset", "v_offset"]:
 		_desktop_camera_state[property] = camera.get(property)
 	# A camera's default forward axis is -Z; XY geometry is exactly screen aligned.
-	camera.current = true
+	camera.current = not shared_world
+	if shared_world:
+		# The board owns rendering camera and lighting in the shared World3D.
+		# Keep the rig camera for existing projection consumers.
+		rig.get_node("WorldEnvironment").environment = null
+		for child in rig.get_children():
+			if child is Light3D:
+				child.hide()
 	_resize_camera()
 
 func _resize_camera() -> void:
@@ -103,7 +136,14 @@ func screen_to_world(screen_position: Vector2, lift: float = 0.0) -> Vector3:
 		(logical_size.y * 0.5 - screen_position.y) / PIXELS_PER_UNIT,
 		lift / PIXELS_PER_UNIT)
 
-func sync_from_game() -> void:
+func ensure_phone_history_renderer() -> Node3D:
+	if not is_instance_valid(phone_history_renderer):
+		phone_history_renderer=preload("res://scripts/native_history_renderer.gd").new()
+		add_child(phone_history_renderer)
+		phone_history_renderer.setup(game)
+	return phone_history_renderer
+
+func sync_from_game(boards: Array = []) -> void:
 	if not is_instance_valid(game) or not _configured:
 		return
 	_sync_projection_camera()
@@ -117,9 +157,7 @@ func sync_from_game() -> void:
 		if not is_instance_valid(phone_board_actors):
 			phone_board_actors=preload("res://scripts/native_phone_board_actors.gd").new();add_child(phone_board_actors);phone_board_actors.setup(game)
 		phone_board_actors.sync()
-		if not is_instance_valid(phone_history_renderer):
-			phone_history_renderer=preload("res://scripts/native_history_renderer.gd").new();add_child(phone_history_renderer);phone_history_renderer.setup(game)
-		phone_history_renderer.sync()
+		ensure_phone_history_renderer().sync()
 		# Source deck geometry intersects the board slot. Render in the board's
 		# world so its frame/play surface can depth-occlude the stack; compositing
 		# a separate transparent viewport cannot preserve that depth relationship.
@@ -145,7 +183,7 @@ func sync_from_game() -> void:
 			game.native_turn_ui.request_state(game.flow.visuals.button_source_state())
 
 	var live: Dictionary = {}
-	for side in game._presentation_boards():
+	for side in (game._presentation_boards() if boards.is_empty() else boards):
 		for unit in side:
 			var id: int = int(unit.id)
 			live[id] = true
@@ -204,7 +242,7 @@ func sync_from_game() -> void:
 	for id in pieces.keys():
 		if not live.has(id):
 			_dispose_piece(id)
-	sync_cards_from_game()
+	_sync_cards()
 
 func _sync_phone_unit(piece:Dictionary,unit:Dictionary):
 	var root:Node3D=piece.root
@@ -459,6 +497,9 @@ func sync_cards_from_game() -> void:
 	if not is_instance_valid(game):
 		return
 	_sync_projection_camera()
+	_sync_cards()
+
+func _sync_cards() -> void:
 	if phone_projection_active:
 		for piece in card_pieces:piece.root.visible=false
 		if not preview_piece.is_empty():preview_piece.root.visible=false
@@ -629,8 +670,24 @@ func _make_native_piece(definition: Dictionary,id: int,signature: String) -> Dic
 	# The fixed legacy board has no recovered original camera. This one explicit
 	# orthographic mapping adapts Unity X/Z tabletop, Y height to the 2D board.
 	# No clip key or local mesh geometry is changed by the mapping.
-	var actor: Dictionary=game.native_card_renderer.build_world_minion(str(definition.get("card_id","")),definition,game.raw_portraits[int(definition.art)])
+	var key := str(definition.get("card_id", ""))
+	var portrait: Texture2D = game.raw_portraits[int(definition.art)]
+	var renderer: Node = game.native_card_renderer
+	var actor: Dictionary
+	if _prepared_minion_renderer_id == renderer.get_instance_id() and _prepared_minion_actors.has(key):
+		var prepared: Dictionary = _prepared_minion_actors[key]
+		_prepared_minion_actors.erase(key)
+		if prepared.definition == definition and prepared.portrait == portrait:
+			actor = prepared.actor
+		else:
+			prepared.actor.root.free()
+	if actor.is_empty():
+		actor = renderer.build_world_minion(key, definition, portrait)
 	projection.add_child(actor.root)
+	var damage: Node = game.get("native_damage")
+	if is_instance_valid(damage):
+		var reflected := phone_projection_active or projection.basis.determinant() < 0.0
+		damage.prepare_minion_splat(actor.root, reflected)
 	if phone_projection_active:
 		actor.root.transform=Transform3D.IDENTITY
 		var root_object=actor.root.get_node_or_null("RootObject")

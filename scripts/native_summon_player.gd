@@ -8,6 +8,7 @@ const Assets=preload("res://scripts/native_summon_assets.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
 const Particles=preload("res://scripts/native_summon_particles.gd")
 const PROJECTION_SCALE=0.78*0.9
+const LEGAL_DROP_HIGHLIGHT_STATE := 8
 var game: Node
 var assets=Assets.new()
 var instances: Array=[]
@@ -21,6 +22,57 @@ var camera_offset:=Vector2.ZERO
 var source_routes: Dictionary={}
 var hand_bindings: Dictionary={}
 var camera_requests:Dictionary={}
+var _prepared_opponent_hand:Dictionary={}
+var _prepared_hand_renderer_id:int=0
+var _prepared_friendly_renderer_id := 0
+var _prepared_hand_out: Dictionary = {}
+var _prepared_hand_highlight: MeshInstance3D
+
+func prepare_hand_out(label: String) -> bool:
+	if game.headless or not is_instance_valid(game.native_card_renderer):
+		return false
+	_prepare_friendly_renderer()
+	var key: String = assets.manifest.root_labels.get(label, "")
+	if key.is_empty() or _prepared_hand_out.has(key):
+		return false
+	var staging := Node3D.new()
+	var state: Dictionary = assets.instantiate(key, staging)
+	staging.remove_child(state.root)
+	staging.free()
+	_prepared_hand_out[key] = state
+	return true
+
+func prepare_hand_highlight() -> bool:
+	if game.headless or not is_instance_valid(game.native_card_renderer):
+		return false
+	_prepare_friendly_renderer()
+	if is_instance_valid(_prepared_hand_highlight):
+		return false
+	_prepared_hand_highlight = _build_hand_highlight(LEGAL_DROP_HIGHLIGHT_STATE)
+	return is_instance_valid(_prepared_hand_highlight)
+
+func _prepare_friendly_renderer() -> void:
+	assets.renderer = game.native_card_renderer
+	var renderer_id: int = assets.renderer.get_instance_id()
+	if _prepared_friendly_renderer_id != renderer_id:
+		_free_prepared_friendly()
+		_prepared_friendly_renderer_id = renderer_id
+
+func _free_prepared_friendly() -> void:
+	for state in _prepared_hand_out.values():
+		state.root.free()
+	_prepared_hand_out.clear()
+	if is_instance_valid(_prepared_hand_highlight):
+		_prepared_hand_highlight.free()
+		_prepared_hand_highlight = null
+
+func _take_hand_out(key: String, parent: Node3D) -> Dictionary:
+	var state: Dictionary = _prepared_hand_out.get(key, {})
+	if state.is_empty():
+		return assets.instantiate(key, parent)
+	_prepared_hand_out.erase(key)
+	parent.add_child(state.root)
+	return state
 
 func setup(owner_game: Node):
 	game=owner_game;assets.setup(game.native_card_renderer);camera_rng.seed=310831;highlight_rng.seed=311831
@@ -97,6 +149,43 @@ func begin(unit: Dictionary,source: Dictionary={},route: String="hand",on_settle
 		if profile_rows.size()>128:profile_rows.pop_front()
 	return serial
 
+func prepare_opponent_hand() -> bool:
+	var renderer: Node=game.native_card_renderer
+	if game.headless or not is_instance_valid(renderer) or not _prepared_opponent_hand.is_empty():return false
+	assets.renderer=renderer
+	var staging:=Node3D.new()
+	_prepared_opponent_hand=_build_opponent_hand(staging)
+	staging.remove_child(_prepared_opponent_hand.root)
+	staging.free()
+	_prepared_hand_renderer_id=renderer.get_instance_id()
+	return true
+
+func _build_opponent_hand(parent:Node3D) -> Dictionary:
+	var state:Dictionary=assets.instantiate(assets.manifest.root_labels.hidden_actor,parent)
+	# Source HighlightState.Setup disables the renderer before state selection.
+	for go_key in state.renderers:
+		if str(assets.objects[go_key].name)=="Highlight_Card_Plane":state.renderers[go_key].visible=false
+	return state
+
+func _take_opponent_hand(parent:Node3D) -> Dictionary:
+	if _prepared_opponent_hand.is_empty():return _build_opponent_hand(parent)
+	if _prepared_hand_renderer_id!=game.native_card_renderer.get_instance_id():
+		_free_prepared_opponent_hand()
+		return _build_opponent_hand(parent)
+	var state:=_prepared_opponent_hand
+	_prepared_opponent_hand={}
+	parent.add_child(state.root)
+	return state
+
+func _free_prepared_opponent_hand() -> void:
+	if _prepared_opponent_hand.is_empty():return
+	_prepared_opponent_hand.root.free()
+	_prepared_opponent_hand.clear()
+
+func _exit_tree() -> void:
+	_free_prepared_opponent_hand()
+	_free_prepared_friendly()
+
 func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 	var profile_stage:int=Time.get_ticks_usec() if profile_begin else 0
 	game.spatial_scene.sync_from_game()
@@ -109,12 +198,10 @@ func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 	entry.projection=projection
 	if entry.config.route=="hand":
 		if int(entry.side)==1:
-			entry.hand=assets.instantiate(assets.manifest.root_labels.hidden_actor,projection)
-			# Source HighlightState.Setup disables the renderer before state selection.
-			for go_key in entry.hand.renderers:
-				if str(assets.objects[go_key].name)=="Highlight_Card_Plane":entry.hand.renderers[go_key].visible=false
+			entry.hand=_take_opponent_hand(projection)
 		else:
 			if profile_begin:profile_stage=Time.get_ticks_usec()
+			_prepare_friendly_renderer()
 			entry.hand=game.native_card_renderer.clone_world_hand(entry.key);projection.add_child(entry.hand.root)
 			if profile_begin:
 				profile_row.clone_hand_usec=Time.get_ticks_usec()-profile_stage
@@ -130,7 +217,7 @@ func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 		var key: String=assets.manifest.root_labels.get(entry.config.out_label,"")
 		if key!="":
 			if profile_begin:profile_stage=Time.get_ticks_usec()
-			entry.out=assets.instantiate(key,entry.hand.root)
+			entry.out=_take_hand_out(key,entry.hand.root)
 			if profile_begin:profile_row.out_instantiate_usec=Time.get_ticks_usec()-profile_stage
 		else:entry.visual_missing.append(entry.config.out_name)
 	var key: String=assets.manifest.root_labels.get(entry.config.in_label,"")
@@ -140,28 +227,51 @@ func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 		if profile_begin:profile_row.in_instantiate_usec=Time.get_ticks_usec()-profile_stage
 	else:entry.visual_missing.append(entry.config.in_name)
 
+func _build_hand_highlight(actor_state: int) -> MeshInstance3D:
+	var spec: Dictionary = hand_bindings.hand_highlight
+	var states: Array = spec.highlight_state_component.data.m_HighlightStates
+	var material_key := ""
+	for i in states.size():
+		if int(states[i].m_StateType) == actor_state:
+			material_key = spec.highlight_state_component.refs.get(".m_HighlightStates[%d].m_Material" % i, "")
+			break
+	if material_key.is_empty():
+		return null
+	var mat := assets.material(material_key, assets.load_texture(spec.ordinary_static_mask_candidate.texture_key)) as ShaderMaterial
+	if mat == null:
+		return null
+	mat.set_shader_parameter("_Intensity", 1.0)
+	mat.render_priority = 50
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = assets.geometry(spec.mesh_key)
+	mesh.material_override = mat
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mesh
+
 func _attach_hand_highlight(entry: Dictionary):
-	# The source HighlightState starts disabled. Only a verified hand interaction
-	# state supplied by the actual submission path may enable this renderer.
-	var actor_state: int=int(entry.source.get("source_actor_state",1))
-	var spec: Dictionary=hand_bindings.hand_highlight
-	var parent: Node3D=entry.hand.paths.get(spec.relative_path)
-	if not is_instance_valid(parent):return
-	var states: Array=spec.highlight_state_component.data.m_HighlightStates
-	var material_key: String=""
-	for i in range(states.size()):
-		if int(states[i].m_StateType)==actor_state:
-			material_key=spec.highlight_state_component.refs.get(".m_HighlightStates[%d].m_Material"%i,"");break
-	if material_key=="":return
-	var mat: Material=assets.material(material_key,assets.load_texture(spec.ordinary_static_mask_candidate.texture_key))
-	if not mat is ShaderMaterial:return
-	mat.set_shader_parameter("_Seed",highlight_rng.randf())
-	mat.set_shader_parameter("_Intensity",1.0)
-	mat.render_priority=50
-	var mesh:=MeshInstance3D.new();mesh.mesh=assets.geometry(spec.mesh_key);mesh.material_override=mat;mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;parent.add_child(mesh)
-	entry.hand.renderers[spec.go_key]=mesh;entry.hand.materials[spec.go_key]=[mat];entry.hand.nodes[spec.go_key]=parent
-	entry.hand_highlight_material=mat
-	_emit(entry,"source_hand_highlight_state_"+str(actor_state),0.0)
+	# The source HighlightState starts disabled. A verified interaction state
+	# can enable it, and the summon owns its seed and mutable material.
+	var actor_state: int = int(entry.source.get("source_actor_state", 1))
+	var spec: Dictionary = hand_bindings.hand_highlight
+	var parent: Node3D = entry.hand.paths.get(spec.relative_path)
+	if not is_instance_valid(parent):
+		return
+	var mesh: MeshInstance3D
+	if actor_state == LEGAL_DROP_HIGHLIGHT_STATE and is_instance_valid(_prepared_hand_highlight):
+		mesh = _prepared_hand_highlight
+		_prepared_hand_highlight = null
+	else:
+		mesh = _build_hand_highlight(actor_state)
+	if mesh == null:
+		return
+	var mat := mesh.material_override as ShaderMaterial
+	mat.set_shader_parameter("_Seed", highlight_rng.randf())
+	parent.add_child(mesh)
+	entry.hand.renderers[spec.go_key] = mesh
+	entry.hand.materials[spec.go_key] = [mat]
+	entry.hand.nodes[spec.go_key] = parent
+	entry.hand_highlight_material = mat
+	_emit(entry, "source_hand_highlight_state_" + str(actor_state), 0.0)
 
 func advance(delta: float):
 	source_clock+=maxf(delta,0.0);camera_offset=Vector2.ZERO
@@ -359,13 +469,16 @@ func _run_schedule(entry: Dictionary,label: String,time: float,offset: float,sta
 				"ParticlePlayAction":
 					_emit(entry,"source_particle_play:"+key,moment)
 					if state.get("particles",{}).has(key):
-						var particle=Particles.new();particle.setup(state.particles[key],assets,entry.projection,int(entry.serial)*173+entry.particles.size())
+						var particle := Particles.new()
+						# _sample() seeks all scheduled players after applying clips.
+						particle.setup(state.particles[key], assets, entry.projection, int(entry.serial) * 173 + entry.particles.size(), true)
 						entry.particles.append(particle);entry.particle_players[state_name+key]={"node":particle,"start":moment}
 				"ParticleStopAction":
 					_emit(entry,"source_particle_stop:"+key,moment)
 					if entry.particle_players.has(state_name+key):
 						var player: Dictionary=entry.particle_players[state_name+key]
-						if player.node.has_method("stop_emitting"):player.node.stop_emitting(moment-float(player.start))
+						# The schedule's final seek will submit this frame's geometry.
+						player.node.stop_emitting(moment - float(player.start), true)
 				"SetParent":
 					if is_instance_valid(target) and str(params.parent.get("path_id",""))=="0":
 						target.reparent(entry.projection,bool(params.worldPositionStays));entry.detached.append(target)

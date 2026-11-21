@@ -55,14 +55,12 @@ func run() -> void:
 
 	var before: int = game.health[1]
 	game._resolve_battlecry(unit, target)
-	var shot: Dictionary = combat.archer_shots[0]
+	var shot: Dictionary = presentation.archer_shots[0]
 	presentation._dispose(shot.missile_effect)
-	combat.effect_player = null
 	combat.advance(float(shot.route.impact_time) - 0.00001)
 	assert(game.health[1] == before and game.busy)
 	combat.advance(0.00001)
-	assert(game.health[1] == before - 1 and not game.busy and combat.archer_shots.is_empty())
-	combat.effect_player = presentation
+	assert(game.health[1] == before - 1 and not game.busy and presentation.archer_shots.is_empty())
 	combat.cancel_all()
 
 	# Arcane Missiles already resolves atomically. Its timeline exposes each
@@ -95,7 +93,7 @@ func _check_summon(game: Node) -> void:
 		assert(not unit.hidden and not unit.animating)
 		player.order.append("rule_completion"))
 	var entry: Dictionary = player.instances.back()
-	assert(not entry.has("on_settle") and not is_instance_valid(entry.container))
+	assert(not is_instance_valid(entry.container))
 	var deadline := float(entry.config.out_duration) + float(entry.config.in_duration)
 	player.advance(deadline - 0.00001)
 	assert(entry.stage == "in" and not entry.settled and unit.animating and player.order.is_empty())

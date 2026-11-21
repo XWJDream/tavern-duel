@@ -8,7 +8,15 @@ const Curves = preload("res://scripts/native_summon_curves.gd")
 const BLOOM = preload("res://shaders/native_combat_r2t_bloom.gdshader")
 const BLUR = preload("res://shaders/native_combat_r2t_blur.gdshader")
 const COMBINE = preload("res://shaders/native_combat_r2t_combine.gdshader")
+const PASS_SHADERS = [COMBINE, BLOOM, BLUR]
+const PLANE_SHADERS = {
+	"transparent": preload("res://shaders/native_combat_r2t_transparent.gdshader"),
+	"additive": preload("res://shaders/native_combat_r2t_additive.gdshader"),
+	"alpha_gradient": preload("res://shaders/native_combat_r2t_alpha_gradient.gdshader"),
+	"alpha_clip": preload("res://shaders/native_combat_r2t_alpha_clip.gdshader"),
+}
 const ColorDomain = preload("res://scripts/legacy_color_domain.gd")
+const ShaderCache = preload("res://scripts/immutable_shader_cache.gd")
 const SOURCE_TO_CAPTURE := Basis(Vector3.RIGHT, Vector3.BACK, Vector3.UP)
 const EPSILON := 0.00001
 static var offscreen_sequence := 0
@@ -31,18 +39,20 @@ var quality := 1 # Explicit compatibility input. Original scene quality not reco
 var capture_materials
 var _last_audit: Dictionary = {}
 var _capture_shader_cache: Dictionary = {}
+var _prepared_capture_shaders: Dictionary = {}
 var _capture_uniform_cache: Dictionary = {}
+var _frame_capture_materials: Dictionary = {}
 
 func setup(effect_state: Dictionary, source_assets, source_projection: Node3D, serial: int) -> void:
 	state = effect_state; assets = source_assets; projection = source_projection; owner_serial = serial
+	var prepared: Variant = assets.get("prepared_capture_shaders")
+	_prepared_capture_shaders = prepared if prepared is Dictionary else {}
 	disposed = false
 	if ResourceLoader.exists("res://scripts/native_combat_capture_materials.gd"):
 		capture_materials = load("res://scripts/native_combat_capture_materials.gd").new()
 	root = Node.new(); root.name = "OriginalRenderTextures_%d" % serial
 	projection.add_child(root)
-	for key in assets.objects:
-		var record: Dictionary = assets.objects[key]
-		if record.get("class_name", "") not in ["RenderToTexture","OffScreenRenderFX"]: continue
+	for record in assets.rendertexture_records:
 		var owner_key: String = record.get("refs", {}).get(".m_GameObject", "")
 		if not state.nodes.has(owner_key): continue
 		var source_key: String = record.refs.get(".ObjectToRender",owner_key) if record.get("class_name", "")=="OffScreenRenderFX" else record.refs.get(".m_ObjectToRender", owner_key)
@@ -236,7 +246,7 @@ func _plane_material(entry: Dictionary, bloom: bool) -> Material:
 		var original: Material=assets.material(key)
 		if original!=null:return _plane_culling(original,entry)
 		_warn("RT custom material missing: "+str(entry.key))
-	var material:=ShaderMaterial.new(); material.shader=preload("res://scripts/immutable_shader_cache.gd").load_shader("res://shaders/native_combat_r2t_"+suffix+".gdshader")
+	var material:=ShaderMaterial.new(); material.shader=PLANE_SHADERS[suffix]
 	material.set_meta("source_colors",{"_Color":Color.WHITE})
 	material.set_meta("r2t_generated",true)
 	return _plane_culling(material,entry)
@@ -252,18 +262,47 @@ func _capture_shader(shader: Shader, reverse_cull: bool, bounded_capture: bool =
 	if not _capture_shader_cache.has(id):
 		# Share only immutable GLSL, never material parameters or viewport textures.
 		# Weak scope sharing coexists with the bounded immutable Shader cache.
-		var code:=shader.code
-		if reverse_cull:code=code.replace("cull_back","R2T_CULL_SWAP").replace("cull_front","cull_back").replace("R2T_CULL_SWAP","cull_front")
-		if bounded_capture:code=ColorDomain.capture_shader_code(code)
-		for stale in _shared_capture_shaders.keys():
-			if _shared_capture_shaders[stale].get_ref()==null:_shared_capture_shaders.erase(stale)
-		var result:Shader=_shared_capture_shaders[code].get_ref() if _shared_capture_shaders.has(code) else null
+		var code:=_capture_shader_code(shader,reverse_cull,bounded_capture)
+		var result: Shader = _prepared_capture_shaders.get(code)
+		if result == null:
+			for stale in _shared_capture_shaders.keys():
+				if _shared_capture_shaders[stale].get_ref() == null:
+					_shared_capture_shaders.erase(stale)
+			if _shared_capture_shaders.has(code):
+				result = _shared_capture_shaders[code].get_ref()
 		if result==null:
-			result=preload("res://scripts/immutable_shader_cache.gd").get_or_create(code)
+			result=ShaderCache.get_or_create(code)
 			_shared_capture_shaders[code]=weakref(result);_shared_shader_created+=1
 		else:_shared_shader_reused+=1
 		_capture_shader_cache[id]=result
 	return _capture_shader_cache[id]
+
+static func _capture_shader_code(shader:Shader,reverse_cull:bool,bounded_capture:bool)->String:
+	var code:=shader.code
+	if reverse_cull:code=code.replace("cull_back","R2T_CULL_SWAP").replace("cull_front","cull_back").replace("R2T_CULL_SWAP","cull_front")
+	return ColorDomain.capture_shader_code(code) if bounded_capture else code
+
+static func prepare_capture_shaders(shader: Shader, prepared: Dictionary) -> void:
+	for reverse_cull in [false, true]:
+		_prepare_shader_variant(shader, reverse_cull, true, prepared)
+
+static func prepare_plane_shader(shader: Shader, prepared: Dictionary, reflected: bool) -> Shader:
+	if reflected: return _prepare_shader_variant(shader, true, false, prepared)
+	shader.get_rid()
+	return shader
+
+static func _prepare_shader_variant(shader: Shader, reverse_cull: bool, bounded_capture: bool, prepared: Dictionary) -> Shader:
+	var code := _capture_shader_code(shader, reverse_cull, bounded_capture)
+	if prepared.has(code): return prepared[code]
+	var variant := shader if code == shader.code else ShaderCache.get_or_create(code)
+	# The first RID request initializes the shader on the render server.
+	variant.get_rid()
+	prepared[code] = variant
+	return variant
+
+func _copy_uniform(material:ShaderMaterial,name:String,value) -> void:
+	if material.get_shader_parameter(name)!=value:
+		material.set_shader_parameter(name,value)
 
 static func shared_shader_audit()->Dictionary:
 	var live:=0
@@ -288,21 +327,27 @@ func _bind_capture_material(base: Material, pair: Dictionary, kind: String, surf
 		var regex:=RegEx.new();regex.compile("uniform\\s+\\w+\\s+([A-Za-z_][A-Za-z_0-9]*)")
 		for match_value in regex.search_all(base.shader.code):names.append({"name":match_value.get_string(1)})
 		_capture_uniform_cache[shader_id]=names
-	for uniform in _capture_uniform_cache[shader_id]:
-		var value=base.get_shader_parameter(uniform.name)
-		material.set_shader_parameter(uniform.name,value)
-	material.render_priority=base.render_priority
+	if material.render_priority!=base.render_priority:material.render_priority=base.render_priority
 	# Camera-dependent formulas must see this local source capture, not the
 	# final board camera copied from the production material.
-	material.set_shader_parameter("_SourceViewProjection",camera.get_camera_projection()*Projection(camera.global_transform.affine_inverse()))
-	# URP lighting uniforms remain expressed in the actual board world. Map
-	# the isolated capture geometry back there, without reprojecting vertices.
-	var source_world:=Transform3D.IDENTITY
-	if base.shader.resource_path.contains("urp_simple_lit") and absf(mirror.global_basis.determinant())>EPSILON:
-		source_world=pair.source.global_transform*mirror.global_transform.affine_inverse()
-	material.set_shader_parameter("_GodotToSourceWorld",source_world)
-	material.set_shader_parameter("_SourceCameraObject",mirror.to_local(camera.global_position) if absf(mirror.global_basis.determinant())>EPSILON else Vector3.ZERO)
-	material.set_shader_parameter("_GodotToSourceObject",Transform3D.IDENTITY)
+	var uniforms: Array=_capture_uniform_cache[shader_id]
+	for uniform in uniforms:
+		match uniform.name:
+			"_SourceViewProjection":
+				_copy_uniform(material,uniform.name,camera.get_camera_projection()*Projection(camera.global_transform.affine_inverse()))
+			"_GodotToSourceWorld":
+				# URP lighting remains in board world while the mesh is isolated.
+				var world:=Transform3D.IDENTITY
+				if base.shader.resource_path.contains("urp_simple_lit") and absf(mirror.global_basis.determinant())>EPSILON:
+					world=pair.source.global_transform*mirror.global_transform.affine_inverse()
+				_copy_uniform(material,uniform.name,world)
+			"_SourceCameraObject":
+				var local_camera:=mirror.to_local(camera.global_position) if absf(mirror.global_basis.determinant())>EPSILON else Vector3.ZERO
+				_copy_uniform(material,uniform.name,local_camera)
+			"_GodotToSourceObject":
+				_copy_uniform(material,uniform.name,Transform3D.IDENTITY)
+			_:
+				_copy_uniform(material,uniform.name,base.get_shader_parameter(uniform.name))
 	return material
 
 func _bind_texture(material: Material, property: String, texture: Texture2D) -> void:
@@ -367,6 +412,7 @@ func _capture_transform(entry: Dictionary, geometry: Node3D) -> Transform3D:
 
 func sync(seconds: float) -> void:
 	if disposed or not is_instance_valid(root) or not is_instance_valid(projection):return
+	_frame_capture_materials.clear()
 	age=seconds; sync_count+=1
 	# Unity Start is delayed until the first active/enabled frame, then never
 	# repeated after a disable/re-enable. Allocate and enable only at that point.
@@ -388,9 +434,10 @@ func sync(seconds: float) -> void:
 			continue
 		var enabled: bool=bool(entry.data.get("m_Enabled",true)) and entry.owner.is_visible_in_tree()
 		var refresh: bool=enabled and (bool(entry.data.get("m_RealtimeRender",false)) or bool(entry.dirty) or entry.updates==0)
+		var geometry := _collect_geometry(entry)
 		for capture in entry.captures:
 			_sync_camera(entry,capture)
-			_sync_capture(entry,capture,refresh)
+			_sync_capture(entry,capture,geometry,refresh)
 		for pass_state in entry.passes:pass_state.view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if refresh else SubViewport.UPDATE_DISABLED
 		_update_parameters(entry)
 		if is_instance_valid(entry.plane) and entry.generated:entry.plane.visible=enabled
@@ -416,33 +463,61 @@ func _sync_camera(entry: Dictionary, capture: Dictionary) -> void:
 		camera.far=maxf(0.02,far_source-near_source+0.01)
 		camera.position=Vector3(0,0,-near_source+0.01)
 
+func prepare_particle_axes(players: Dictionary) -> void:
+	# With a single established capture, use its final basis in the first
+	# particle seek. Deferred captures and overlapping owners keep the sync
+	# fallback below, which preserves their capture ordering.
+	if disposed or players.is_empty() or entries.size() != 1 or not pending_offscreen.is_empty():
+		return
+	var entry: Dictionary = entries[0]
+	if not is_instance_valid(entry.source) or not is_instance_valid(entry.owner):
+		return
+	var basis := _particle_capture_basis(entry)
+	for record in players.values():
+		var player = record.node
+		if _captures_particle(entry.source, player):
+			_set_particle_axes(player, basis)
+
+func _particle_capture_basis(entry: Dictionary) -> Basis:
+	if not bool(entry.get("offscreen", false)):
+		return entry.owner.global_basis.orthonormalized()
+	var capture_pose: Transform3D = _source_transform(entry.owner) * entry.offscreen_camera_local
+	var rotation := (projection.global_basis * capture_pose.basis).orthonormalized()
+	return Basis(rotation.x, rotation.z, rotation.y)
+
+func _captures_particle(source: Node, player: Node) -> bool:
+	if not is_instance_valid(player) or not is_instance_valid(player.source_node):
+		return false
+	return player.source_node == source or source.is_ancestor_of(player.source_node)
+
+func _set_particle_axes(player: Node, basis: Basis) -> bool:
+	if player.capture_camera_right.is_equal_approx(basis.x) and player.capture_camera_up.is_equal_approx(basis.z):
+		return false
+	player.capture_camera_right = basis.x
+	player.capture_camera_up = basis.z
+	return true
+
 func _collect_geometry(entry: Dictionary) -> Array:
-	var result: Array=[]
-	_collect_tree(entry.source,result)
-	for record in state.get("particle_players",{}).values():
-		var player=record.get("node") if record is Dictionary else record
-		if not is_instance_valid(player) or not is_instance_valid(player.source_node):continue
-		if player.source_node==entry.source or entry.source.is_ancestor_of(player.source_node):
-			_collect_tree(player,result)
-			# Optional particle-owner interface: original RTT camera's X/Z axes.
-			var basis: Basis=entry.owner.global_basis.orthonormalized()
-			if bool(entry.get("offscreen",false)):
-				var capture_pose:Transform3D=_source_transform(entry.owner)*entry.offscreen_camera_local
-				var camera_rotation:Basis=(projection.global_basis*capture_pose.basis).orthonormalized()
-				basis=Basis(camera_rotation.x,camera_rotation.z,camera_rotation.y)
-			if not player.capture_camera_right.is_equal_approx(basis.x) or not player.capture_camera_up.is_equal_approx(basis.z):
-				player.capture_camera_right=basis.x; player.capture_camera_up=basis.z
-				player.seek(player.elapsed_seconds)
-	return result.filter(func(mesh):return mesh!=entry.plane and mesh!=entry.bloom_plane)
+	var result: Array = []
+	_collect_tree(entry.source, result)
+	var basis := _particle_capture_basis(entry)
+	for record in state.get("particle_players", {}).values():
+		var player = record.get("node") if record is Dictionary else record
+		if not _captures_particle(entry.source, player):
+			continue
+		_collect_tree(player, result)
+		if _set_particle_axes(player, basis):
+			player.seek(player.elapsed_seconds)
+	return result.filter(func(mesh): return mesh != entry.plane and mesh != entry.bloom_plane)
 
 func _collect_tree(node: Node, result: Array) -> void:
 	if node is SubViewport or node.get_meta("r2t_generated",false):return
 	if node is MeshInstance3D and not result.has(node):result.append(node)
 	for child in node.get_children():_collect_tree(child,result)
 
-func _sync_capture(entry: Dictionary, capture: Dictionary, refresh: bool) -> void:
+func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refresh: bool) -> void:
 	var seen: Dictionary={}
-	for source in _collect_geometry(entry):
+	for source in geometry:
 		if source.mesh==null:continue
 		var id: int=source.get_instance_id(); seen[id]=true
 		if not capture.mirrors.has(id):
@@ -454,33 +529,51 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, refresh: bool) -> voi
 			capture.mirrors[id]=pair
 		var visible: bool=source.is_visible_in_tree()
 		var pair: Dictionary=capture.mirrors[id]
+		var pose := _capture_transform(entry,source)
 		for kind in ["color","alpha"]:
 			var mirror: MeshInstance3D=pair[kind]
-			mirror.transform=_capture_transform(entry,source); mirror.mesh=source.mesh; mirror.visible=visible
-			mirror.sorting_offset=source.sorting_offset; mirror.extra_cull_margin=source.extra_cull_margin
+			if mirror.visible!=visible:mirror.visible=visible
+			if not visible:continue
+			if mirror.transform!=pose:mirror.transform=pose
+			if mirror.mesh!=source.mesh:mirror.mesh=source.mesh
+			if mirror.sorting_offset!=source.sorting_offset:mirror.sorting_offset=source.sorting_offset
+			if mirror.extra_cull_margin!=source.extra_cull_margin:mirror.extra_cull_margin=source.extra_cull_margin
 			for surface in range(source.mesh.get_surface_count()):
 				var material: Material=source.get_active_material(surface)
-				var capture_material: Material=null
-				if capture_materials!=null:
-					capture_material=capture_materials.color_material(material) if kind=="color" else capture_materials.alpha_material(material)
-				elif kind=="color":capture_material=material
-				else:_warn("Independent source-alpha factory unavailable; alpha capture disabled")
-				if capture_material==null:
-					capture_material=_invisible_material()
-				mirror.set_surface_override_material(surface,_bind_capture_material(capture_material,pair,kind,surface,mirror,capture[kind].camera))
+				var capture_material := _frame_capture_material(material,kind)
+				var bound := _bind_capture_material(capture_material,pair,kind,surface,mirror,capture[kind].camera)
+				if mirror.get_surface_override_material(surface)!=bound:
+					mirror.set_surface_override_material(surface,bound)
 		if bool(entry.data.get("m_HideRenderObject",false)):
 			if not hidden.has(id):hidden[id]={"node":source,"layers":source.layers}
-			source.layers=0 # Preserve source/parent visibility for the animator and capture.
+			if source.layers!=0:source.layers=0 # Keep the animator and capture active.
 	for id in capture.mirrors.keys():
 		if not seen.has(id):
 			for kind in ["color","alpha"]:capture.mirrors[id][kind].queue_free()
 			capture.mirrors.erase(id)
 	for kind in ["color","alpha"]:capture[kind].view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if refresh else SubViewport.UPDATE_DISABLED
 
-func _invisible_material() -> StandardMaterial3D:
-	var material:=StandardMaterial3D.new(); material.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA; material.albedo_color=Color(0,0,0,0)
-	material.no_depth_test=true; return material
+func _frame_capture_material(source: Material, kind: String) -> Material:
+	# Keep the full instance ID and use one entry across normal and bloom passes.
+	var id := source.get_instance_id() if source!=null else 0
+	if not _frame_capture_materials.has(id):
+		_frame_capture_materials[id]={}
+	var entry:Dictionary=_frame_capture_materials[id]
+	if not entry.has(kind):
+		var material: Material
+		if capture_materials!=null:
+			material=capture_materials.color_material(source) if kind=="color" else capture_materials.alpha_material(source)
+		elif kind=="color":material=source
+		else:_warn("Independent source-alpha factory unavailable; alpha capture disabled")
+		if material==null:
+			var invisible:=StandardMaterial3D.new()
+			invisible.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+			invisible.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+			invisible.albedo_color=Color(0,0,0,0)
+			invisible.no_depth_test=true
+			material=invisible
+		entry[kind]=material
+	return entry[kind]
 
 func _update_parameters(entry: Dictionary) -> void:
 	if bool(entry.get("offscreen",false)):return # OffScreenRenderFX does not rewrite the output material.
@@ -556,6 +649,8 @@ func dispose() -> void:
 	hidden.clear()
 	if is_instance_valid(root):root.queue_free()
 	entries.clear(); pending_offscreen.clear(); capture_materials=null; _capture_shader_cache.clear(); _capture_uniform_cache.clear()
+	_prepared_capture_shaders = {}
+	_frame_capture_materials.clear()
 
 func _warn(message: String) -> void:
 	if not warnings.has(message):warnings.append(message)

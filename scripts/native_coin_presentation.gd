@@ -73,8 +73,8 @@ func advance_source(delta:float,scene_seconds:float):
 var card_actor:Dictionary={}
 var card_birth:Node3D
 signal card_birth_finished
-func begin_source_card():
- if not card_actor.is_empty():return
+func prepare_source_card()->bool:
+ if not card_actor.is_empty():return false
  card_actor=game.native_card_renderer.clone_world_hand("GAME_005")
  player.add_child(card_actor.root)
  # Original initial-coin path calls Actor.Hide before ActorSpell2 Birth.
@@ -82,9 +82,17 @@ func begin_source_card():
  var bone:Dictionary=player.source_spawn_bone()
  card_actor.root.position=Vector3(bone.m_LocalPosition.x,bone.m_LocalPosition.y,bone.m_LocalPosition.z)
  card_actor.root.scale=Vector3(bone.m_LocalScale.x,bone.m_LocalScale.y,bone.m_LocalScale.z)
- card_birth=load("res://scripts/native_card_birth.gd").new();player.add_child(card_birth)
+ card_birth=load("res://scripts/native_card_birth.gd").new()
+ card_birth.hide()
+ player.add_child(card_birth)
  card_birth.setup(game.native_card_renderer,card_actor)
  card_birth.finished.connect(func():card_birth_finished.emit())
+ return true
+
+func begin_source_card():
+ prepare_source_card()
+ if not is_instance_valid(card_birth) or card_birth.phase!="idle":return
+ card_birth.show()
  card_birth.begin()
 
 func advance_card(delta:float):
@@ -104,7 +112,7 @@ static func source_hand_center_for_platform(mobile:bool)->Vector3:
  return Vector3(-2.800000190735,0.852410078049,-8.599999904633) if mobile else Vector3(-8.149087906,2.871613026,-9.713716984)
 
 func begin_hand_transition(pose:Dictionary):
- if card_actor.is_empty():return
+ if card_actor.is_empty() or (is_instance_valid(card_birth) and card_birth.phase=="idle"):return
  # Source callback destroys coinObject, but actual card has its own lifetime.
  player.finish_coin_object()
  gather_from=card_actor.root.transform

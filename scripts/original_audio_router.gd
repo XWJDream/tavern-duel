@@ -15,6 +15,8 @@ var _instances: Dictionary = {}
 var _seen_tokens: Dictionary = {}
 var _scope_states: Dictionary = {}
 var _verified: Dictionary = {}
+var _loading_stream_jobs: Array = []
+var _loading_stream_jobs_planned := false
 var _active_voices: Array[Dictionary] = []
 var _instance_limit_times: Dictionary = {}
 var _limit_clock = 0.0
@@ -138,6 +140,8 @@ func setup(owner_manager: Node):
 func reload_manifest() -> bool:
 	stop_all()
 	catalog.clear(); _verified.clear(); manifest_error = ""
+	_loading_stream_jobs.clear()
+	_loading_stream_jobs_planned = false
 	if not FileAccess.file_exists(manifest_path):
 		manifest_error = "manifest_missing"
 		return false
@@ -290,6 +294,62 @@ func _clip_problem(clip: Dictionary) -> String:
 		_verified[path + digest] = true
 	return ""
 
+func _stream_key(clip: Dictionary, loop: bool) -> String:
+	return "original:" + str(clip.sha256) + (":loop" if loop else ":once")
+
+func _plan_loading_streams() -> Array:
+	var jobs := {}
+	var definitions: Dictionary = catalog.get("sound_defs", {})
+	for card in catalog.get("cards", {}).values():
+		if not card is Dictionary or not card.get("events") is Dictionary: continue
+		_queue_route_streams(card.events.get("precast", {}), definitions, jobs)
+		_queue_route_streams(card.events.get("play", {}), definitions, jobs)
+		_queue_route_streams(card.events.get("death", {}), definitions, jobs)
+	var hand_events: Dictionary = catalog.get("systems", {}).get("hand", {}).get("events", {})
+	for event in hand_events.values():
+		_queue_route_streams(event, definitions, jobs)
+	var actor_events: Dictionary = catalog.get("systems", {}).get("actor", {}).get("events", {})
+	for event in actor_events.values():
+		_queue_route_streams(event, definitions, jobs)
+	return jobs.values()
+
+func _queue_route_streams(route: Variant, definitions: Dictionary, jobs: Dictionary) -> void:
+	if not route is Dictionary or not route.get("binding_verified", false) or route.get("status") != "available": return
+	var layers = route.get("layers")
+	if not layers is Array: return
+	for layer in layers:
+		if not layer is Dictionary or not layer.get("enabled", true): continue
+		var loop := bool(layer.get("loop", false))
+		var options = layer.get("sound_options", [])
+		if not options is Array: continue
+		if options.is_empty(): options = [{"sound_def": layer.get("sound_def", "")}]
+		for option in options:
+			if not option is Dictionary: continue
+			var definition = definitions.get(option.get("sound_def", ""), {})
+			if not definition is Dictionary or not definition.get("identity_verified", false): continue
+			var clips: Array = [definition.get("main_clip", {})]
+			var alternatives = definition.get("random_clips", [])
+			if alternatives is Array:
+				for alternative in alternatives:
+					if alternative is Dictionary: clips.append(alternative.get("clip", {}))
+			for clip in clips:
+				if not clip is Dictionary or clip.is_empty(): continue
+				var key := [str(clip.get("path", "")), str(clip.get("sha256", "")), loop]
+				jobs[key] = {"clip": clip, "loop": loop}
+
+func advance_loading_preparation() -> bool:
+	# The same verified streams are used by playback. Preparation makes no voices,
+	# consumes no random draws and leaves the authored event clock untouched.
+	if manager.shutdown_pending: return true
+	if not _loading_stream_jobs_planned:
+		_loading_stream_jobs = _plan_loading_streams()
+		_loading_stream_jobs_planned = true
+	if _loading_stream_jobs.is_empty(): return true
+	var job: Dictionary = _loading_stream_jobs.pop_back()
+	if _clip_problem(job.clip).is_empty():
+		manager._cache_stream(_stream_key(job.clip, job.loop), str(job.clip.path), job.loop)
+	return _loading_stream_jobs.is_empty()
+
 func choose_clip(sound_def: Dictionary) -> Dictionary:
 	# SoundUtils::GetRandomClipFromDef, including <= boundaries and zero weights.
 	# LoadClipForPlayback falls through a null random clip to the main clip.
@@ -353,7 +413,7 @@ func _play_layer(state: Dictionary):
 	var clip_id = str(clip.get("clip_id", clip.sha256))
 	var runtime_definition = {"path":clip.path,"gain_db":linear_to_db(maxf(volume,0.0001)),
 		"fixed_pitch":pitch,"pitch_min":pitch,"pitch_max":pitch,"cooldown_ms":0,
-		"loop":state.loop,"stream_key":"original:" + clip.sha256 + (":loop" if state.loop else ":once"),"original":str(clip.get("name",clip_id)),"mapping":"original_client_binding"}
+		"loop":state.loop,"stream_key":_stream_key(clip,state.loop),"original":str(clip.get("name",clip_id)),"mapping":"original_client_binding"}
 	var player = manager._play_definition("original:" + state.card_id + ":" + state.event, runtime_definition,
 		{"category":"original_client", "card_id":state.card_id,"action":state.event,"layer":state.layer,
 		"sound_def":state.sound_def,"clip_id":clip_id,"scope_id":state.scope_id,"request_id":state.request_id,

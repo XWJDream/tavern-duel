@@ -1,9 +1,11 @@
 extends RefCounted
 # Worker-private numerical evaluator. No scene, resource mutation or RNG calls.
 const Curves = preload("res://scripts/native_summon_curves.gd")
+const CurveSampler = preload("res://scripts/particle_size_sampler.gd")
 const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 var _constant_plan: RefCounted
+var allow_curve_limit_and_birth_velocity := false
 var raw: Dictionary = {}
 var compatibility_basis := Basis.IDENTITY
 var source_gravity := Vector3.ZERO
@@ -13,15 +15,31 @@ var _constant_zero_spatial := false
 var _linear_zero := false
 var _spatial_zero := false
 var _world_velocity := false
+var _unlimited_local_motion := false
+var _limit_curve: RefCounted
+var _speed_rotation_curve: RefCounted
+var _limit_full_step: float
 # Caller has already proved eligibility and keeps raw immutable until join.
 func prepare() -> void:
-	_constant_plan=preload("res://scripts/particle_constant_plan.gd").new(); _constant_plan.setup(raw,Curves)
+	_constant_plan=preload("res://scripts/particle_constant_plan.gd").new()
+	_constant_plan.setup(raw, Curves, allow_curve_limit_and_birth_velocity)
+	_unlimited_local_motion = _constant_plan.supports_unlimited_local_motion()
 	_linear_zero = false; _spatial_zero = false; _world_velocity = false
+	_limit_curve = null; _speed_rotation_curve = null
 	var module: Dictionary = raw.get("VelocityModule", {})
 	if bool(module.get("enabled", false)):
 		_linear_zero = _zero_constant_components(module, ["x", "y", "z"])
 		_spatial_zero = _zero_constant_components(module, ["orbitalX", "orbitalY", "orbitalZ", "radial"])
 		_world_velocity = bool(module.get("inWorldSpace", false))
+	var limit: Dictionary = raw.get("ClampVelocityModule", {})
+	if bool(limit.get("enabled", false)) and not bool(limit.get("separateAxis", false)):
+		_limit_curve = CurveSampler.new()
+		_limit_curve.setup(limit.get("magnitude", {}), Curves)
+		_limit_full_step = 1.0 - pow(1.0 - clampf(float(limit.get("dampen", 0.0)), 0.0, 1.0), STEP / STEP)
+	var speed_rotation: Dictionary = raw.get("RotationBySpeedModule", {})
+	if bool(speed_rotation.get("enabled", false)):
+		_speed_rotation_curve = CurveSampler.new()
+		_speed_rotation_curve.setup(speed_rotation.get("curve", {}), Curves)
 
 func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	var previous_linear: bool = _constant_zero_linear
@@ -31,6 +49,10 @@ func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	if _constant_zero_linear and _world_velocity and (not is_finite(p.motion_basis.determinant()) or absf(p.motion_basis.determinant()) <= EPSILON): _constant_zero_linear = false
 	if age + EPSILON < float(p.sim_age):
 		p.sim_age = 0.0; p.displacement = Vector3.ZERO; p.sim_velocity = p.velocity + _velocity_over_life(p, 0.0) + _inherit_velocity(p, 0.0); p.sim_rotation = p.rotation; p.sim_render_velocity = p.sim_velocity + _spatial_velocity(p, Vector3.ZERO, 0.0); p.kill_age = INF; p.collision_loss = 0.0; p.collision_hits = 0
+	if _unlimited_local_motion and collision_planes.is_empty():
+		_constant_zero_linear = previous_linear
+		_constant_zero_spatial = previous_spatial
+		return _constant_plan.unlimited_local_motion(p, age)
 	var state: Dictionary = {"age": p.sim_age, "position": p.displacement, "velocity": p.sim_velocity, "rotation": p.sim_rotation, "render_velocity": p.sim_render_velocity, "kill_age": p.kill_age, "collision_loss": p.collision_loss, "collision_hits": p.collision_hits}
 	state = _constant_step_state(p, state, age)
 	p.sim_age = state.age; p.displacement = state.position; p.sim_velocity = state.velocity; p.sim_rotation = state.rotation; p.sim_render_velocity = state.get("render_velocity", state.velocity); p.kill_age = state.kill_age; p.collision_loss = state.collision_loss; p.collision_hits = state.collision_hits
@@ -54,13 +76,13 @@ func _integrate_step(p: Dictionary, state: Dictionary, dt: float, reuse_state: b
 	velocity += _acceleration(p, normalized, int(floor((float(state.age) + EPSILON) / STEP))) * dt
 	var limit: Dictionary = raw.get("ClampVelocityModule", {})
 	if bool(limit.get("enabled", false)):
-		var amount := 1.0 - pow(1.0 - clampf(float(limit.get("dampen", 0.0)), 0.0, 1.0), dt / STEP)
+		var amount := _limit_full_step if dt == STEP and _limit_curve != null else 1.0 - pow(1.0 - clampf(float(limit.get("dampen", 0.0)), 0.0, 1.0), dt / STEP)
 		if bool(limit.get("separateAxis", false)):
 			for axis in range(3):
 				var cap := maxf(0.0, Curves.minmax(limit.get(["x", "y", "z"][axis], {}), normalized, p.limit_mix))
 				velocity[axis] = lerpf(velocity[axis], clampf(velocity[axis], -cap, cap), amount)
 		else:
-			var cap := maxf(0.0, Curves.minmax(limit.get("magnitude", {}), normalized, p.limit_mix))
+			var cap := maxf(0.0, _limit_curve.sample(normalized, p.limit_mix) if _limit_curve != null else Curves.minmax(limit.get("magnitude", {}), normalized, p.limit_mix))
 			var speed := velocity.length()
 			if speed > cap: velocity *= lerpf(speed, cap, amount) / speed
 		var drag := maxf(0.0, Curves.minmax(limit.get("drag", {}), normalized, p.limit_mix))
@@ -76,7 +98,8 @@ func _integrate_step(p: Dictionary, state: Dictionary, dt: float, reuse_state: b
 		var speed_range: Dictionary = by_speed.get("range", {})
 		var span := float(speed_range.get("y", 1.0)) - float(speed_range.get("x", 0.0))
 		var speed_t := clampf((velocity.length() - float(speed_range.get("x", 0.0))) / maxf(span, EPSILON), 0.0, 1.0)
-		rotation += Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix) * dt
+		var speed_rotation: float = _speed_rotation_curve.sample(speed_t, p.rotation_mix) if _speed_rotation_curve != null else Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix)
+		rotation += speed_rotation * dt
 	var multiplier := 1.0
 	if bool(raw.get("VelocityModule", {}).get("enabled", false)): multiplier = Curves.minmax(raw.VelocityModule.get("speedModifier", {"scalar": 1.0}), normalized, p.velocity_mix.x)
 	var render_velocity := (velocity + _spatial_velocity(p, state.position, normalized)) * multiplier

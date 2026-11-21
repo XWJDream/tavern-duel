@@ -108,6 +108,8 @@ func _geometry(d,flipped_surfaces=[]):
 	if colors.is_empty():
 		colors.resize(ps.size());colors.fill(Color.WHITE) # source channel absent, Unity documented white default
 	var surface_index=0
+	var mask_source_arrays: Dictionary = {}
+	var highlight_indices: Array[PackedInt32Array] = []
 	for sub in d.submeshes:
 		var arrays=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=ps;arrays[Mesh.ARRAY_TEX_UV]=uv;arrays[Mesh.ARRAY_INDEX]=PackedInt32Array(sub.indices)
 		if uv2.size()==ps.size():arrays[Mesh.ARRAY_TEX_UV2]=uv2
@@ -120,6 +122,18 @@ func _geometry(d,flipped_surfaces=[]):
 			arrays[Mesh.ARRAY_INDEX]=indices
 		surface_index+=1
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+		highlight_indices.append(arrays[Mesh.ARRAY_INDEX])
+		if d.submeshes.size() > 1:
+			mask_source_arrays[mesh.get_surface_count() - 1] = arrays
+	# Source surfaces are shared by live actors and never edited in place.
+	mesh.set_meta("immutable_source_mesh",true)
+	# Keep only the packed arrays the silhouette builder needs. They share the
+	# authored CPU storage and match the indices after winding correction.
+	mesh.set_meta("highlight_source_geometry", {"vertices": ps, "indices": highlight_indices})
+	if not mask_source_arrays.is_empty():
+		# ScreenEffects may need one surface with a different material. Keep
+		# its original arrays until that surface is created and cached.
+		mesh.set_meta("screen_mask_source_arrays", mask_source_arrays)
 	geometry_cache[cache_key]=mesh;return mesh
 func card_raster_scale() -> float:
 	# Local high-quality RTT tier; source geometry/glyph metrics stay unchanged.
@@ -479,6 +493,8 @@ func _add_direct_glyphs(parent,text,spec,glyph_map,atlas,atlas_size,font_size,me
 		cursor+=g.advance
 	var arr=[];arr.resize(Mesh.ARRAY_MAX);arr[Mesh.ARRAY_VERTEX]=ps;arr[Mesh.ARRAY_TEX_UV]=uv;arr[Mesh.ARRAY_INDEX]=indices
 	var mesh=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arr)
+	# Counter text changes replace the glyph mesh and reuse its own material.
+	mesh.set_meta("immutable_source_mesh", true)
 	var mat=ShaderMaterial.new();mat.shader=load(BASE+'source_glyph_spatial.gdshader');mat.set_shader_parameter('glyph_atlas',atlas);mat.set_shader_parameter('atlas_texel',Vector2(1.0/atlas_size.x,1.0/atlas_size.y));mat.set_shader_parameter('outline_texels',float(spec.outlineSize) if spec.outline else 0.0);mat.set_shader_parameter('text_mode',1 if spec.outline else 0);mat.set_shader_parameter('text_tint',col(spec.color));mat.set_shader_parameter('outline_color',col(spec.outlineColor));mat.render_priority=20
 	mesh.surface_set_material(0,mat);var node=MeshInstance3D.new();node.mesh=mesh;parent.add_child(node)
 	return {'node':node,'character_size':character_size,'font_size':font_size,'resize_steps':steps,'renderer':'direct sampled glyph mesh with source transform; no RTT'}

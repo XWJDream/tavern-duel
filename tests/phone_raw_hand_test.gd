@@ -83,4 +83,42 @@ func run():
  print("PHONE_OPPOSING_DRAW_QUEUE_PASS hidden queued card, original source bones, serialized flights, hand endpoint")
  print("PHONE_OPPOSING_HAND_PASS original Card_Hidden460 vertices, defaultback shader/texture, shadow, enemy span40, scale .682/.125/.682")
  print("PHONE_RAW_HAND_PASS ten original geometry/glyph clones; source TRS/Z reflection, raw highlight, cache reuse, missing-pose refusal. CPU clone_us=",clone_usec," sync_us=",sync_usec," inventory=",pass3d.audit)
+ check_hand_slot_remap(host, pass3d, selector, hand)
+ await root.get_node("SoundManager").shutdown_audio()
+ host.queue_free()
+ view.queue_free()
+ await process_frame
  quit()
+
+func check_hand_slot_remap(host: Host, renderer: Node, selector: Node, hand: RefCounted) -> void:
+ renderer.clear()
+ host.cards.clear()
+ for key in ["CS2_182", "GAME_005", "GAME_005"]:
+  var index: int = host.cards.size()
+  host.cards.append({"key": key, "source_presentation_id": index + 1, "source_phone_pose": hand.source_pose(index, 3)})
+ renderer.sync()
+ var coin_roots: Array = [renderer.pieces[1].root, renderer.pieces[2].root]
+ var retained_seed: float = renderer.pieces[1].seed
+ assert(renderer.pieces[1].highlight.mesh == renderer.pieces[2].highlight.mesh)
+ assert(renderer.pieces[1].highlight.material_override != renderer.pieces[2].highlight.material_override)
+ var old_rng := RandomNumberGenerator.new()
+ old_rng.seed = selector.seed_rng.seed
+ old_rng.state = selector.seed_rng.state
+ var shifted_seed := old_rng.randf()
+ host.cards.pop_front()
+ renderer.sync()
+ assert(renderer.pieces[0].root == coin_roots[0] and renderer.pieces[1].root == coin_roots[1])
+ assert(renderer.pieces[0].seed == shifted_seed and renderer.pieces[1].seed == retained_seed)
+ assert(selector.seed_rng.state == old_rng.state)
+
+ host.cards.push_front({"key": "CS2_182", "source_presentation_id": 4, "source_phone_pose": hand.source_pose(0, 3)})
+ renderer.sync()
+ var stale_coin: Node = renderer.pieces[1].root
+ var matching_slot: Node = renderer.pieces[2].root
+ var prior_cost: int = renderer.pieces[2].template[1]
+ host.native_card_renderer.update_cost("GAME_005", prior_cost + 1)
+ host.cards.pop_front()
+ renderer.sync()
+ assert(renderer.pieces[0].root != stale_coin and renderer.pieces[0].template[1] == prior_cost + 1)
+ assert(renderer.pieces[1].root == matching_slot and renderer.pieces[1].template[1] == prior_cost)
+ print("PHONE_HAND_IDENTITY_REUSE_PASS duplicate identities, legacy slot seeds, shared selection geometry and changed template cost")

@@ -2,6 +2,7 @@ extends SceneTree
 func _initialize():call_deferred("run")
 func run():
  preload("res://scripts/source_board_camera_policy.gd").qa_phone_platform=true
+ ProjectSettings.set_setting("render_quality/shared_match_world",false)
  DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED);Engine.max_fps=0
  var game=load("res://main.tscn").instantiate();root.add_child(game)
  for i in 900:

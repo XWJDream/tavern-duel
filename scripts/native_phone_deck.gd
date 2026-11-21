@@ -6,6 +6,7 @@ var source:Dictionary={}
 var actors:Dictionary={}
 var counts:Array=[0,0]
 var blockers:Array=[]
+var _visible_thickness: Array[String] = ["", ""]
 func setup(card_renderer:Node)->void:
  renderer=card_renderer
  basis=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)
@@ -35,9 +36,13 @@ func setup(card_renderer:Node)->void:
    actor.visible=false;actors[str(side)+":"+thickness]=actor
 func set_count(side:int,count:int)->void:
  counts[side]=maxi(0,count)
- var chosen:String=thickness_for_count(count)
- for thickness in ["1","25","50","75","Full"]:
-  actors[str(side)+":"+thickness].visible=thickness==chosen and blockers.is_empty()
+ var chosen := thickness_for_count(count) if blockers.is_empty() else ""
+ var previous := _visible_thickness[side]
+ if chosen == previous: return
+ var prefix := str(side) + ":"
+ if not previous.is_empty(): actors[prefix + previous].hide()
+ if not chosen.is_empty(): actors[prefix + chosen].show()
+ _visible_thickness[side] = chosen
 func top_of_deck(side:int)->Vector3:
  var thickness:String=thickness_for_count(counts[side])
  if thickness=="":thickness="1" # Original GetThicknessForLayout fallback when no active actor.

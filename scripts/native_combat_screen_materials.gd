@@ -2,6 +2,8 @@ extends RefCounted
 # Explicit original secondary pass factory, separate from ordinary camera/RTT passes.
 # Current supported source: FX_AreaEffect_Render pass 1, exact LightMode GlowAdditive.
 # Graph registration/visibility/layers/opaque prepass are the caller's responsibility.
+const GLOW_ALPHA = preload("res://shaders/native_combat_screen_area_glow_alpha.gdshader")
+const GLOW_COLOR = preload("res://shaders/native_combat_area_render_glow.gdshader")
 var _cache: Dictionary = {}
 var _uniform_cache: Dictionary = {}
 var unsupported: Dictionary = {}
@@ -16,18 +18,17 @@ func glow_material(source: Material, light_mode: String = "GlowAdditive", scalar
  var source_shader: String = str(route.get("source_key", ""))
  var area_source := source_shader == "cab-c394926ba464822396a05cbfae08a8b3:-1499608994728766255" or str(source.get_meta("source_base_shader_path", material.shader.resource_path)) == "res://shaders/native_combat_area_render.gdshader"
  if not area_source: return null
- var path := "res://shaders/native_combat_screen_area_glow_alpha.gdshader" if scalar_alpha else "res://shaders/native_combat_area_render_glow.gdshader"
+ var base_shader := GLOW_ALPHA if scalar_alpha else GLOW_COLOR
  var cache_key := str(source.get_instance_id()) + ":" + str(scalar_alpha)
  if not _cache.has(cache_key):
   var target := ShaderMaterial.new()
-  target.shader = load(path)
   target.set_meta("source_key", source.get_meta("source_key", ""))
   target.set_meta("source_light_mode", "GlowAdditive")
   target.set_meta("source_pass_index", 1)
   target.set_meta("original_framebuffer_alpha_in_rgb", scalar_alpha)
   _cache[cache_key] = target
  var result: ShaderMaterial = _cache[cache_key]
- var variant: Shader = _samplers.variant(load(path), source.get_meta("source_sampler_bindings", {}))
+ var variant: Shader = _samplers.variant(base_shader, source.get_meta("source_sampler_bindings", {}))
  if result.shader != variant: result.shader = variant
  sync(material, result)
  return result

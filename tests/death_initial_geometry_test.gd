@@ -6,6 +6,8 @@ const Assets=preload("res://scripts/native_death_assets.gd")
 var failed:=false
 var checks:=0
 var meshes:=0
+var native_samples:=0
+var reused_samples:=0
 func require(ok:bool,label:String):
  if not ok:failed=true;push_error("DEATH_INITIAL_GEOMETRY_FAIL "+label)
 func compare(a,b,label:String,geometry:bool=true):
@@ -22,6 +24,75 @@ func compare(a,b,label:String,geometry:bool=true):
  for i in mini(a.subemitter_templates.size(),b.subemitter_templates.size()):compare(a.subemitter_templates[i].solver,b.subemitter_templates[i].solver,label+" child",true)
  checks+=1
 func _initialize():call_deferred("run")
+func compare_prepared_resources(spec:Dictionary,assets,world:Node3D,effects:Node,state:Dictionary):
+ var source:Node3D=spec.node
+ source.set_meta("source_renderer_enabled",false)
+ var resource_spec:=spec.duplicate()
+ resource_spec.source_scope_nodes=state.nodes
+ var prepared=Death.new()
+ prepared.prepare_resources(resource_spec,assets,world)
+ require(prepared.get_parent()==null and prepared.mesh.get_surface_count()==0,"prepared emitter stays detached")
+ require(prepared.particles.is_empty() and prepared.emitted_count==0,"preparation does not emit")
+ var original_position:=world.position
+ world.position+=Vector3(.375,-.5,.125)
+ source.set_meta("source_renderer_enabled",true)
+ var eager=Death.new()
+ var effect:Dictionary={"projection":world,"serial":29,"particles":{},"state":state,"_sampling_particle_setup":true}
+ effects._setup_particle(eager,spec,effect)
+ effects._setup_particle(prepared,spec,effect)
+ compare(eager,prepared,str(spec.system.key)+" prepared activation")
+ for age in [0.0,.017,.5,.9,.21,1.2]:
+  eager.seek(age);prepared.seek(age)
+  compare(eager,prepared,str(spec.system.key)+" prepared seek "+str(age))
+ eager.free();prepared.free()
+ world.position=original_position
+
+func compare_native_numeric(spec:Dictionary,assets,world:Node3D,key:String):
+ var reference=Death.new();var candidate=Death.new();var fallback=Death.new()
+ reference.setup(spec,assets,world,314159);candidate.setup(spec,assets,world,314159);fallback.setup(spec,assets,world,314159)
+ if not reference.collision_planes.is_empty() and not reference.subemitter_templates.is_empty():
+  fallback._native_numeric_plane_count=fallback.collision_planes.size()
+  var times:Array[float]=[0.0,0.002,0.021,0.009]
+  for frame in range(1,91):times.append(float(frame)/60.0+0.003)
+  times.append_array([0.125,0.93,2.99,3.1])
+  for age in times:
+   world.position=Vector3(sin(age)*0.12,cos(age)*0.07,0.15)
+   Base.native_numeric_mode=Base.NativeNumericMode.DISABLED
+   reference.seek(age)
+   Base.native_numeric_mode=Base.NativeNumericMode.DEATH_ONLY
+   Base.profile_seek=true
+   candidate.seek(age)
+   native_samples+=candidate._native_numeric_samples
+   fallback.seek(age)
+   require(fallback._native_numeric_samples==0,"native kernel unavailable")
+   Base.profile_seek=false
+   compare(reference,candidate,key+" native numeric "+str(age))
+   compare(reference,fallback,key+" fallback "+str(age))
+  Base.native_numeric_mode=Base.NativeNumericMode.DISABLED
+ world.position=Vector3.ZERO
+ reference.free();candidate.free();fallback.free()
+
+func compare_reused_collision(spec: Dictionary, assets, world: Node3D) -> void:
+ var reference = Death.new()
+ reference.setup(spec, assets, world, 314159)
+ if reference.collision_planes.is_empty() or reference.subemitter_templates.size() != 1 or int(reference.subemitter_templates[0].type) != 2:
+  reference.free()
+  return
+ var candidate = Death.new()
+ candidate.setup(spec, assets, world, 314159)
+ var times: Array[float] = [0.0, 0.003, 0.027, 0.009]
+ for frame in range(1, 91):times.append(float(frame) / 60.0 + 0.003)
+ times.append_array([0.125, 0.93, 1.99, 2.1])
+ for age in times:
+  world.position = Vector3(sin(age) * 0.12, cos(age) * 0.07, 0.15)
+  Base.reuse_death_collision_samples = false
+  reference.seek(age)
+  Base.reuse_death_collision_samples = true
+  candidate.seek(age)
+  reused_samples += candidate._death_draw_states.size()
+  compare(reference, candidate, str(spec.system.key) + " reused collision " + str(age))
+ world.position = Vector3.ZERO
+ reference.free();candidate.free()
 func run():
  var assets=Assets.new();assets.setup(null,"res://assets/original_death_v35/")
  var world:=Node3D.new();root.add_child(world)
@@ -58,6 +129,9 @@ func run():
   compare(direct,independent,"independent")
   require(not eager.defer_initial_geometry and not eager._skip_initial_geometry,"outside sample not armed")
   direct.free();eager.free();independent.free();count+=1
+  compare_prepared_resources(spec,assets,world,effects,state)
+  compare_native_numeric(spec,assets,world,key)
+  compare_reused_collision(spec,assets,world)
  # The caller helper must not arm a derived/unknown particle adapter.
  var derived:=GDScript.new();derived.source_code='extends "res://scripts/native_death_particles.gd"\n'
  require(derived.reload()==OK,"unknown subclass compiles")
@@ -69,6 +143,9 @@ func run():
  compare(unknown_reference,unknown,"unknown subclass fallback")
  unknown.free();unknown_reference.free()
  Base.death_initial_geometry_defer_enabled=false
+ if ClassDB.class_exists(&"TavernParticleKernel") and ClassDB.class_has_method(&"TavernParticleKernel",&"advance_effect_states") and ClassDB.class_has_method(&"TavernParticleKernel",&"prepare_effect_simulation"):
+  require(native_samples>0,"native numeric coverage")
  world.free();effects.free()
- if not failed:print("DEATH_INITIAL_GEOMETRY_PASS sources=",count," checks=",checks," meshes=",meshes," exact simulation/RNG; same-frame speed/stop/destroy, coarse dt/rewind, independent fallback")
+ require(reused_samples > 0, "reused collision coverage")
+ if not failed:print("DEATH_INITIAL_GEOMETRY_PASS sources=",count," checks=",checks," meshes=",meshes," native_samples=",native_samples," reused_samples=",reused_samples)
  quit(1 if failed else 0)

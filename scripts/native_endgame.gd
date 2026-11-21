@@ -29,6 +29,9 @@ var blockers: Array=[]
 var seen_hero_deaths: Dictionary={}
 var pending_hero_voice: Dictionary={}
 var death_voice_history: Array=[]
+const HERO_DEATH_ROUTES := ["endgame_win/root", "endgame_lose/root", "endgame_draw_opponent/root"]
+var _hero_preparation_index := 0
+var _audio_to_prepare: Array = []
 
 func setup(owner_game: Node):
  game=owner_game
@@ -36,14 +39,29 @@ func setup(owner_game: Node):
   blockers.append("Original end-game source manifest/routes unavailable");return
  assets=load("res://scripts/native_endgame_assets.gd").new();assets.setup(game.native_card_renderer)
  var routes: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://references/endgame_v33/runtime_routes.json")).routes
- source_ready=["endgame_win/root","endgame_lose/root","endgame_draw_opponent/root"].all(func(id):return routes.has(id) and assets.objects.has(str(routes[id].root_key)))
+ source_ready=HERO_DEATH_ROUTES.all(func(id):return routes.has(id) and assets.objects.has(str(routes[id].root_key)))
  effects=load("res://scripts/native_endgame_effects.gd").new();add_child(effects);effects.setup_endgame(game,assets,self,routes)
  audio=load("res://scripts/native_endgame_audio.gd").new();add_child(audio);audio.setup(game)
+ _audio_to_prepare = audio.manifest.get("clips", {}).keys()
  # Screen module is independently restored; the hero sample can run before it.
  if FileAccess.file_exists("res://references/endgame_v33/screen_ready.json") and ResourceLoader.exists("res://scripts/native_endgame_screen.gd"):
   screen=load("res://scripts/native_endgame_screen.gd").new();add_child(screen);screen.setup(game,assets)
   screen.source_event.connect(_on_screen_source_event);screen.closed.connect(_on_screen_closed)
  else:blockers.append("Original result screen module pending; hero source effects available")
+
+func advance_preparation() -> bool:
+ if game.headless or not source_ready:return true
+ if _hero_preparation_index < HERO_DEATH_ROUTES.size():
+  effects.prepare_hero_scene(HERO_DEATH_ROUTES[_hero_preparation_index])
+  _hero_preparation_index += 1
+  return false
+ if not _audio_to_prepare.is_empty():
+  audio.prepare_stream(_audio_to_prepare.pop_back())
+ return _audio_to_prepare.is_empty()
+
+func prepare_next_match() -> void:
+ if game.headless or not source_ready:return
+ for route_id in HERO_DEATH_ROUTES:effects.prepare_hero_scene(route_id)
 
 func request(snapshot: Dictionary) -> bool:
  request_count+=1
