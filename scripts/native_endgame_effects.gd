@@ -60,8 +60,8 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
    else:super._action(effect,action,moment)
   "SpellInitActorVariables":
    for field in ["m_actorObject","m_rootObject","m_rootObjectMesh"]:
-    var name: String=str(params.get(field,{}).get("name",""))
-    if name!="":effect.variables[name]="__endgame_hero_body_"+str(effect.context.side)
+    var node_name: String=str(params.get(field,{}).get("name",""))
+    if node_name!="":effect.variables[node_name]="__endgame_hero_body_"+str(effect.context.side)
   "SetVisibilityRecursiveAction":
    var key: String=_target_key(effect,action)
    if key.begins_with("__endgame_hero_body_"):controller.set_hero_body_visible(int(effect.context.side),bool(_value(effect,params.get("visible"),true)),moment)

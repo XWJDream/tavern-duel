@@ -79,21 +79,21 @@ func _prepare_render_order():
 func source_key_for_path_id(path_id: String) -> String:
 	return _keys_by_path_id.get(path_id,"")
 
-func apply_render_order(material: Material,sorting_order: int=0):
-	if material==null:return
-	var queue: int=int(material.get_meta("source_render_queue",3000))
+func apply_render_order(mat: Material,sorting_order: int=0):
+	if mat==null:return
+	var queue: int=int(mat.get_meta("source_render_queue",3000))
 	var oi: int=source_sorting_orders.find(sorting_order);var qi: int=source_render_queues.find(queue)
 	if oi<0 or qi<0:
 		push_error("Combat source sorting tuple outside recovered current-pool domain");return
 	# A stable compression of the source lexicographic comparer. Keep the common
 	# (0,Transparent) tuple at priority 0 relative to existing fixed-board layers.
 	var origin: int=source_sorting_orders.find(0)*source_render_queues.size()+source_render_queues.find(3000)
-	material.render_priority=oi*source_render_queues.size()+qi-origin
-	material.set_meta("source_sorting_order",sorting_order)
-	material.set_meta("source_sorting_order_applied_to_priority",true)
+	mat.render_priority=oi*source_render_queues.size()+qi-origin
+	mat.set_meta("source_sorting_order",sorting_order)
+	mat.set_meta("source_sorting_order_applied_to_priority",true)
 
-func _bind_render_order(material: Material,record: Dictionary):
-	material.set_meta("source_render_queue",_source_queue(record));apply_render_order(material)
+func _bind_render_order(mat: Material,record: Dictionary):
+	mat.set_meta("source_render_queue",_source_queue(record));apply_render_order(mat)
 
 func clip_length(clip_name: String) -> float:
 	if not clips.has(clip_name): return 0.0
@@ -256,9 +256,9 @@ func _build_material(key: String, texture_override: Texture2D) -> Material:
 	if is_instance_valid(renderer):
 		var original_key: String="CAB"+key.substr(3)
 		if renderer.materials.has(original_key):
-			var fallback:=StandardMaterial3D.new();fallback.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fallback.cull_mode=BaseMaterial3D.CULL_DISABLED
-			fallback.albedo_texture=textures.get("_MainTex")
-			var result: Material=renderer._source_material(renderer.materials[original_key],fallback)
+			var reuse:=StandardMaterial3D.new();reuse.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;reuse.cull_mode=BaseMaterial3D.CULL_DISABLED
+			reuse.albedo_texture=textures.get("_MainTex")
+			var result: Material=renderer._source_material(renderer.materials[original_key],reuse)
 			result.set_meta("source_key",key);_bind_render_order(result,record)
 			return result
 	var fallback:=StandardMaterial3D.new();fallback.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fallback.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -276,12 +276,12 @@ func instantiate(prefab_key: String, parent: Node3D, allowed_renderers: Array = 
 	return state
 
 func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allowed: Array):
-	var go: Dictionary=objects[key];var tr: Dictionary=component(key,"Transform")
+	var go: Dictionary=objects[key];var xform: Dictionary=component(key,"Transform")
 	var node:=Node3D.new();node.name=str(go.name).replace("/","_");parent.add_child(node)
 	if state.root==null:state.root=node
 	state.nodes[key]=node;state.paths[path]=node
 	node.set_meta("source_key",key);node.visible=bool(go.data.get("m_IsActive",true))
-	var d: Dictionary=tr.get("data",{})
+	var d: Dictionary=xform.get("data",{})
 	node.position=Curves.vec(d.get("m_LocalPosition",{})) if path!="" else Vector3.ZERO
 	state.source_rotations[key]=Quaternion(d.m_LocalRotation.x,d.m_LocalRotation.y,d.m_LocalRotation.z,d.m_LocalRotation.w)
 	node.quaternion=state.source_rotations[key]
@@ -299,9 +299,9 @@ func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allow
 				mi.set_surface_override_material(surface,mat);state.materials[key].append(mat)
 	var ps: Dictionary=component(key,"ParticleSystem")
 	if not ps.is_empty():state.particles[key]={"node":node,"system":ps,"renderer":component(key,"ParticleSystemRenderer")}
-	for field in tr.get("refs",{}):
+	for field in xform.get("refs",{}):
 		if str(field).begins_with(".m_Children["):
-			var child_transform: Dictionary=objects[tr.refs[field]]
+			var child_transform: Dictionary=objects[xform.refs[field]]
 			var child_key: String=child_transform.refs[".m_GameObject"]
 			var child_path: String=str(objects[child_key].name) if path=="" else path+"/"+str(objects[child_key].name)
 			_build_node(child_key,node,child_path,state,allowed)

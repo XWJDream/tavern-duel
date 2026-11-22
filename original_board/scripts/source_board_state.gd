@@ -118,13 +118,17 @@ func get_lighting()->Dictionary:
  return {'ambient':ambient,'directional_intensity':directional_intensity}
 
 func get_audit()->Dictionary:
+ var combined_active: Variant = null
+ if is_instance_valid(combined_node): combined_active = combined_node.visible
+ var split_active: Variant = null
+ if is_instance_valid(split_node): split_active = split_node.visible
  return {'source':'Board.SetMulliganLighting 0x06012c27; RaiseTheLights 0x06012c26; Combined/Split 0x06012c2e/2f',
   'ambient_rgba':[ambient.r,ambient.g,ambient.b,ambient.a],'target_ambient_rgba':[ambient_target.r,ambient_target.g,ambient_target.b,ambient_target.a],
   'directional_intensity':directional_intensity,'target_directional_intensity':directional_target,
   'raised_lights':raised_lights,'tween_active':tween_active,'elapsed':tween_elapsed,'duration':tween_duration,
   'easing':'iTween.EaseType 2 = easeInOutQuad','sample_order':'Apply current percentage, then add deltaTime; exact endpoint next Update',
-  'combined_active':combined_node.visible if is_instance_valid(combined_node) else null,
-  'split_active':split_node.visible if is_instance_valid(split_node) else null,
+  'combined_active':combined_active,
+  'split_active':split_active,
   'raise_count':raise_count,'ignored_raise_count':ignored_raise_count,'lifecycle':lifecycle,'last_operation':last_operation,'closed':closed,
   'geometry_mutation':false,'limits':['Ordinary base PHONE board. Seasonal events, corner replacements and custom cosmetics are not inferred.','Raw ambient to flat SH.w remains the existing compatibility projection, not recovered native SH coefficients.']}
 

@@ -120,8 +120,8 @@ func sync(effects:Array,source_camera:Camera3D)->void:
 		var state:Dictionary=effect.get('state',{})
 		for registration in registrations:
 			var key:String=registration.refs.get('.m_GameObject','')
-			var owner:Node3D=state.get('nodes',{}).get(key)
-			if not is_instance_valid(owner) or not owner.is_visible_in_tree():continue
+			var owner_node:Node3D=state.get('nodes',{}).get(key)
+			if not is_instance_valid(owner_node) or not owner_node.is_visible_in_tree():continue
 			active_components.append(registration.key)
 			# The current two original components remain on Default (RenderGlowOnly=false).
 			var source:MeshInstance3D=state.get('renderers',{}).get(key)

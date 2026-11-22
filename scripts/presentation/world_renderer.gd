@@ -39,7 +39,7 @@ func draw_hero(target: CanvasItem, view: Hero, resources: Resources, p: Primitiv
  if not view.visible: return
  if view.body_visible:
   target.draw_set_transform(view.position + shake)
-  var outline: PackedVector2Array = p.arch_shape(Vector2(64, 77))
+  var outline: PackedVector2Array = Primitives.arch_shape(Vector2(64, 77))
   var uv := PackedVector2Array()
   for point in outline: uv.append((point + Vector2(70, 84)) / Vector2(140, 168))
   if view.portrait_texture != null:

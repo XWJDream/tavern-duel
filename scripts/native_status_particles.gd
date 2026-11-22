@@ -40,9 +40,9 @@ func _sample_shape() -> Dictionary:
  var shape: Dictionary=raw.ShapeModule
  sample.point+=sample.direction*float(shape.get("m_MeshNormalOffset",0.0))
  if not bool(shape.get("m_UseMeshColors",true)):sample.color=Color.WHITE
- var basis:=Basis.from_euler(Curves.vec(shape.get("m_Rotation",{}))*PI/180.0,EULER_ORDER_YXZ)
- sample.point=basis*(sample.point*Curves.vec(shape.get("m_Scale",{"x":1,"y":1,"z":1})))+Curves.vec(shape.get("m_Position",{}))
- sample.direction=basis*sample.direction
+ var basis_local:=Basis.from_euler(Curves.vec(shape.get("m_Rotation",{}))*PI/180.0,EULER_ORDER_YXZ)
+ sample.point=basis_local*(sample.point*Curves.vec(shape.get("m_Scale",{"x":1,"y":1,"z":1})))+Curves.vec(shape.get("m_Position",{}))
+ sample.direction=basis_local*sample.direction
  return sample
 func setup(spec: Dictionary,assets,parent_root: Node3D,seed_value: int) -> void:
  super.setup(spec,assets,parent_root,seed_value)

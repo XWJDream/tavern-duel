@@ -48,8 +48,8 @@ func run():
   for enlarged in [false,true]:
    hand.set_enlarged(enlarged)
    for i in range(4):
-    var pose=hand.source_pose(i,4,false)
-    var poly=hand.card_polygon(pose,"minion")
+    var card_pose=hand.source_pose(i,4,false)
+    var poly=hand.card_polygon(card_pose,"minion")
     assert(poly.size()==4)
     for point in poly:assert(is_finite(point.x) and is_finite(point.y))
    print("PHONE_SOURCE_HAND ",size," enlarged=",enlarged," center=",hand.project(hand.center()))

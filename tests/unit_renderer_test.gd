@@ -11,8 +11,8 @@ class Probe extends Primitives:
 	func portrait(_target, _resources, _index, _rect, _fallback): events.append("portrait")
 	func attack_badge(_target, _resources, _position, _radius, _text): events.append("attack_badge")
 	func health_badge(_target, _resources, _position, _radius, _text, _color = Color.WHITE): events.append("health_badge")
-	func stat_text(_target, _resources, text, _position, _size, _color): events.append("number:" + str(text))
-	func text(_target, _resources, text, _position, _size, _color, _center = false, _serif = false): events.append("text:" + str(text))
+	func stat_text(_target, _resources, text_value, _position, _size, _color): events.append("number:" + str(text_value))
+	func text(_target, _resources, text_value, _position, _size, _color, _center = false, _serif = false): events.append("text:" + str(text_value))
 
 class Surface extends Node2D:
 	var draw_pass: Callable

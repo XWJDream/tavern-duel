@@ -53,9 +53,9 @@ func exercise_dynamic(assets,parent):
  var probe=Solver.new()
  var particle={"life":.713,"tile_mix":.371,"tile_start_mix":.829,"row_mix":.76,"flip_u":.35,"flip_v":.72}
  for key in assets.objects:
-  var record=assets.objects[key]
-  if record.type!="ParticleSystem":continue
-  probe.raw=record.data.duplicate(true)
+  var object_record=assets.objects[key]
+  if object_record.type!="ParticleSystem":continue
+  probe.raw=object_record.data.duplicate(true)
   var snapshot=probe._frame_uv_snapshot()
   require(snapshot!=null,"all actual modules supported")
   for at in [-.001,0.0,.0001,.17825,.3565,.712999,.713,1.427]:
@@ -75,9 +75,9 @@ func exercise_dynamic(assets,parent):
  var go=str(record.refs.get(".m_GameObject",""))
  var node=Node3D.new();parent.add_child(node)
  var spec={"system":record,"renderer":assets.component(go,"ParticleSystemRenderer"),"node":node}
- for seed in [1,731,99001]:
+ for seed_value in [1,731,99001]:
   var a=Solver.new();var b=Solver.new();b.uv_snapshot_enabled=false;b.fraction_snapshot_enabled=false
-  a.setup(spec,assets,parent,seed);b.setup(spec,assets,parent,seed)
+  a.setup(spec,assets,parent,seed_value);b.setup(spec,assets,parent,seed_value)
   for index in 24:
    var changed=record.data.duplicate(true)
    var uv=changed.UVModule
@@ -96,7 +96,7 @@ func exercise_dynamic(assets,parent):
       scalar_checks+=1
    else:require(uv.enabled and uv.mode==0 and uv.tilesX==3,"unsupported grid fallback")
    for at in [.123,.137,.137,.251,.119,.311]:
-    a.seek(at);b.seek(at);compare(a,b,"raw mutation "+str(seed)+"/"+str(index)+"/"+str(at))
+    a.seek(at);b.seek(at);compare(a,b,"raw mutation "+str(seed_value)+"/"+str(index)+"/"+str(at))
   a.free();b.free()
  var derived=Derived.new();derived.raw=record.data
  require(derived._frame_uv_snapshot()==null,"unknown subclass fallback")

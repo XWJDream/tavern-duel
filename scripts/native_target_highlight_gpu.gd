@@ -264,7 +264,16 @@ func _pass_audit(specs: Array,shape: Dictionary) -> Array:
  var audit: Array=[]
  for i in specs.size():
   var spec: Dictionary=specs[i]
-  audit.append({"label":spec.label,"type":spec.type,"size":[spec.size.x,spec.size.y],"parent_pass":i+2 if i<9 else 0,"snap_2d_transforms_to_pixel":false,"snap_2d_vertices_to_pixel":false,"hdr_2d":false,"transparent_bg":true,"msaa_2d":0,"mips":false,"source_near":1.0-float(shape.render_scale),"source_far":1.0+float(shape.render_scale),"ortho":spec.get("ortho"),"constant":spec.get("value"),"blur_offset":spec.get("blur"),"main_texel_size":[1.0/specs[spec.main].size.x,1.0/specs[spec.main].size.y] if spec.has("main") else null,"source_main_size":[specs[spec.main].size.x,specs[spec.main].size.y] if spec.has("main") else null,"source_blend_size":[specs[spec.blend].size.x,specs[spec.blend].size.y] if spec.has("blend") else null,"sampler":"bilinear clamp; U/V measured with near-version Unity6000.3.10f1 Metal constructor probe, exact source client environment unverified; W unused in 2D","storage":"GL_RGBA8 with transparent_bg=true and noHDR; red numeric UNorm8 mirrors sourceR8; alpha0clear/1draw is not sourceR8 implicit alpha1 and is never consumed"})
+  var record := {"label":spec.label,"type":spec.type,"size":[spec.size.x,spec.size.y],"parent_pass":i+2 if i<9 else 0,"snap_2d_transforms_to_pixel":false,"snap_2d_vertices_to_pixel":false,"hdr_2d":false,"transparent_bg":true,"msaa_2d":0,"mips":false,"source_near":1.0-float(shape.render_scale),"source_far":1.0+float(shape.render_scale),"ortho":spec.get("ortho"),"constant":spec.get("value"),"blur_offset":spec.get("blur"),"sampler":"bilinear clamp; U/V measured with near-version Unity6000.3.10f1 Metal constructor probe, exact source client environment unverified; W unused in 2D","storage":"GL_RGBA8 with transparent_bg=true and noHDR; red numeric UNorm8 mirrors sourceR8; alpha0clear/1draw is not sourceR8 implicit alpha1 and is never consumed"}
+  record["main_texel_size"] = null
+  record["source_main_size"] = null
+  record["source_blend_size"] = null
+  if spec.has("main"):
+   record["main_texel_size"] = [1.0/specs[spec.main].size.x,1.0/specs[spec.main].size.y]
+   record["source_main_size"] = [specs[spec.main].size.x,specs[spec.main].size.y]
+  if spec.has("blend"):
+   record["source_blend_size"] = [specs[spec.blend].size.x,specs[spec.blend].size.y]
+  audit.append(record)
  return audit
 
 func _update_pipeline(pipeline: Dictionary,shape: Dictionary) -> void:

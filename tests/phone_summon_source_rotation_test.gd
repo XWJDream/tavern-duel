@@ -23,27 +23,27 @@ func run():
 	for count in [1,4,7,10]:
 		for index in count:
 			var start=opposing.source_pose(index,count)
-			var unit={"source_world_target":target,"source_world_target_scale":end_scale,"source_world_target_rotation":Quaternion.IDENTITY,"source_world_target_euler":Vector3.ZERO}
-			var source={"source_world_position":start.position,"source_world_scale":start.scale,"source_world_rotation":Rotation.source_basis(start.rotation).get_rotation_quaternion(),"source_world_euler":start.rotation}
-			var entry={"unit":unit,"source":source,"config":{"route":"hand"},"age":0.0}
-			var pose=player._source_card_pose(entry,projection)
+			var unit_spec={"source_world_target":target,"source_world_target_scale":end_scale,"source_world_target_rotation":Quaternion.IDENTITY,"source_world_target_euler":Vector3.ZERO}
+			var source_spec={"source_world_position":start.position,"source_world_scale":start.scale,"source_world_rotation":Rotation.source_basis(start.rotation).get_rotation_quaternion(),"source_world_euler":start.rotation}
+			var entry_rec={"unit":unit_spec,"source":source_spec,"config":{"route":"hand"},"age":0.0}
+			var pose=player._source_card_pose(entry_rec,projection)
 			assert(not pose.is_empty() and pose.position.is_equal_approx(start.position))
 			assert(pose.basis.is_equal_approx(Rotation.source_basis(start.rotation)))
-			entry.age=.1;pose=player._source_card_pose(entry,projection)
+			entry_rec.age=.1;pose=player._source_card_pose(entry_rec,projection)
 			# Original fan yaw heads to zero, 352.5 goes forward to 360, not to 0.
 			assert(pose.euler.is_equal_approx(Vector3(0,start.rotation.y*.5,356.25)))
 			assert(pose.position.is_equal_approx(start.position.lerp(target,.5)))
 			assert(pose.scale.is_equal_approx(start.scale.lerp(end_scale,.5)))
-			entry.age=1.0;pose=player._source_card_pose(entry,projection)
+			entry_rec.age=1.0;pose=player._source_card_pose(entry_rec,projection)
 			assert(pose.position.is_equal_approx(target) and pose.basis.is_equal_approx(Basis.IDENTITY))
-			entry.source_transition_delay=.2;entry.age=.2;pose=player._source_card_pose(entry,projection)
+			entry_rec.source_transition_delay=.2;entry_rec.age=.2;pose=player._source_card_pose(entry_rec,projection)
 			assert(pose.position.is_equal_approx(start.position))
-			entry.age=.3;pose=player._source_card_pose(entry,projection)
+			entry_rec.age=.3;pose=player._source_card_pose(entry_rec,projection)
 			assert(pose.euler.is_equal_approx(Vector3(0,start.rotation.y*.5,356.25)))
-			source.erase("source_world_euler")
-			assert(player._source_card_pose(entry,projection).is_empty())
-			source.source_world_euler=Vector3(90,0,0)
-			assert(player._source_card_pose(entry,projection).is_empty())
+			source_spec.erase("source_world_euler")
+			assert(player._source_card_pose(entry_rec,projection).is_empty())
+			source_spec.source_world_euler=Vector3(90,0,0)
+			assert(player._source_card_pose(entry_rec,projection).is_empty())
 	# The outgoing hidden actor and incoming minion share the same Card tween.
 	# Exercise the actual sample method, including an actor swap before 1 second.
 	var host=Host.new();root.add_child(host);player.game=host

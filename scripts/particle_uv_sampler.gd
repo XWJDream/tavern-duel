@@ -12,7 +12,7 @@ func setup(module:Dictionary)->bool:
 		cols=maxi(1,int(module.get("tilesX",1)));rows=maxi(1,int(module.get("tilesY",1)))
 		if cols!=2 or rows!=2:return false
 	for tile in cols*rows:
-		var origin:=Vector2(tile%cols,int(tile/cols))/Vector2(cols,rows)
+		var origin:=Vector2(tile%cols,int(tile / float(cols)))/Vector2(cols,rows)
 		for flip in 4:
 			var corners:Array=[]
 			for corner in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]:

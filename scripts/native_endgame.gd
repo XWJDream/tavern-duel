@@ -176,7 +176,7 @@ func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
      assets.endgame_textures.bind_source_sampler(material,"_MainTex",texture,assets);count+=1
  history.append({"event":"source_assign_portrait","side":side,"texture":texture_key,"materials":count,"source_scaled_age":moment})
 
-func on_source_audio_action(effect: Dictionary,action: Dictionary,moment: float):
+func on_source_audio_action(effect: Dictionary,action: Dictionary,_moment: float):
  if str(action.class_name)!="AudioPlaythroughAction":return
  var kind: String=str(effect.context.key)
  if kind=="draw_opponent":kind="draw"

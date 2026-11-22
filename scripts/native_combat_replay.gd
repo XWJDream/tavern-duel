@@ -58,7 +58,7 @@ func show_step(which: int):
     board[i]=prior
  boards=next_boards;health=step.health.duplicate()
  if step.target.get("type","")=="hero":hero_flashes[int(step.target.side)]=1.0
- for log in step.logs:game._log(log.label,log.detail,log.color)
+ for entry in step.logs:game._log(entry.label,entry.detail,entry.color)
  for name in step.fx:game.get(name).append_array(step.fx[name].duplicate(true))
  if is_instance_valid(game.native_death):
   for event in step.get("death_voice_events",[]):game.native_death.present_voice(event)

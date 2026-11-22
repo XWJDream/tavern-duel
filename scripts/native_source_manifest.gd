@@ -110,8 +110,8 @@ static func _consume_stream(file,path:String,collect:bool=false) -> Dictionary:
 	if length<0 or initial_error!=OK:return _io_failure(path,"invalid stream length",{"length":length,"error":initial_error})
 	var position:int=file.get_position()
 	if position!=0:return _io_failure(path,"invalid initial stream position",{"position":position,"length":length})
-	var hash=HashingContext.new()
-	var hash_error:int=hash.start(HashingContext.HASH_SHA256)
+	var ctx=HashingContext.new()
+	var hash_error:int=ctx.start(HashingContext.HASH_SHA256)
 	if hash_error!=OK:return _io_failure(path,"hash start failed",{"error":hash_error})
 	var bytes:=PackedByteArray()
 	while position<length:
@@ -124,11 +124,11 @@ static func _consume_stream(file,path:String,collect:bool=false) -> Dictionary:
 		if chunk.is_empty() or after<=position or after-position!=chunk.size() or chunk.size()>requested or after>length:
 			return _io_failure(path,"read did not make valid progress",{"position":position,"after":after,"length":length,"requested":requested,"read":chunk.size(),"error":error})
 		if error!=OK:return _io_failure(path,"read failed",{"position":position,"after":after,"length":length,"requested":requested,"read":chunk.size(),"error":error})
-		hash_error=hash.update(chunk)
+		hash_error=ctx.update(chunk)
 		if hash_error!=OK:return _io_failure(path,"hash update failed",{"position":position,"error":hash_error})
 		if collect:bytes.append_array(chunk)
 		position=after
-	var finished:PackedByteArray=hash.finish()
+	var finished:PackedByteArray=ctx.finish()
 	if finished.size()!=32:return _io_failure(path,"hash finish failed",{"digest_bytes":finished.size()})
 	return {"ok":true,"digest":finished.hex_encode(),"bytes":bytes}
 

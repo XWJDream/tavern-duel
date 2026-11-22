@@ -54,8 +54,8 @@ func _area_route(key: String,side: int) -> String:
 		if routes.has(route):return route
 	return ""
 
-func _range(spec: Dictionary,name: String) -> float:
-	return visual_rng.randf_range(float(spec.get(name+"Min",0.0)),float(spec.get(name+"Max",spec.get(name+"Min",0.0))))
+func _range(spec: Dictionary,node_name: String) -> float:
+	return visual_rng.randf_range(float(spec.get(node_name+"Min",0.0)),float(spec.get(node_name+"Max",spec.get(node_name+"Min",0.0))))
 
 func spell_route(key: String,target: Dictionary,side: int) -> Dictionary:
 	var spec: Dictionary=stages.get(key,{}).get("stages",{})
@@ -388,13 +388,13 @@ func _descendants(key: String) -> Array:
 			members.append_array(_descendants(str(child.get("refs",{}).get(".m_GameObject",""))))
 	return members
 
-func _play_clip(effect: Dictionary,key: String,name: String,start: float,speed: float=1.0,blend: float=0.0):
+func _play_clip(effect: Dictionary,key: String,node_name: String,start: float,speed: float=1.0,blend: float=0.0):
 	var path: String=""
 	var state: Dictionary=effect.state
 	if not state.is_empty() and state.nodes.has(key):
 		path=str(state.root.get_path_to(state.nodes[key]));if path==".":path=""
 	var previous: Dictionary=effect.clips.get(key,{}).duplicate()
-	effect.clips[key]={"clip":name,"path":path,"key":key,"start":start,"speed":speed,"event_cursor":0,"blend":blend,"previous":previous,"initial_pose":assets.capture_float_pose(state,name,path) if blend>0.0 else {}}
+	effect.clips[key]={"clip":node_name,"path":path,"key":key,"start":start,"speed":speed,"event_cursor":0,"blend":blend,"previous":previous,"initial_pose":assets.capture_float_pose(state,node_name,path) if blend>0.0 else {}}
 
 func _value(effect: Dictionary,value,default=null):
 	if not value is Dictionary:return value if value!=null else default
@@ -436,8 +436,8 @@ func _exit_state(effect: Dictionary,moment: float):
 func _action(effect: Dictionary,action: Dictionary,moment: float):
 	var params: Dictionary=action.params;var key:=_target_key(effect,action)
 	var node: Node3D=effect.state.get("nodes",{}).get(key)
-	var name: String=action.class_name
-	match name:
+	var node_name: String=action.class_name
+	match node_name:
 		"SetVisibility":
 			if effect.state.get("renderers",{}).has(key):
 				var renderer: Node3D=effect.state.renderers[key]
@@ -493,10 +493,10 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 		"SetAnimationSpeed":
 			if effect.clips.has(key):effect.clips[key].speed=float(_value(effect,params.get("speed"),1.0))
 		"EaseColor","EaseFloat":
-			effect.animations.append({"kind":"ease_color" if name=="EaseColor" else "ease_float","name":str(params.get("colorVariable",params.get("floatVariable",{})).get("name","")),"origin":_value(effect,params.get("fromValue")),"destination":_value(effect,params.get("toValue")),"start":moment+float(_value(effect,params.get("delay"),0.0)),"duration":float(_value(effect,params.get("time"),0.0)),"ease":int(params.get("easeType",21)),"stop_on_exit":bool(_value(effect,params.get("stopOnExit"),false))})
+			effect.animations.append({"kind":"ease_color" if node_name=="EaseColor" else "ease_float","name":str(params.get("colorVariable",params.get("floatVariable",{})).get("name","")),"origin":_value(effect,params.get("fromValue")),"destination":_value(effect,params.get("toValue")),"start":moment+float(_value(effect,params.get("delay"),0.0)),"duration":float(_value(effect,params.get("time"),0.0)),"ease":int(params.get("easeType",21)),"stop_on_exit":bool(_value(effect,params.get("stopOnExit"),false))})
 		"AnimateColor":effect.animations.append({"kind":"color","name":str(params.colorVariable.name),"params":params,"initial":_value(effect,params.colorVariable,{}).duplicate(),"start":moment+float(_value(effect,params.get("delay"),0.0))})
 		"SetMaterialColor","SetMaterialFloat","SetColorRGBA":
-			var continuous: Dictionary={"kind":name,"key":key,"params":params,"start":moment}
+			var continuous: Dictionary={"kind":node_name,"key":key,"params":params,"start":moment}
 			if bool(params.get("everyFrame",false)):effect.continuous.append(continuous)
 			_apply_continuous(effect,continuous)
 		"iTweenFadeToAction":
@@ -543,7 +543,7 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 			effect.variables[str(params.store.name)]=null
 			if not effect.unsupported.has("scene-global:"+str(_value(effect,params.objectName,""))):effect.unsupported.append("scene-global:"+str(_value(effect,params.objectName,"")))
 		_:
-			if not effect.unsupported.has(name):effect.unsupported.append(name)
+			if not effect.unsupported.has(node_name):effect.unsupported.append(node_name)
 
 # Only creation inside _sample guarantees a normal seek before returning to
 # rendering. Spawn/autoplay, independent setup and unknown adapters stay eager.
@@ -609,17 +609,19 @@ func _particles(effect: Dictionary,key: String,moment: float,include_children: b
 					player.node.stop_emitting(moment - float(player.start))
 
 func _animation_event(effect: Dictionary,player: Dictionary,event: Dictionary,moment: float):
-	var name: String=event.functionName
-	effect.events.append({"event":name,"time":moment,"clip":player.clip,"source_key":player.key})
-	if name.begins_with("PlayNewParticles"):
-		var field: String={"PlayNewParticles3":".m_Target","PlayNewParticles3andChilds":".m_Target2","PlayNewParticles3andChilds2":".m_Target3","PlayNewParticles3andChilds3":".m_Target4"}.get(name,"")
+	var node_name: String=event.functionName
+	effect.events.append({"event":node_name,"time":moment,"clip":player.clip,"source_key":player.key})
+	if node_name.begins_with("PlayNewParticles"):
+		var field: String={"PlayNewParticles3":".m_Target","PlayNewParticles3andChilds":".m_Target2","PlayNewParticles3andChilds2":".m_Target3","PlayNewParticles3andChilds3":".m_Target4"}.get(node_name,"")
 		for object in assets.objects.values():
 			if object.type=="MonoBehaviour" and str(object.refs.get(".m_GameObject",""))==str(player.key) and object.refs.has(field):
 				_particles(effect,str(object.refs[field]),moment,true,true)
-	elif name=="StartShake":
+	elif node_name=="StartShake":
 		for object in assets.objects.values():
 			if object.type=="MonoBehaviour" and object.data.has("m_IntensityCurve") and str(object.refs.get(".m_GameObject",""))==str(player.key):
-				game.camera_shake.request_curve(Curves.vec(object.data.m_Amount),object.data.m_IntensityCurve,float(object.data.get("m_HoldAtSec",0.0)) if bool(object.data.get("m_Hold",false)) else null,bool(object.data.get("m_IsOverride",false)),str(effect.route_id)+":CameraShaker.StartShake")
+				var hold_at = null
+				if bool(object.data.get("m_Hold",false)): hold_at = float(object.data.get("m_HoldAtSec",0.0))
+				game.camera_shake.request_curve(Curves.vec(object.data.m_Amount),object.data.m_IntensityCurve,hold_at,bool(object.data.get("m_IsOverride",false)),str(effect.route_id)+":CameraShaker.StartShake")
 
 func _ease(t: float,type: int) -> float:
 	match type:
@@ -756,17 +758,17 @@ func _sample(effect: Dictionary):
 	var profiling:bool=game!=null and bool(game.get("profile_frame_stages"))
 	var profile_started:int=Time.get_ticks_usec() if profiling else 0
 	var stage_started:int=profile_started
-	var stages:Dictionary={}
+	var stage_list:Dictionary={}
 	_project(effect)
-	if profiling:stage_started=_profile_effect_stage(stages,"project",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"project",stage_started)
 	if effect.has("pending_death") and float(effect.age)>=float(effect.pending_death):
 		var moment: float=effect.pending_death;effect.erase("pending_death");_start_event(effect,"Death",moment)
 	_run_schedules(effect)
-	if profiling:stage_started=_profile_effect_stage(stages,"schedules",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"schedules",stage_started)
 	if effect.has("components"):effect.components.update(float(effect.age))
-	if profiling:stage_started=_profile_effect_stage(stages,"components_update",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"components_update",stage_started)
 	_sample_animations(effect,float(effect.age))
-	if profiling:stage_started=_profile_effect_stage(stages,"animations",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"animations",stage_started)
 	for player in effect.clips.values():
 		var time: float=maxf(0.0,(float(effect.age)-float(player.start))*float(player.speed))
 		var baked_player: AnimationPlayer = player.get("baked_player")
@@ -781,11 +783,11 @@ func _sample(effect: Dictionary):
 			var events: Array=assets.clips[player.clip].data.get("m_Events",[])
 			while int(player.event_cursor)<events.size() and float(events[int(player.event_cursor)].time)<=time+0.0000001:
 				var event: Dictionary=events[int(player.event_cursor)];_animation_event(effect,player,event,float(player.start)+float(event.time)/float(player.speed));player.event_cursor+=1
-	if profiling:stage_started=_profile_effect_stage(stages,"clips",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"clips",stage_started)
 	for action in effect.continuous:_apply_continuous(effect,action,true)
-	if profiling:stage_started=_profile_effect_stage(stages,"continuous",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"continuous",stage_started)
 	if effect.has("components"):effect.components.late_update(float(effect.age))
-	if profiling:stage_started=_profile_effect_stage(stages,"components_late",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"components_late",stage_started)
 	if is_instance_valid(effect.get("rendertexture")):
 		effect.rendertexture.prepare_particle_axes(effect.particles)
 	var queued := {}
@@ -805,25 +807,25 @@ func _sample(effect: Dictionary):
 		if not player.node is BakedParticles and is_instance_valid(player.node.source_node):
 			player.node.mesh_instance.visible = player.node.source_node.is_visible_in_tree()
 	effect.erase("_sampling_particle_setup")
-	if profiling:stage_started=_profile_effect_stage(stages,"particles",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"particles",stage_started)
 	_sync_material_clock(effect)
-	if profiling:stage_started=_profile_effect_stage(stages,"materials",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"materials",stage_started)
 	if effect.has("trails"):effect.trails.advance(float(effect.age))
-	if profiling:stage_started=_profile_effect_stage(stages,"trails",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"trails",stage_started)
 	_bind_scene_inputs(effect)
-	if profiling:stage_started=_profile_effect_stage(stages,"scene_inputs",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"scene_inputs",stage_started)
 	if effect.has("rendertexture") and is_instance_valid(effect.rendertexture):effect.rendertexture.sync(effect.age)
-	if profiling:stage_started=_profile_effect_stage(stages,"rendertexture",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"rendertexture",stage_started)
 	for shake_action in effect.shakes:game.camera_shake.update_action(shake_action,shake_update_delta,shake_update_id)
 	if effect.has("hit_unit") and str(effect.hit_unit.key)==str(effect.hit_unit_key) and float(effect.age)<assets.clip_length(effect.actor_clip):
 		game.native_combat._pose(effect.hit_unit,effect.actor_clip,effect.age)
 	elif effect.has("hit_unit") and str(effect.hit_unit.key)==str(effect.hit_unit_key):
 		game.native_combat._clear_pose(effect.hit_unit);effect.erase("hit_unit")
-	if profiling:stage_started=_profile_effect_stage(stages,"shake_actor_pose",stage_started)
+	if profiling:stage_started=_profile_effect_stage(stage_list,"shake_actor_pose",stage_started)
 	_record_materials(effect)
 	if profiling:
-		stage_started=_profile_effect_stage(stages,"audit",stage_started)
-		_profile_effect_row(effect,"sample",profile_started,stages)
+		stage_started=_profile_effect_stage(stage_list,"audit",stage_started)
+		_profile_effect_row(effect,"sample",profile_started,stage_list)
 
 func _sync_material_clock(effect: Dictionary):
 	for node_materials in effect.state.get("materials",{}).values():
@@ -852,7 +854,10 @@ func _bind_scene_inputs(effect: Dictionary):
 			if is_instance_valid(main):
 				var direction: Vector3=main.global_basis.z.normalized();var color: Color=main.light_color.srgb_to_linear()*main.light_energy
 				mat.set_shader_parameter("_MainLightPosition",Vector4(direction.x,direction.y,direction.z,0.0))
-				mat.set_shader_parameter("_MainLightColor",Vector4(color.r,color.g,color.b,1) if path.contains("urp_simple_lit") else Vector3(color.r,color.g,color.b))
+				if path.contains("urp_simple_lit"):
+					mat.set_shader_parameter("_MainLightColor",Vector4(color.r,color.g,color.b,1.0))
+				else:
+					mat.set_shader_parameter("_MainLightColor",Vector3(color.r,color.g,color.b))
 			if not (path.contains("diffuse") or path.contains("urp_simple_lit")):continue
 			var positions:=PackedVector4Array();var colors:=PackedVector4Array();var attenuation:=PackedVector4Array();var directions:=PackedVector4Array()
 			for light in effect.state.get("lights",{}).values():
@@ -1016,12 +1021,12 @@ func get_audit() -> Dictionary:
 	return {"active_count":effects.size(),"active":active,"history":history.duplicate(true),"untranslated_materials":assets.material_audit.duplicate(),"minion_shake":minion_shake.get_audit(),"source_routes":routes.keys(),"projection":("Source phone camera; raw source anchors/paths, missing placements fail closed" if SourceProjection.from_game(game)!=null else "Original local transforms under fixed 15-degree board registration; not recovered camera")}
 
 # Opt-in CPU stage records; callers own draining this array.
-func _profile_effect_stage(stages:Dictionary,label:String,started:int)->int:
+func _profile_effect_stage(stage_list:Dictionary,label:String,started:int)->int:
 	var now:=Time.get_ticks_usec()
-	stages[label]=now-started
+	stage_list[label]=now-started
 	return now
 
-func _profile_effect_row(effect:Dictionary,operation:String,started:int,stages:Dictionary)->void:
+func _profile_effect_row(effect:Dictionary,operation:String,started:int,stage_list:Dictionary)->void:
 	var cost:=Time.get_ticks_usec()-started
 	if cost<=5000 and operation!="spawn":return
-	profile_rows.append({"frame":Engine.get_process_frames(),"operation":operation,"source_key":effect.get("root_key",""),"route":effect.get("route_id",""),"serial":effect.get("serial",-1),"age":effect.get("age",0.0),"usec":cost,"stages":stages})
+	profile_rows.append({"frame":Engine.get_process_frames(),"operation":operation,"source_key":effect.get("root_key",""),"route":effect.get("route_id",""),"serial":effect.get("serial",-1),"age":effect.get("age",0.0),"usec":cost,"stages":stage_list})

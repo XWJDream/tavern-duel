@@ -23,9 +23,9 @@ func setup(spec:Dictionary,assets,parent_root:Node3D,seed_value:int) -> void:
 func _verified_source_configuration(n:Dictionary,system:Dictionary) -> bool:
 	# This subclass adds Noise after base integration. It must never be used
 	# with collision or velocity multipliers requiring a different ordering.
-	for name in system:
-		var module=system[name]
-		if module is Dictionary and bool(module.get("enabled",false)) and name not in ["InitialModule","ShapeModule","EmissionModule","SizeModule","RotationModule","ColorModule","ClampVelocityModule","NoiseModule"]:return false
+	for key in system:
+		var module=system[key]
+		if module is Dictionary and bool(module.get("enabled",false)) and key not in ["InitialModule","ShapeModule","EmissionModule","SizeModule","RotationModule","ColorModule","ClampVelocityModule","NoiseModule"]:return false
 	if int(system.get("ShapeModule",{}).get("type",-1)) not in [0,10]:return false
 	if not bool(n.get("enabled",false)) or int(n.get("quality",-1))!=2:return false
 	if int(n.get("octaves",-1))!=2 or float(n.get("octaveMultiplier",-1.0))!=1.0 or float(n.get("octaveScale",-1.0))!=1.0:return false

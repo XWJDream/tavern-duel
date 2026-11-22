@@ -14,7 +14,7 @@ const DrawPrimitives = preload("res://scripts/presentation/draw_primitives.gd")
 const DrawResources = preload("res://scripts/presentation/draw_resources.gd")
 var draw_primitives := DrawPrimitives.new()
 var draw_resources := DrawResources.new()
-var _panel_styles: Dictionary:
+var panel_styles: Dictionary:
 	get: return draw_primitives.panel_styles
 var transient_effects = preload("res://scripts/presentation/transient_effects_view.gd").new()
 const W = 1600.0
@@ -123,7 +123,8 @@ var targeting_power = false
 var drag_start = Vector2.ZERO
 var drag_pos = Vector2.ZERO
 var drag_velocity = Vector2.ZERO
-var source_held_motion = preload("res://scripts/native_held_motion.gd").new()
+const HeldMotion = preload("res://scripts/native_held_motion.gd")
+var source_held_motion = HeldMotion.new()
 # Touch is an explicit input route, not desktop mouse emulation.
 var touch_input_active: bool:
 	get: return _ensure_input_router().touch_input_active
@@ -465,9 +466,9 @@ func _fail_native_loading(message:String):
 	push_error("Native loading failed: "+message)
 
 func _create_opening_presentation()->Node:
-	var opening=preload("res://scripts/native_opening_presentation.gd").new()
-	add_child(opening);opening.begin_setup(self)
-	return opening
+	var opening_state=preload("res://scripts/native_opening_presentation.gd").new()
+	add_child(opening_state);opening_state.begin_setup(self)
+	return opening_state
 
 func _advance_initial_loading(dt:float):
 	if not native_loading_error.is_empty():return
@@ -886,11 +887,11 @@ func _update_hand(dt):
 				c.angle = c.return_angle + sin(c.return_t * 65.0) * 0.035
 			else:
 				var t = clampf((c.return_t-hold)/0.43,0,1)
-				var ease = 1.0-pow(1.0-t,3)
-				c.pos = c.return_origin.lerp(p,ease) + Vector2(0,-sin(t*PI)*28)
-				c.angle = lerpf(c.return_angle,angle,ease)
-				c.scale = lerpf(c.return_scale,scale_to,ease)
-				c.lift = lerpf(45.0,0.0,ease)
+				var ease_amount = 1.0-pow(1.0-t,3)
+				c.pos = c.return_origin.lerp(p,ease_amount) + Vector2(0,-sin(t*PI)*28)
+				c.angle = lerpf(c.return_angle,angle,ease_amount)
+				c.scale = lerpf(c.return_scale,scale_to,ease_amount)
+				c.lift = lerpf(45.0,0.0,ease_amount)
 				if t >= 1.0:
 					c.returning=false;c.spring=Vector2.ZERO;_event("card_return_seated")
 			continue
@@ -911,9 +912,9 @@ func _update_hand(dt):
 				c.pos=show_pos; c.scale=1.23; c.angle=-0.13; c.lift=65
 			elif t<2.0:
 				var v=(t-1.50)/0.50
-				var ease=v*v*(3-2*v)
-				c.pos=show_pos.lerp(p,ease)+Vector2(-sin(v*PI)*85,-sin(v*PI)*55)
-				c.scale=lerpf(1.23,0.92,ease);c.angle=lerpf(-0.13,angle,ease);c.lift=lerpf(65,0,ease)
+				var ease_amount=v*v*(3-2*v)
+				c.pos=show_pos.lerp(p,ease_amount)+Vector2(-sin(v*PI)*85,-sin(v*PI)*55)
+				c.scale=lerpf(1.23,0.92,ease_amount);c.angle=lerpf(-0.13,angle,ease_amount);c.lift=lerpf(65,0,ease_amount)
 			else:
 				c.drawing=false; c.spring=Vector2.ZERO; _event("draw_seated")
 			continue
@@ -975,7 +976,7 @@ func _update_source_phone_hand(dt:float):
 				if not hit.is_empty():pose.position=hit.source_world
 			card.source_grab_age=float(card.get("source_grab_age",0.0))+dt
 			var start_scale:Vector3=card.get("source_phone_grab_scale",pose.scale)
-			pose.scale=Vector3(source_held_motion.source_scale_at(start_scale.x,card.source_grab_age),source_held_motion.source_scale_at(start_scale.y,card.source_grab_age),source_held_motion.source_scale_at(start_scale.z,card.source_grab_age))
+			pose.scale=Vector3(HeldMotion.source_scale_at(start_scale.x,card.source_grab_age),HeldMotion.source_scale_at(start_scale.y,card.source_grab_age),HeldMotion.source_scale_at(start_scale.z,card.source_grab_age))
 			if card.has("source_phone_rotator"):
 				var tilt:Vector2=card.source_phone_rotator.sample(pose.position,dt)
 				pose.rotation=card.source_phone_grab_rotation+Vector3(tilt.x,0,tilt.y)
@@ -1041,26 +1042,26 @@ func _unhandled_input(event: InputEvent):
 	# retains this entry point and uses the same signal adapters.
 	if _ensure_input_router().route_event(event):get_viewport().set_input_as_handled()
 
-func _on_pointer_pressed(position: Vector2, touch: bool):
-	if touch or not scripted_pointer: _update_screen_pointer(position)
+func _on_pointer_pressed(pos: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(pos)
 	_update_hover();_pointer_press()
 
-func _on_pointer_moved(position: Vector2, touch: bool):
-	if touch or not scripted_pointer: _update_screen_pointer(position)
+func _on_pointer_moved(pos: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(pos)
 	if touch:
-		_update_touch_hand_preview(position)
-		if mouse_down and pressed_card >= 0 and drag_index < 0 and _touch_card_grab_allowed(position):
+		_update_touch_hand_preview(pos)
+		if mouse_down and pressed_card >= 0 and drag_index < 0 and _touch_card_grab_allowed(pos):
 			_begin_card_drag(pressed_card)
 	elif mouse_down and pressed_card >= 0 and drag_index < 0 and input_router.mouse_drag_allowed(_gesture_pointer(),press_screen_pos):
 		_begin_card_drag(pressed_card)
 
-func _on_pointer_released(position: Vector2, touch: bool):
-	if touch or not scripted_pointer: _update_screen_pointer(position)
+func _on_pointer_released(pos: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(pos)
 	_pointer_release()
 	if touch: hover_card = -1;last_hover = -1;hover_unit = -1
 
-func _on_pointer_cancelled(position: Vector2, touch: bool):
-	if touch or not scripted_pointer: _update_screen_pointer(position)
+func _on_pointer_cancelled(pos: Vector2, touch: bool):
+	if touch or not scripted_pointer: _update_screen_pointer(pos)
 	if touch and flow != null: flow.visuals.button_pressed = false
 	cancel_interaction()
 	if touch: hover_card = -1;last_hover = -1;hover_unit = -1
@@ -1408,7 +1409,6 @@ func _is_aiming() -> bool:
 
 func _target_is_legal(t: Dictionary) -> bool:
 	if t.is_empty(): return false
-	var side=t.side if t.type=="hero" else t.unit.side
 	if t.type=="unit" and (t.unit.dead or t.unit.get("provisional",false)): return false
 	if interaction_state==Interaction.BATTLECRY_AIM: return not pending_battlecry.is_empty()
 	if interaction_state==Interaction.ATTACK_AIM: return legal_attack(unit_by_id(selected_unit),t)
@@ -1593,14 +1593,14 @@ func _resolve_target(pos):
 		# explicit cancel; retain card/mana and animate from its placed pose.
 		if _phone_hand_enabled() and native_phone_hand.hit_card(pos)>=0:
 			cancel_interaction();return
-		var t=target_at(pos,1)
-		if t.is_empty(): t=target_at(pos,0)
-		if t.is_empty():
+		var target=target_at(pos,1)
+		if target.is_empty(): target=target_at(pos,0)
+		if target.is_empty():
 			_reject_feedback(pos,"请选择战吼目标，或右键取消",pending_battlecry.pos);return
 		var pending=pending_battlecry.duplicate();pending_battlecry.clear()
 		_clear_selection(false,false,"commit")
-		if pending.has("unit"):_commit_battlecry_release(pending,t)
-		else:play_card(pending.index,pending.pos,pending.insertion,t)
+		if pending.has("unit"):_commit_battlecry_release(pending,target)
+		else:play_card(pending.index,pending.pos,pending.insertion,target)
 		return
 	_update_interaction()
 	var feedback=_target_feedback_at(pos)
@@ -1609,16 +1609,16 @@ func _resolve_target(pos):
 		_reject_feedback(feedback.pos,feedback.reason,origin)
 		if is_instance_valid(native_targeting):native_targeting.note_invalid_attempt(feedback.reason)
 		return
-	var t=feedback.target
+	var t_item=feedback.target
 	if targeting_power:
 		if power_used or mana<2 or busy:_clear_selection();return
 		_clear_selection(false,true,"commit")
 		_spend_mana(2);power_used=true;play_sound("mana")
-		_cast_projectile(POWER_POS,t,1,Color("ffb455"),false)
+		_cast_projectile(POWER_POS,t_item,1,false)
 		_log("火焰冲击","英雄技能 · 1 点伤害",Color("ffb455"));return
 	var u=unit_by_id(selected_unit)
 	_clear_selection(true,false,"commit")
-	if not u.is_empty(): attack(u,t)
+	if not u.is_empty(): attack(u,t_item)
 
 func unit_by_id(id):
 	for u in allies + enemies:
@@ -1736,7 +1736,7 @@ func _cast_dual_spell(key: String, target: Dictionary, side: int, source: Vector
 		var tw=_create_match_tween();tw.tween_interval(0.48);tw.tween_callback(resolve)
 		tw.tween_interval(0.35);tw.tween_callback(func():_history_complete(history_id);busy=false;_check_victory())
 
-func _cast_projectile(start, t, damage_amount, color, freezes):
+func _cast_projectile(start, t, damage_amount, freezes):
 	busy = true
 	var audio_key = "CS2_024" if freezes else "CS2_034"
 	var history_id=_history_begin_play(audio_key,0 if player_turn else 1,t)
@@ -1800,19 +1800,19 @@ func _resolve_battlecry(u: Dictionary, target: Dictionary, completed:Callable=Ca
 		busy=true
 		# The recovered source missile schedules its impact after Birth + flight.
 		# Keep HP, death and the play-history completion behind that exact event.
-		var owner={"id":-1}
+		var owner_node={"id":-1}
 		var impact=func():
 			_audio_resolution={"key":u.key,"scope":scope,"targets":[],"deaths":[]}
 			if _valid_character(target):
 				_damage(target,1);_event("battlecry_damage1")
 				_log(definitions[u.key].name,"战吼 · 造成1点伤害",GOLD);_clear_dead()
 			var observed_damage=_audio_resolution;_audio_resolution={}
-			native_combat.effect_player.retain_death_audio(owner.id,observed_damage.deaths)
+			native_combat.effect_player.retain_death_audio(owner_node.id,observed_damage.deaths)
 		var finish=func():
 			_finish_spell_scope(scope);busy=false
 			if completed.is_valid():completed.call()
 		var cancel=func():_finish_spell_scope(scope);busy=false
-		owner.id=native_combat.effect_player.play_archer(u,target,scope,impact,finish,cancel)
+		owner_node.id=native_combat.effect_player.play_archer(u,target,scope,impact,finish,cancel)
 		return
 	_audio_resolution = {"key":u.key,"scope":scope,"targets":[],"deaths":[]}
 	var observed_weapon_target = {"type":"hero","side":1-u.side,"pos":ENEMY_HERO if u.side==0 else PLAYER_HERO} if u.key=="EX1_066" and not effect_does_nothing else {}
@@ -1986,7 +1986,7 @@ func _ai_action():
 		"power":
 			_spend_mana(2,1);flow.enemy_power_used=true;play_sound("mana")
 			if hero_classes[1]=="WARLOCK":_use_life_tap_with_audio(1)
-			else:_cast_projectile(Vector2(948,196),{"type":"hero","side":0,"pos":PLAYER_HERO},1,Color("ffb455"),false)
+			else:_cast_projectile(Vector2(948,196),{"type":"hero","side":0,"pos":PLAYER_HERO},1,false)
 			ai_timer=1
 		"end_turn":
 			_begin_player_turn()
@@ -2135,7 +2135,7 @@ func unit_shadow_pose(unit: Dictionary) -> Dictionary:
 # Exactly twelve settled footprints, retained for CanvasItem command lifetimes.
 # Lift/scale animation and any other geometry stay on the original polygon path.
 var unit_shadow_mesh_enabled := true
-var _static_unit_shadow_meshes: Dictionary:
+var unit_shadow_meshes: Dictionary:
 	get: return card_geometry.unit_shadow_meshes
 func _unit_shadow_mesh_eligible(u: Dictionary,pose: Dictionary)->bool:
 	return ShadowRenderer.unit_mesh_eligible(u, pose, unit_shadow_mesh_enabled)
@@ -2148,7 +2148,7 @@ func _draw_projected_unit_shadow(u: Dictionary):
 
 # Only the five resting-hand layers are cached. Animated lift keeps the exact
 # polygon path; persistent mesh references outlive the CanvasItem draw commands.
-var _static_hand_shadow_meshes: Dictionary:
+var hand_shadow_meshes: Dictionary:
 	get: return card_geometry.hand_shadow_meshes
 func _static_hand_shadow_mesh(layer: int) -> ArrayMesh:
 	return card_geometry.hand_shadow_mesh(layer)
@@ -2237,15 +2237,15 @@ func _cancel_spell_audio_preview():
 
 func _take_spell_audio_scope(key: String,side: int=0) -> String:
 	if _audio_spell_preview.get("key","") == key:
-		var scope = str(_audio_spell_preview.scope)
+		var new_scope = str(_audio_spell_preview.scope)
 		_audio_spell_preview = {}
-		return scope
+		return new_scope
 	_cancel_spell_audio_preview()
-	var scope = _next_audio_scope("spell")
-	_audio_scope_sides[scope]=side
+	var scope_id = _next_audio_scope("spell")
+	_audio_scope_sides[scope_id]=side
 	# Non-pointer/AI execution still has the effect's Birth before Action.
-	_spell_audio(key,"precast",scope)
-	return scope
+	_spell_audio(key,"precast",scope_id)
+	return scope_id
 
 func _card_audio(card_id: String, event: String, context: Dictionary = {}):
 	if not sound_enabled: return
@@ -2427,17 +2427,17 @@ func _demo():
 	elif demo_step==14 and not busy:
 		pointer=Vector2(1120,780);demo_step=15
 
-func _event(name):
+func _event(node_name):
 	# Rule heal() has an explicit side/amount event after its presentation append.
 	# Bridge that presentation only, without editing the historical rules module.
-	if str(name).begins_with("heal_") and is_instance_valid(native_damage):
-		var bits: PackedStringArray=str(name).split("_")
+	if str(node_name).begins_with("heal_") and is_instance_valid(native_damage):
+		var bits: PackedStringArray=str(node_name).split("_")
 		if bits.size()==3:
 			var side: int=int(bits[1]);var amount: int=int(bits[2])
 			if amount>0:
 				if not floats.is_empty() and floats[-1].text=="+"+str(amount):floats.pop_back()
 				native_damage.record({"type":"hero","side":side,"pos":PLAYER_HERO if side==0 else ENEMY_HERO},-amount,int(health[side])-amount,int(health[side]),{"kind":"heal"})
-	event_trace.append({"time":snappedf(elapsed,0.001),"event":name,"frame":Engine.get_process_frames()})
+	event_trace.append({"time":snappedf(elapsed,0.001),"event":node_name,"frame":Engine.get_process_frames()})
 
 func _notification(what):
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:

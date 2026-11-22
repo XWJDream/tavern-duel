@@ -80,10 +80,10 @@ func run():
 	router.route_event(mouse)
 	assert(not router.pointer_down and events.back()[0] == &"release")
 	for keycode in [KEY_ESCAPE, KEY_SPACE, KEY_H, KEY_M, KEY_B, KEY_EQUAL, KEY_PLUS, KEY_KP_ADD, KEY_MINUS, KEY_KP_SUBTRACT, KEY_BRACKETLEFT, KEY_BRACKETRIGHT, KEY_R, KEY_F12]:
-		var key := InputEventKey.new()
-		key.pressed = true
-		key.keycode = keycode
-		assert(router.route_event(key))
+		var key_event := InputEventKey.new()
+		key_event.pressed = true
+		key_event.keycode = keycode
+		assert(router.route_event(key_event))
 	assert(shortcuts == [&"cancel", &"end_turn", &"help", &"toggle_sfx", &"toggle_music", &"music_up", &"music_up", &"music_up", &"music_down", &"music_down", &"sfx_down", &"sfx_up", &"restart", &"screenshot"])
 	var count := events.size()
 	router.blocked = true

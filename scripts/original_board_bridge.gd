@@ -68,8 +68,8 @@ func _cache_gate()->Dictionary:
  var renderer=game.native_card_renderer
  var controller=renderer.texture_cache_controller
  if not is_instance_valid(controller) or not controller.enabled or not controller.auto_bake:return {"ready":false,"reason":"card_cache_disabled"}
- var ready=card_cache_ready(renderer.cards,renderer.pending_freezes,controller.draw_pending,game.retired_native_renderers.size())
- return {"ready":ready,"cards":renderer.cards.size(),"pending_freezes":renderer.pending_freezes.size(),"retired_renderers":game.retired_native_renderers.size(),"draw_pending":controller.draw_pending,"reason":"ready" if ready else "waiting_for_completed_card_cache"}
+ var is_ready=card_cache_ready(renderer.cards,renderer.pending_freezes,controller.draw_pending,game.retired_native_renderers.size())
+ return {"ready":is_ready,"cards":renderer.cards.size(),"pending_freezes":renderer.pending_freezes.size(),"retired_renderers":game.retired_native_renderers.size(),"draw_pending":controller.draw_pending,"reason":"ready" if is_ready else "waiting_for_completed_card_cache"}
 func advance(dt,defer_particles:=false):
  if closed:return
  if waiting_for_cache:

@@ -150,9 +150,9 @@ func _advance_attack(entry: Dictionary):
 		if game.sound_enabled:get_node("/root/SoundManager").play_original_event("@attack","launch",{"scope_id":game._next_audio_scope("attack_launch"),"card_id":unit.key,"unit_id":unit.id})
 		if is_instance_valid(effect_player):effect_player.attack_launch(entry)
 	if age<float(entry.contact_time):
-		var t:=clampf((age-float(entry.launch_time))/float(controller.m_AllyInfo.m_MoveToTargetDuration),0.0,1.0)
-		unit.pos=entry.origin.lerp(entry.contact,t)
-		_source_attack_position(entry,false,t)
+		var target:=clampf((age-float(entry.launch_time))/float(controller.m_AllyInfo.m_MoveToTargetDuration),0.0,1.0)
+		unit.pos=entry.origin.lerp(entry.contact,target)
+		_source_attack_position(entry,false,target)
 		_pose(unit,"AllyInPlay_ReadyAttack",READY_SECONDS)
 		return
 	if not entry.hit:
@@ -164,9 +164,9 @@ func _advance_attack(entry: Dictionary):
 	var returning:=age-float(entry.contact_time)
 	# ZonePlay m_transitionTime=1, default iTween easeOutExpo. Source controller
 	# calls Zone.UpdateLayout; game-specific overrides are not recovered.
-	var t:=clampf(returning/1.0,0.0,1.0)
-	unit.pos=entry.contact.lerp(unit.target,1.0 if t>=1.0 else 1.0-pow(2.0,-10.0*t))
-	_source_attack_position(entry,true,1.0 if t>=1.0 else 1.0-pow(2.0,-10.0*t))
+	var t_item:=clampf(returning/1.0,0.0,1.0)
+	unit.pos=entry.contact.lerp(unit.target,1.0 if t_item>=1.0 else 1.0-pow(2.0,-10.0*t_item))
+	_source_attack_position(entry,true,1.0 if t_item>=1.0 else 1.0-pow(2.0,-10.0*t_item))
 	_pose(unit,"AllyInPlay_FinishAttack",returning)
 	if returning>=FINISH_CALLBACK and not entry.finished:
 		entry.finished=true;_emit(entry,"spell_finished",float(entry.contact_time)+FINISH_CALLBACK)

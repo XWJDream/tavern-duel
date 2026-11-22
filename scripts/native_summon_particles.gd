@@ -109,9 +109,9 @@ func _validate_used_fields() -> void:
 	if bool(emission.get("enabled", false)):
 		if int(emission.get("rateOverTime", {}).get("minMaxState", 0)) != 0: _unsupported("EmissionModule nonconstant rateOverTime")
 		if _curve_nonzero(emission.get("rateOverDistance", {})): _unsupported("EmissionModule.rateOverDistance")
-	for name in ["SizeModule", "RotationModule", "RotationBySpeedModule"]:
-		var module: Dictionary = raw.get(name, {})
-		if bool(module.get("enabled", false)) and bool(module.get("separateAxes", false)): _unsupported(name + ".separateAxes")
+	for node_name in ["SizeModule", "RotationModule", "RotationBySpeedModule"]:
+		var module: Dictionary = raw.get(node_name, {})
+		if bool(module.get("enabled", false)) and bool(module.get("separateAxes", false)): _unsupported(node_name + ".separateAxes")
 	var velocity: Dictionary = raw.get("VelocityModule", {})
 	if bool(velocity.get("enabled", false)):
 		for field in ["orbitalX", "orbitalY", "orbitalZ", "orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ", "radial"]:
@@ -289,10 +289,10 @@ func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3) -> voi
 	var phase := fposmod(maxf(0.0, at - start_delay), duration) / duration
 	var life := maxf(0.0, Curves.minmax(initial.get("startLifetime", {}), phase, rng.randf()))
 	if life <= 0.0: return
-	var rotation := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
-	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rotation *= -1.0
+	var rot := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
+	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rot *= -1.0
 	var speed := Curves.minmax(initial.get("startSpeed", {}), phase, rng.randf())
-	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rotation, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rotation}
+	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rot, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rot}
 	p.sim_velocity = p.velocity + _velocity_over_life(p, 0.0)
 	particles.append(p)
 	emitted_count += 1
@@ -354,18 +354,18 @@ func _integrate(p: Dictionary, state: Dictionary, dt: float) -> Dictionary:
 			if bool(limit.get("multiplyDragByParticleSize", false)): drag *= float(p.size)
 			if bool(limit.get("multiplyDragByParticleVelocity", false)): drag *= velocity.length()
 			velocity *= maxf(0.0, 1.0 - drag * dt)
-	var rotation: float = state.rotation
+	var rot: float = state.rotation
 	var rotation_module: Dictionary = raw.get("RotationModule", {})
-	if bool(rotation_module.get("enabled", false)): rotation += Curves.minmax(rotation_module.get("curve", {}), normalized, p.rotation_mix) * dt
+	if bool(rotation_module.get("enabled", false)): rot += Curves.minmax(rotation_module.get("curve", {}), normalized, p.rotation_mix) * dt
 	var by_speed: Dictionary = raw.get("RotationBySpeedModule", {})
 	if bool(by_speed.get("enabled", false)):
 		var speed_range: Dictionary = by_speed.get("range", {})
 		var span := float(speed_range.get("y", 1.0)) - float(speed_range.get("x", 0.0))
 		var speed_t := clampf((velocity.length() - float(speed_range.get("x", 0.0))) / maxf(span, EPSILON), 0.0, 1.0)
-		rotation += Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix) * dt
+		rot += Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix) * dt
 	var multiplier := 1.0
 	if bool(raw.get("VelocityModule", {}).get("enabled", false)): multiplier = Curves.minmax(raw.VelocityModule.get("speedModifier", {"scalar": 1.0}), normalized, p.velocity_mix.x)
-	return {"age": float(state.age) + dt, "position": state.position + velocity * multiplier * dt, "velocity": velocity, "rotation": rotation}
+	return {"age": float(state.age) + dt, "position": state.position + velocity * multiplier * dt, "velocity": velocity, "rotation": rot}
 
 func _particle_state(p: Dictionary, age: float) -> Dictionary:
 	if age + EPSILON < float(p.sim_age):
@@ -408,7 +408,7 @@ func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
 			var row := int(uv_module.get("rowIndex", 0))
 			if int(uv_module.get("rowMode", 0)) == 1: row = mini(rows - 1, int(p.row_mix * rows))
 			tile += clampi(row, 0, rows - 1) * cols
-	var origin := Vector2(tile % cols, int(tile / cols)) / Vector2(cols, rows)
+	var origin := Vector2(tile % cols, int(tile / float(cols))) / Vector2(cols, rows)
 	var corners: Array = []
 	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
 		if float(p.flip_u) < float(uv_module.get("flipU", 0.0)): corner.x = 1.0 - corner.x
@@ -528,10 +528,10 @@ func _seek_impl(seconds: float, submit_geometry: bool) -> void:
 			var projected := velocity - view_normal * velocity.dot(view_normal)
 			if projected.length_squared() > EPSILON: up = projected.normalized(); right = up.cross(view_normal).normalized()
 			scale_y = scale_y * float(source_renderer.get("m_LengthScale", 1.0)) + velocity.length() * float(source_renderer.get("m_VelocityScale", 0.0)) / maxf(absf(size), EPSILON)
-		var rotation: float = state.rotation
+		var rot: float = state.rotation
 		# Stretched particles follow velocity when the source renderer requests it.
 		if mode != 1 or not bool(source_renderer.get("m_RotateWithStretchDirection", true)):
-			right = right.rotated(normal, rotation); up = up.rotated(normal, rotation)
+			right = right.rotated(normal, rot); up = up.rotated(normal, rot)
 		var x := right * size * scale_x * 0.5
 		var y := up * size * scale_y * 0.5
 		vertices.append(center + (-x + y))
@@ -577,7 +577,7 @@ func _prepare_constant_steps() -> void:
 	if not constant_step_enabled or get_script().get_base_script() != null: return
 	var velocity: Dictionary = raw.get("VelocityModule", {})
 	var limit: Dictionary = raw.get("ClampVelocityModule", {})
-	var rotation: Dictionary = raw.get("RotationModule", {})
+	var rot: Dictionary = raw.get("RotationModule", {})
 	if bool(raw.get("RotationBySpeedModule", {}).get("enabled", false)): return
 	var parameters: Array = []
 	if bool(velocity.get("enabled", false)):
@@ -587,7 +587,7 @@ func _prepare_constant_steps() -> void:
 		var drag: Dictionary = limit.get("drag", {})
 		if int(drag.get("minMaxState", 0)) != 0 or Curves.number(drag.get("scalar", 0.0)) != 0.0: return
 		parameters.append(limit.get("magnitude", {}))
-	if bool(rotation.get("enabled", false)): parameters.append(rotation.get("curve", {}))
+	if bool(rot.get("enabled", false)): parameters.append(rot.get("curve", {}))
 	for curve in parameters:
 		if int(curve.get("minMaxState", 0)) not in [0, 3]: return
 		if not is_finite(Curves.number(curve.get("scalar", 0.0))) or not is_finite(Curves.number(curve.get("minScalar", curve.get("scalar", 0.0)))): return
@@ -598,8 +598,8 @@ func _advance_constant_steps(p: Dictionary, state: Dictionary, until: float) -> 
 	var age: float = state.age
 	if age + STEP > until + EPSILON: return state
 	var velocity: Vector3 = state.velocity
-	var position: Vector3 = state.position
-	var rotation: float = state.rotation
+	var pos: Vector3 = state.position
+	var rot: float = state.rotation
 	var additive := _velocity_over_life(p, 0.0)
 	# Keep the original subtraction/addition even for constant additive velocity.
 	var additive_delta := additive - additive
@@ -616,10 +616,10 @@ func _advance_constant_steps(p: Dictionary, state: Dictionary, until: float) -> 
 		if limited:
 			var speed := velocity.length()
 			if speed > cap: velocity *= lerpf(speed, cap, _constant_limit_amount) / speed
-		if rotates: rotation += rotation_step
-		position = position + velocity * multiplier * STEP
+		if rotates: rot += rotation_step
+		pos = pos + velocity * multiplier * STEP
 		age = age + STEP
-	return {"age": age, "position": position, "velocity": velocity, "rotation": rotation}
+	return {"age": age, "position": pos, "velocity": velocity, "rotation": rot}
 
 # Per-seek snapshot only: runtime edits take effect on the next sample. Subclasses
 # retain the original callback path because their callbacks may mutate raw data.
@@ -655,20 +655,20 @@ func _constant_fraction(p: Dictionary, state: Dictionary, dt: float) -> Dictiona
 		var cap := maxf(0.0, Curves.minmax(limit.get("magnitude", {}), 0.0, p.limit_mix))
 		var speed := velocity.length()
 		if speed > cap: velocity *= lerpf(speed, cap, amount) / speed
-	var rotation: float = state.rotation
+	var rot: float = state.rotation
 	var rotation_module: Dictionary = raw.get("RotationModule", {})
-	if bool(rotation_module.get("enabled", false)): rotation += Curves.minmax(rotation_module.get("curve", {}), 0.0, p.rotation_mix) * dt
+	if bool(rotation_module.get("enabled", false)): rot += Curves.minmax(rotation_module.get("curve", {}), 0.0, p.rotation_mix) * dt
 	var multiplier := 1.0
 	var module: Dictionary = raw.get("VelocityModule", {})
 	if bool(module.get("enabled", false)): multiplier = Curves.minmax(module.get("speedModifier", {"scalar": 1.0}), 0.0, p.velocity_mix.x)
-	return {"age": float(state.age) + dt, "position": state.position + velocity * multiplier * dt, "velocity": velocity, "rotation": rotation}
+	return {"age": float(state.age) + dt, "position": state.position + velocity * multiplier * dt, "velocity": velocity, "rotation": rot}
 
 func _plan_advance(p:Dictionary,state:Dictionary,until:float)->Dictionary:
 	var age:float=state.age
 	if age+STEP>until+EPSILON:return state
 	var velocity:Vector3=state.velocity
-	var position:Vector3=state.position
-	var rotation:float=state.rotation
+	var pos:Vector3=state.position
+	var rot:float=state.rotation
 	var additive:Vector3=_constant_plan.velocity(p,compatibility_basis)
 	var additive_delta:=additive-additive
 	var multiplier:float=_constant_plan.scalar(3,p.velocity_mix.x) if _constant_plan.velocity_enabled else 1.0
@@ -681,10 +681,10 @@ func _plan_advance(p:Dictionary,state:Dictionary,until:float)->Dictionary:
 		if limited:
 			var speed:=velocity.length()
 			if speed>cap:velocity*=lerpf(speed,cap,_constant_limit_amount)/speed
-		if rotates:rotation+=rotation_step
-		position=position+velocity*multiplier*STEP
+		if rotates:rot+=rotation_step
+		pos=pos+velocity*multiplier*STEP
 		age=age+STEP
-	return {"age":age,"position":position,"velocity":velocity,"rotation":rotation}
+	return {"age":age,"position":pos,"velocity":velocity,"rotation":rot}
 func _plan_fraction(p:Dictionary,state:Dictionary,dt:float)->Dictionary:
 	var velocity:Vector3=state.velocity
 	var additive:Vector3=_constant_plan.velocity(p,compatibility_basis)
@@ -694,11 +694,11 @@ func _plan_fraction(p:Dictionary,state:Dictionary,dt:float)->Dictionary:
 		var cap:=maxf(0.0,_constant_plan.scalar(4,p.limit_mix))
 		var speed:=velocity.length()
 		if speed>cap:velocity*=lerpf(speed,cap,amount)/speed
-	var rotation:float=state.rotation
-	if _constant_plan.rotates:rotation+=_constant_plan.scalar(5,p.rotation_mix)*dt
+	var rot:float=state.rotation
+	if _constant_plan.rotates:rot+=_constant_plan.scalar(5,p.rotation_mix)*dt
 	var multiplier:=1.0
 	if _constant_plan.velocity_enabled:multiplier=_constant_plan.scalar(3,p.velocity_mix.x)
-	return {"age":float(state.age)+dt,"position":state.position+velocity*multiplier*dt,"velocity":velocity,"rotation":rotation}
+	return {"age":float(state.age)+dt,"position":state.position+velocity*multiplier*dt,"velocity":velocity,"rotation":rot}
 
 func _exit_tree()->void:
 	if _resident!=null:_resident.close();_resident=null

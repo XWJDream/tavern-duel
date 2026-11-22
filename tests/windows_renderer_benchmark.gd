@@ -35,7 +35,7 @@ func collect_viewports(node:Node,output:Array):
 func stats(values:Array)->Dictionary:
  values.sort()
  if values.is_empty():return {"count":0}
- return {"count":values.size(),"mean":values.reduce(func(a,b):return a+b,0.0)/values.size(),"p50":values[values.size()/2],"p95":values[int(values.size()*.95)],"p99":values[int(values.size()*.99)],"max":values[-1]}
+ return {"count":values.size(),"mean":values.reduce(func(a,b):return a+b,0.0)/values.size(),"p50":values[values.size() >> 1],"p95":values[int(values.size()*.95)],"p99":values[int(values.size()*.99)],"max":values[-1]}
 func measure(label:String,count:int,action:Callable):
  CombatParticles.setup_rows.clear()
  preload("res://scripts/native_archer_skin.gd").setup_rows.clear()

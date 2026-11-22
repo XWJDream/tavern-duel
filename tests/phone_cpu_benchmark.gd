@@ -7,7 +7,7 @@ func measure(label:String,action:Callable,count:int=200):
   var start=Time.get_ticks_usec();action.call();samples.append(Time.get_ticks_usec()-start)
  samples.sort();var total=0.0
  for t in samples:total+=t
- print("PERF ",label," mean_us=",total/count," p50_us=",samples[count/2]," p95_us=",samples[int(count*.95)])
+ print("PERF ",label," mean_us=",total/count," p50_us=",samples[count >> 1]," p95_us=",samples[int(count*.95)])
 func run():
  preload("res://scripts/source_board_camera_policy.gd").qa_phone_platform=true
  var game=load("res://main.tscn").instantiate();root.add_child(game);await process_frame

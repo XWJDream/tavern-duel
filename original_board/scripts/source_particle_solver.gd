@@ -252,9 +252,9 @@ func _validate_used_fields() -> void:
 	if bool(emission.get("enabled", false)):
 		if int(emission.get("rateOverTime", {}).get("minMaxState", 0)) != 0: compatibility_notes.append("curve rateOverTime integrated at 1/120 sec with fractional emission carry")
 		if _curve_nonzero(emission.get("rateOverDistance", {})): _unsupported("EmissionModule.rateOverDistance")
-	for name in ["SizeModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]:
-		var module: Dictionary = raw.get(name, {})
-		if bool(module.get("enabled", false)) and bool(module.get("separateAxes", false)): _unsupported(name + ".separateAxes")
+	for node_name in ["SizeModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]:
+		var module: Dictionary = raw.get(node_name, {})
+		if bool(module.get("enabled", false)) and bool(module.get("separateAxes", false)): _unsupported(node_name + ".separateAxes")
 	var velocity: Dictionary = raw.get("VelocityModule", {})
 	if bool(velocity.get("enabled", false)):
 		for field in ["orbitalX", "orbitalY", "orbitalZ", "orbitalOffsetX", "orbitalOffsetY", "orbitalOffsetZ", "radial"]:
@@ -427,12 +427,12 @@ func _emitter_transform() -> Transform3D:
 func _emitter_scale() -> Vector3:
 	return source_node.scale if is_instance_valid(source_node) else last_local_scale
 
-func _rotation_decomposable(basis: Basis) -> bool:
+func _rotation_decomposable(basis_local: Basis) -> bool:
 	# Test normalized orthogonality, not absolute determinant: tiny but valid
 	# uniformly scaled transforms must retain the normal rotation interpolation.
-	if basis.determinant() < 0.0:return false
-	if basis.x.length_squared()==0.0 or basis.y.length_squared()==0.0 or basis.z.length_squared()==0.0:return false
-	var x:=basis.x.normalized();var y:=basis.y.normalized();var z:=basis.z.normalized()
+	if basis_local.determinant() < 0.0:return false
+	if basis_local.x.length_squared()==0.0 or basis_local.y.length_squared()==0.0 or basis_local.z.length_squared()==0.0:return false
+	var x:=basis_local.x.normalized();var y:=basis_local.y.normalized();var z:=basis_local.z.normalized()
 	return absf(x.dot(y))<0.00001 and absf(x.dot(z))<0.00001 and absf(y.dot(z))<0.00001
 
 func _birth_frame(at: float, now: float, current: Transform3D) -> Transform3D:
@@ -575,10 +575,10 @@ func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3) -> voi
 	var phase := fposmod(maxf(0.0, at - start_delay), duration) / duration
 	var life := maxf(0.0, Curves.minmax(initial.get("startLifetime", {}), phase, rng.randf()))
 	if life <= 0.0: return
-	var rotation := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
-	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rotation *= -1.0
+	var rot := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
+	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rot *= -1.0
 	var speed := Curves.minmax(initial.get("startSpeed", {}), phase, rng.randf())
-	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rotation, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rotation}
+	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rot, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rot}
 	p.force_mix = Vector3(rng.randf(), rng.randf(), rng.randf())
 	p.gravity_mix = rng.randf()
 	p.inherit_mix = rng.randf()
@@ -659,15 +659,15 @@ func _integrate_step(p: Dictionary, state: Dictionary, dt: float, reuse_state: b
 			if bool(limit.get("multiplyDragByParticleSize", false)): drag *= float(p.size)
 			if bool(limit.get("multiplyDragByParticleVelocity", false)): drag *= velocity.length()
 			velocity *= maxf(0.0, 1.0 - drag * dt)
-	var rotation: float = state.rotation
+	var rot: float = state.rotation
 	var rotation_module: Dictionary = raw.get("RotationModule", {})
-	if bool(rotation_module.get("enabled", false)): rotation += Curves.minmax(rotation_module.get("curve", {}), normalized, p.rotation_mix) * dt
+	if bool(rotation_module.get("enabled", false)): rot += Curves.minmax(rotation_module.get("curve", {}), normalized, p.rotation_mix) * dt
 	var by_speed: Dictionary = raw.get("RotationBySpeedModule", {})
 	if bool(by_speed.get("enabled", false)):
 		var speed_range: Dictionary = by_speed.get("range", {})
 		var span := float(speed_range.get("y", 1.0)) - float(speed_range.get("x", 0.0))
 		var speed_t := clampf((velocity.length() - float(speed_range.get("x", 0.0))) / maxf(span, EPSILON), 0.0, 1.0)
-		rotation += Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix) * dt
+		rot += Curves.minmax(by_speed.get("curve", {}), speed_t, p.rotation_mix) * dt
 	var multiplier := 1.0
 	if bool(raw.get("VelocityModule", {}).get("enabled", false)): multiplier = Curves.minmax(raw.VelocityModule.get("speedModifier", {"scalar": 1.0}), normalized, p.velocity_mix.x)
 	var render_velocity := (velocity + _spatial_velocity(p, state.position, normalized)) * multiplier
@@ -677,9 +677,9 @@ func _integrate_step(p: Dictionary, state: Dictionary, dt: float, reuse_state: b
 		var next_position: Vector3 = state.position + render_velocity * dt
 		state.age = float(state.age) + dt
 		state.position = next_position; state.velocity = velocity
-		state.render_velocity = render_velocity; state.rotation = rotation
+		state.render_velocity = render_velocity; state.rotation = rot
 		return state
-	var next: Dictionary = {"age": float(state.age) + dt, "position": state.position + render_velocity * dt, "velocity": velocity, "render_velocity": render_velocity, "rotation": rotation, "kill_age": state.get("kill_age", INF), "collision_loss": state.get("collision_loss", 0.0), "collision_hits": state.get("collision_hits", 0)}
+	var next: Dictionary = {"age": float(state.age) + dt, "position": state.position + render_velocity * dt, "velocity": velocity, "render_velocity": render_velocity, "rotation": rot, "kill_age": state.get("kill_age", INF), "collision_loss": state.get("collision_loss", 0.0), "collision_hits": state.get("collision_hits", 0)}
 	return _resolve_collisions(p, state, next, normalized)
 
 func _can_constant_step() -> bool:
@@ -723,8 +723,8 @@ func _constant_step_state(p: Dictionary, state: Dictionary, until: float) -> Dic
 	var age: float = state.age
 	if age + STEP > until + EPSILON: return state
 	var velocity: Vector3 = state.velocity
-	var position: Vector3 = state.position
-	var rotation: float = state.rotation
+	var pos: Vector3 = state.position
+	var rot: float = state.rotation
 	var force: Dictionary = raw.get("ForceModule", {})
 	var random_force: bool = bool(force.get("enabled", false)) and bool(force.get("randomizePerFrame", false))
 	var acceleration_step: Vector3 = Vector3.ZERO if random_force else _acceleration(p, 0.0, 0) * STEP
@@ -756,12 +756,12 @@ func _constant_step_state(p: Dictionary, state: Dictionary, until: float) -> Dic
 		if limited:
 			var speed: float = velocity.length()
 			if speed > limit_cap: velocity *= lerpf(speed, limit_cap, limit_amount) / speed
-		if rotates: rotation += rotation_step
+		if rotates: rot += rotation_step
 		render_velocity = (velocity + Vector3.ZERO) * multiplier if velocity_enabled else velocity
-		position += render_velocity * STEP
+		pos += render_velocity * STEP
 		age += STEP
-	state.age = age; state.position = position; state.velocity = velocity
-	state.render_velocity = render_velocity; state.rotation = rotation
+	state.age = age; state.position = pos; state.velocity = velocity
+	state.render_velocity = render_velocity; state.rotation = rot
 	return state
 
 func _zero_constant_components(module: Dictionary, fields: Array) -> bool:
@@ -822,7 +822,7 @@ func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
 			var row := int(uv_module.get("rowIndex", 0))
 			if int(uv_module.get("rowMode", 0)) == 1: row = mini(rows - 1, int(p.row_mix * rows))
 			tile += clampi(row, 0, rows - 1) * cols
-	var origin := Vector2(tile % cols, int(tile / cols)) / Vector2(cols, rows)
+	var origin := Vector2(tile % cols, int(tile / float(cols))) / Vector2(cols, rows)
 	var corners: Array = []
 	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
 		if float(p.flip_u) < float(uv_module.get("flipU", 0.0)): corner.x = 1.0 - corner.x
@@ -1060,10 +1060,10 @@ func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3) -> void:
 			var projected := velocity - view_normal * velocity.dot(view_normal)
 			if projected.length_squared() > EPSILON: up = projected.normalized(); right = up.cross(view_normal).normalized()
 			scale_y = scale_y * (frame_length_scale if frame_draw_snapshot else float(source_renderer.get("m_LengthScale", 1.0))) + velocity.length() * (frame_velocity_scale if frame_draw_snapshot else float(source_renderer.get("m_VelocityScale", 0.0))) / maxf(absf(size), EPSILON)
-		var rotation: float = state.rotation
+		var rot: float = state.rotation
 		# Stretched particles follow velocity when the source renderer requests it.
 		if mode != 1 or not (frame_rotate_stretch if frame_draw_snapshot else bool(source_renderer.get("m_RotateWithStretchDirection", true))):
-			var rotation_basis := Basis(normal, rotation)
+			var rotation_basis := Basis(normal, rot)
 			right = rotation_basis * right
 			up = rotation_basis * up
 		var x := right * size * scale_x * 0.5
@@ -1137,17 +1137,17 @@ func _screen_size_scale(center: Vector3, x: Vector3, y: Vector3, camera: Camera3
 	var maximum := maxf(minimum, float(source_renderer.get("m_MaxParticleSize", INF)))
 	var target := clampf(fraction, minimum, maximum)
 	if is_equal_approx(target, fraction): return 1.0
-	var scale := target / fraction
+	var scl := target / fraction
 	# Camera-facing quads have constant depth and are exactly linear. For
 	# tilted billboards refine the same bound using the camera projection.
 	if absf(camera.global_basis.z.dot(x)) + absf(camera.global_basis.z.dot(y)) > EPSILON:
-		var low := 0.0; var high := maxf(1.0, scale * 2.0)
+		var low := 0.0; var high := maxf(1.0, scl * 2.0)
 		for iteration in range(18):
 			var middle := (low + high) * 0.5
 			if _projected_particle_fraction(center, x * middle, y * middle, camera) > target: high = middle
 			else: low = middle
-		scale = (low + high) * 0.5
-	return scale
+		scl = (low + high) * 0.5
+	return scl
 
 func get_audit() -> Dictionary:
 	return {"source_key": source_key, "original_count": emitted_count, "live_count": live_count, "elapsed": elapsed_seconds, "active": active, "runtime_emission_rate":runtime_emission_rate,"constant_source_rate":constant_source_rate,"constant_rate_carry":constant_rate_carry,"source_sort_mode":source_sort_mode,"emission_enabled": raw.get("EmissionModule", {}).get("enabled", false), "stop_seconds": _from_sim_time(stop_time) if is_finite(stop_time) else -1.0, "start_delay": start_delay, "simulation_space": raw.get("moveWithTransform", 0), "scaling_mode": raw.get("scalingMode", 0), "shape_type": raw.get("ShapeModule", {}).get("type"), "shape_mesh_key": shape_mesh_key, "source_mesh_triangles": mesh_triangles.size(), "source_mesh_vertices": shape_mesh_vertices.size(), "renderer_mesh_key": renderer_mesh_key, "renderer_mesh_surfaces": source_render_mesh.get_surface_count() if source_render_mesh != null else 0, "render_mode": source_renderer.get("m_RenderMode"), "enabled_modules": enabled_modules.duplicate(), "source_fields_supported": unsupported.is_empty(), "original_modules": false, "compatibility_notes": compatibility_notes.duplicate(), "collision_planes": collision_planes.size(), "collision_count": collision_count, "null_collision_planes": null_collision_planes, "null_subemitters": null_subemitters, "playback_speed": playback_speed, "warmup_seconds": warmup_seconds, "subemitter_templates": subemitter_templates.size(), "subemitter_emitted": subemitter_emitted, "death_events": death_events, "screen_size_clamped": screen_size_clamped, "screen_size_metric": "max(projected quad width / viewport width, projected quad height / viewport height); Godot compatibility, not recovered Unity raster metric", "subemitter_audits": _subemitter_audits(), "scene_gravity_verified": source_gravity_verified, "unsupported": unsupported.duplicate(), "dropped_at_capacity": dropped_at_capacity, "source_destroyed": source_destroyed, "solver": "Godot compatibility: fixed 1/120 force/gravity/velocity/limit/rotation/plane-collision integration; source curves and module enable flags", "birth_transform_sampling": "source emitter transforms interpolated between seek calls; not native Unity frame scheduling", "renderer_compatibility": "source billboard/horizontal/stretch modes; Godot camera, triangle rasterization, and screen-size clamp are not Unity-native", "rng": "instance-local Godot PCG; not Unity RNG; never game.rng", "native_pixel_equivalence": false}
@@ -1199,8 +1199,8 @@ func _load_collision_planes(spec: Dictionary, assets, parent_root: Node3D) -> vo
 			null_collision_planes += 1
 			continue
 		var key: String = spec.system.get("refs", {}).get(".CollisionModule.m_Planes[%d]" % index, "")
-		var tr: Dictionary = assets.objects.get(key, {})
-		var go: String = tr.get("refs", {}).get(".m_GameObject", "")
+		var xform: Dictionary = assets.objects.get(key, {})
+		var go: String = xform.get("refs", {}).get(".m_GameObject", "")
 		var plane_node := _source_node_by_key(parent_root, go)
 		if plane_node == null: _unsupported("missing collision plane transform " + key)
 		else: collision_planes.append(plane_node)
@@ -1388,16 +1388,16 @@ func _update_subemitters(now: float) -> void:
 				parent.sub_cursors[index] += 1
 	events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 	for event in events:
-		var position := _position(event.parent, float(event.age))
+		var pos := _position(event.parent, float(event.age))
 		var wall := _from_sim_time(float(event.at))
 		if int(event.template.type) == 2:
 			death_events += 1
-			subemitter_emitted += int(event.template.solver.emit_death_from_parent(position, wall))
+			subemitter_emitted += int(event.template.solver.emit_death_from_parent(pos, wall))
 		else:
-			subemitter_emitted += int(event.template.solver.emit_from_parent(position, wall))
+			subemitter_emitted += int(event.template.solver.emit_from_parent(pos, wall))
 	for template in subemitter_templates: template.solver.seek(elapsed_seconds)
 
-func emit_death_from_parent(position: Vector3, wall_seconds: float) -> int:
+func emit_death_from_parent(pos: Vector3, wall_seconds: float) -> int:
 	# Event-only subemitters never Play(): the serialized loop flag must not
 	# create autonomous bursts. Child curves, shape, capacity and recursively
 	# configured subemitters still run in their own solver/source scope.
@@ -1409,10 +1409,10 @@ func emit_death_from_parent(position: Vector3, wall_seconds: float) -> int:
 		var probability := clampf(float(burst.get("probability", 1.0)), 0.0, 1.0)
 		if probability <= 0.0 or death_rng.randf() >= probability: continue
 		var requested := maxi(0, int(Curves.minmax(burst.get("countCurve", {}), 0.0, death_rng.randf())))
-		count += emit_from_parent(position, wall_seconds, requested)
+		count += emit_from_parent(pos, wall_seconds, requested)
 	return count
 
-func emit_from_parent(position: Vector3, wall_seconds: float, count: int = 1) -> int:
+func emit_from_parent(pos: Vector3, wall_seconds: float, count: int = 1) -> int:
 	if source_destroyed or not is_instance_valid(source_node): return 0
 	var at := _to_sim_time(wall_seconds)
 	var living := 0
@@ -1421,7 +1421,7 @@ func emit_from_parent(position: Vector3, wall_seconds: float, count: int = 1) ->
 	var maximum := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
 	var source_frame := _emitter_transform()
 	var emission_frame := source_frame
-	emission_frame.origin = position
+	emission_frame.origin = pos
 	var emitted := 0
 	# A burst is synchronous: count existing live particles once, then update
 	# the count only after successful spawns. This retains capacity, zero-life
@@ -1495,7 +1495,7 @@ func _prepare_worker_states(now: float) -> void:
 	for task in tasks: WorkerThreadPool.wait_for_task_completion(task)
 	for ordinal in range(indices.size()):
 		var job = jobs[ordinal % count]
-		var slot: int = ordinal / count
+		var slot: int = int(ordinal / float(count))
 		var index: int = indices[ordinal]
 		var original: Dictionary = particles[index]
 		var computed: Dictionary = job.particles[slot]

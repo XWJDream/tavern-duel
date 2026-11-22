@@ -1,6 +1,9 @@
 class_name NativeCardRenderer
 extends Node
 signal card_texture_ready(key: String, texture: Texture2D, owner_renderer: Node)
+## The cache asks the owning renderer to publish; the declaring class owns the emit.
+func notify_card_texture_ready(key: String, texture: Texture2D) -> void:
+	card_texture_ready.emit(key, texture, self)
 var texture_cache_controller: Node
 # Original hierarchy/geometry/UV and locale font mapping. Godot rasterization is
 # an explicit compatibility implementation, not an original Unity runtime.
@@ -89,8 +92,11 @@ func _audit_text(key,text,f):
 			if not missing_glyphs.has(missing):missing_glyphs.append(missing)
 func get_audit():
 	var info={}
-	for key in cards:info[key]={'cost':cards[key].cost,'title_size':cards[key].title_size,'description_size':cards[key].description_size,'frame':cards[key].frame,'race':cards[key].race,'visual_binding':cards[key].get('visual_binding',{}),'whole_card_source_alpha':cards[key].has('card_blend_targets'),'title_equations':cards[key].get('title_equations',{}),'race_equations':cards[key].get('race_equations',{}),'description_equations':cards[key].get('description_equations',{}),'number_equations':cards[key].get('number_equations',{}),'frozen':true if cards[key].viewport.render_target_update_mode==SubViewport.UPDATE_DISABLED else null,'update_mode':cards[key].viewport.render_target_update_mode,'update_mode_name':['DISABLED','ONCE','WHEN_VISIBLE','WHEN_PARENT_VISIBLE','ALWAYS'][int(cards[key].viewport.render_target_update_mode)],'pending_redraw':pending_freezes.has(cards[key].viewport.get_instance_id()),'freeze_observation':'ONCE consumption not proven by property getter; null is unknown, not running'}
+	for key in cards:info[key]={'cost':cards[key].cost,'title_size':cards[key].title_size,'description_size':cards[key].description_size,'frame':cards[key].frame,'race':cards[key].race,'visual_binding':cards[key].get('visual_binding',{}),'whole_card_source_alpha':cards[key].has('card_blend_targets'),'title_equations':cards[key].get('title_equations',{}),'race_equations':cards[key].get('race_equations',{}),'description_equations':cards[key].get('description_equations',{}),'number_equations':cards[key].get('number_equations',{}),'frozen':_frozen_flag(cards[key]),'update_mode':cards[key].viewport.render_target_update_mode,'update_mode_name':['DISABLED','ONCE','WHEN_VISIBLE','WHEN_PARENT_VISIBLE','ALWAYS'][int(cards[key].viewport.render_target_update_mode)],'pending_redraw':pending_freezes.has(cards[key].viewport.get_instance_id()),'freeze_observation':'ONCE consumption not proven by property getter; null is unknown, not running'}
 	return {'card_count':cards.size(),'cards':info,'missing_glyphs':missing_glyphs.duplicate(),'unresolved_frames':unresolved_frames.duplicate(),'compatibility_fallbacks':compatibility_fallbacks.duplicate(),'native_mesh':true,'native_title_rtt':true,'godot_text_rasterization':true,'texture_cache':texture_cache_controller.get_audit() if is_instance_valid(texture_cache_controller) else {}}.duplicate(true)
+func _frozen_flag(card) -> Variant:
+	if card.viewport.render_target_update_mode==SubViewport.UPDATE_DISABLED:return true
+	return null
 func _geometry(d,flipped_surfaces=[]):
 	var cache_key=d.key+str(flipped_surfaces)
 	if geometry_cache.has(cache_key):return geometry_cache[cache_key]
@@ -911,15 +917,15 @@ func set_world_power_exhausted(state: Dictionary, exhausted: bool, animate: bool
 	var path: String=BASE+"power_source_clips.json"
 	if not FileAccess.file_exists(path):return false
 	if not state.has("power_source_clips"):state.power_source_clips=JSON.parse_string(FileAccess.get_file_as_string(path))
-	var name: String="HeroPower_Used_phone" if exhausted else "HeroPower_Restore_phone"
-	if not state.power_source_clips.has(name):return false
-	var record: Dictionary=state.power_source_clips[name]
+	var clip_name: String="HeroPower_Used_phone" if exhausted else "HeroPower_Restore_phone"
+	if not state.power_source_clips.has(clip_name):return false
+	var record: Dictionary=state.power_source_clips[clip_name]
 	var length: float=0.0
 	for kind in ["m_PositionCurves","m_RotationCurves","m_ScaleCurves"]:
 		for track in record.data.get(kind,[]):
 			for point in track.curve.get("m_Curve",[]):length=maxf(length,float(point.time))
 	state.power_exhausted=exhausted
-	state.power_animation={"name":name,"source_key":record.source_key,"length":length,"time":0.0 if animate else length,"playing":animate}
+	state.power_animation={"name":clip_name,"source_key":record.source_key,"length":length,"time":0.0 if animate else length,"playing":animate}
 	_sample_world_power_animation(state)
 	return true
 

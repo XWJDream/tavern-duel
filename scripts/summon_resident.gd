@@ -164,7 +164,7 @@ func _dispatch(spawn:PackedByteArray,offset:int,display:PackedByteArray,global:P
    if begin>=0 and end>=begin:
     gpu_lock.lock();gpu_stats.nanoseconds=int(gpu_stats.get("nanoseconds",0))+end-begin;gpu_stats.samples=int(gpu_stats.get("samples",0))+1;gpu_lock.unlock()
   rd.capture_timestamp("resident_begin_"+str(get_instance_id()))
- var list=rd.compute_list_begin();rd.compute_list_bind_compute_pipeline(list,pipeline);rd.compute_list_bind_uniform_set(list,uniform,0);rd.compute_list_dispatch(list,(count+63)/64,1,1);rd.compute_list_end()
+ var list=rd.compute_list_begin();rd.compute_list_bind_compute_pipeline(list,pipeline);rd.compute_list_bind_uniform_set(list,uniform,0);rd.compute_list_dispatch(list,ceili(count / 64.0),1,1);rd.compute_list_end()
  if profile_gpu:rd.capture_timestamp("resident_end_"+str(get_instance_id()))
 func _dispatch_failed()->void:
  failed=true

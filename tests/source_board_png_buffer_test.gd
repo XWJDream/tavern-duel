@@ -2,7 +2,7 @@ extends SceneTree
 const Materials=preload("res://original_board/scripts/board_materials.gd")
 const Particles=preload("res://original_board/scripts/source_particles.gd")
 func hash_bytes(bytes:PackedByteArray)->String:
- var hash=HashingContext.new();hash.start(HashingContext.HASH_SHA256);hash.update(bytes);return hash.finish().hex_encode()
+ var ctx=HashingContext.new();ctx.start(HashingContext.HASH_SHA256);ctx.update(bytes);return ctx.finish().hex_encode()
 func _initialize():call_deferred("run")
 func run():
  var paths:Array[String]=[]

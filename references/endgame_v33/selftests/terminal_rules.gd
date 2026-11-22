@@ -34,13 +34,13 @@ func run():
      check(game.game_over and game.combat_replay.playing,"Arcane actual rule result precedes playback side"+str(first_side))
      check(game.native_endgame.activation_count==0,"Arcane does not show result during atomic capture side"+str(first_side))
    step(10)
-   var audit=game.native_endgame.get_audit();var expected="win" if mode=="arcane" else mode
-   check(game.game_over and audit.outcome==expected,"actual lethal "+mode+" side"+str(first_side))
-   check(audit.activations==1 and audit.requests==1,"single presentation handoff "+mode+" side"+str(first_side))
-   check(audit.dead_sides==([1] if expected=="win" else ([0] if expected=="lose" else [0,1])),"correct dead hero IDs "+mode+" side"+str(first_side))
+   var mode_audit=game.native_endgame.get_audit();var expected="win" if mode=="arcane" else mode
+   check(game.game_over and mode_audit.outcome==expected,"actual lethal "+mode+" side"+str(first_side))
+   check(mode_audit.activations==1 and mode_audit.requests==1,"single presentation handoff "+mode+" side"+str(first_side))
+   check(mode_audit.dead_sides==([1] if expected=="win" else ([0] if expected=="lose" else [0,1])),"correct dead hero IDs "+mode+" side"+str(first_side))
    var hp=game.health.duplicate();game._check_victory();step(5)
    check(game.health==hp and game.native_endgame.activation_count==1,"no repeat health or terminal activation "+mode+" side"+str(first_side))
-   records.append(audit)
+   records.append(mode_audit)
    blank(first_side);step(15)
    check(game.native_endgame.match_generation>before_generation and game.native_endgame.state=="idle" and game.health==[22,22],"new match cancels terminal generation "+mode+" side"+str(first_side))
  blank(0);game.health[1]=0

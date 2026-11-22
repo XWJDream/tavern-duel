@@ -38,7 +38,10 @@ func setup(spec: Dictionary, dust_spec: Dictionary, clip: Dictionary, fps: float
 	mesh_instance.material_override = material
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mesh_instance)
-	_dust = Particle.DeathDustSource.new() if is_instance_valid(dust_spec.get("gpu_death_dust")) else Particle.new()
+	if is_instance_valid(dust_spec.get("gpu_death_dust")):
+		_dust = Particle.DeathDustSource.new()
+	else:
+		_dust = Particle.new()
 	_dust.setup(dust_spec, assets, self, int(clip.seed) + 104729)
 
 func activate() -> void:

@@ -116,9 +116,9 @@ func material(key: String, texture_override: Texture2D = null) -> Material:
 	if is_instance_valid(renderer):
 		var original_key: String="CAB"+key.substr(3)
 		if renderer.materials.has(original_key):
-			var fallback:=StandardMaterial3D.new();fallback.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fallback.cull_mode=BaseMaterial3D.CULL_DISABLED
-			fallback.albedo_texture=textures.get("_MainTex")
-			var result: Material=renderer._source_material(renderer.materials[original_key],fallback)
+			var reuse:=StandardMaterial3D.new();reuse.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;reuse.cull_mode=BaseMaterial3D.CULL_DISABLED
+			reuse.albedo_texture=textures.get("_MainTex")
+			var result: Material=renderer._source_material(renderer.materials[original_key],reuse)
 			result.set_meta("source_key",key)
 			return result
 	var fallback:=StandardMaterial3D.new();fallback.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;fallback.cull_mode=BaseMaterial3D.CULL_DISABLED
@@ -135,12 +135,12 @@ func instantiate(prefab_key: String, parent: Node3D, allowed_renderers: Array = 
 	return state
 
 func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allowed: Array):
-	var go: Dictionary=objects[key];var tr: Dictionary=component(key,"Transform")
+	var go: Dictionary=objects[key];var xform: Dictionary=component(key,"Transform")
 	var node:=Node3D.new();node.name=str(go.name).replace("/","_");parent.add_child(node)
 	if state.root==null:state.root=node
 	state.nodes[key]=node;state.paths[path]=node
 	node.set_meta("source_key",key);node.visible=bool(go.data.get("m_IsActive",true))
-	var d: Dictionary=tr.get("data",{})
+	var d: Dictionary=xform.get("data",{})
 	node.position=Curves.vec(d.get("m_LocalPosition",{})) if path!="" else Vector3.ZERO
 	node.quaternion=Quaternion(d.m_LocalRotation.x,d.m_LocalRotation.y,d.m_LocalRotation.z,d.m_LocalRotation.w)
 	node.scale=Curves.vec(d.m_LocalScale)
@@ -157,9 +157,9 @@ func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allow
 				mi.set_surface_override_material(surface,mat);state.materials[key].append(mat)
 	var ps: Dictionary=component(key,"ParticleSystem")
 	if not ps.is_empty():state.particles[key]={"node":node,"system":ps,"renderer":component(key,"ParticleSystemRenderer")}
-	for field in tr.get("refs",{}):
+	for field in xform.get("refs",{}):
 		if str(field).begins_with(".m_Children["):
-			var child_transform: Dictionary=objects[tr.refs[field]]
+			var child_transform: Dictionary=objects[xform.refs[field]]
 			var child_key: String=child_transform.refs[".m_GameObject"]
 			var child_path: String=str(objects[child_key].name) if path=="" else path+"/"+str(objects[child_key].name)
 			_build_node(child_key,node,child_path,state,allowed)

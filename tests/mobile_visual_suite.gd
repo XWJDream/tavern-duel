@@ -151,7 +151,10 @@ func run() -> void:
  await finish()
 
 func reset_case() -> void:
- game.start_match("normal",1,3001) if current_case == "opening" else game.start_match("practice")
+ if current_case == "opening":
+  game.start_match("normal",1,3001)
+ else:
+  game.start_match("practice")
  game.rng.seed = 8372
  game.flow.test_clock_delta = 0
  game.elapsed = 0.0

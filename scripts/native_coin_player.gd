@@ -93,8 +93,8 @@ static func _value(v: Variant, component: String) -> float:
 	if v is String:return INF if "Infinity" in v else NAN
 	return float(v)
 
-func _target(owner: Node3D, path: String) -> Node3D:
-	return owner if path=="" else owner.get_node_or_null(NodePath(path))
+func _target(owner_node: Node3D, path: String) -> Node3D:
+	return owner_node if path=="" else owner_node.get_node_or_null(NodePath(path))
 
 func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 	if coin_object_finished:return
@@ -103,10 +103,10 @@ func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 	var data:Dictionary=clips[clip_name]
 	var owners:Array=[CLIP_OWNERS[clip_name]] if owner_id=="" else [owner_id]
 	for id in owners:
-		var owner:Node3D=nodes[id]
+		var owner_node:Node3D=nodes[id]
 		for group in ["m_PositionCurves","m_ScaleCurves","m_RotationCurves"]:
 			for track in data[group]:
-				var node=_target(owner,track.path)
+				var node=_target(owner_node,track.path)
 				if node==null:continue
 				var keys:Array=track.curve.m_Curve
 				var v=Vector3(scalar(keys,time,"x"),scalar(keys,time,"y"),scalar(keys,time,"z"))
@@ -114,7 +114,7 @@ func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 				elif group=="m_ScaleCurves":node.scale=v
 				else:node.quaternion=Quaternion(v.x,v.y,v.z,scalar(keys,time,"w")).normalized()
 		for track in data.m_FloatCurves:
-			var node=_target(owner,track.path)
+			var node=_target(owner_node,track.path)
 			if node==null:
 				drop_source.record_unbound_track(clip_name,track.path,track.attribute,int(track.classID))
 				continue

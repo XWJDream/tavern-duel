@@ -623,7 +623,6 @@ func _sync_card_piece(piece: Dictionary, card: Dictionary, index: int, preview: 
 	if piece.key != str(card.key) or material.albedo_texture != game.card_face_textures.get(card.key):
 		_bind_card_face_texture(piece, game.card_face_textures.get(card.key))
 		piece.key = str(card.key)
-	var definition: Dictionary = game.definitions[card.key]
 	piece.glow.visible = false # Retired homemade ring; source mesh/material owns selection.
 	if is_instance_valid(hand_highlight):hand_highlight.sync_piece(piece,card,index,preview)
 
@@ -710,11 +709,11 @@ func _register_native_shield_depth(piece: Dictionary) -> void:
 	var minimum_z:=INF
 	for renderer in piece.actor.renderers.values():
 		if not is_instance_valid(renderer) or renderer.mesh==null:continue
-		var transform: Transform3D=to_root*renderer.global_transform
+		var xform: Transform3D=to_root*renderer.global_transform
 		var box: AABB=renderer.mesh.get_aabb()
 		for corner in range(8):
 			var vertex:=box.position+Vector3(box.size.x if corner&1 else 0.0,box.size.y if corner&2 else 0.0,box.size.z if corner&4 else 0.0)
-			minimum_z=minf(minimum_z,(transform*vertex).z)
+			minimum_z=minf(minimum_z,(xform*vertex).z)
 	if not is_finite(minimum_z):return
 	var maximum_shield_z: float=-INF
 	for shield in piece.shield_nodes:

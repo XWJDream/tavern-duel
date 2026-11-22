@@ -155,14 +155,14 @@ func _build_text_layer(entry,canvas,scale_px):
  var merged=_new_rt(rt_size);var rect=TextureRect.new();rect.size=rt_size;rect.texture=rgb.get_texture();var merge=ShaderMaterial.new();merge.shader=load('res://assets/native_cards/source_alpha_merge.gdshader');merge.set_shader_parameter('rgb_rt',rgb.get_texture());merge.set_shader_parameter('mask_rt',mask.get_texture());rect.material=merge;merged.add_child(rect);text_targets.append({'viewport':merged,'freeze_frame':7})
  layer_targets[entry.name]={'rgb':rgb,'mask':mask,'merged':merged}
  var display=TextureRect.new();display.texture=merged.get_texture();display.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;display.size=Vector2(width,height)*scale_px
- var tr=entry.transform.m_LocalPosition;display.position=Vector2(STAGE_SIZE)*.5+Vector2(tr.x*scale_px,-tr.y*scale_px)-display.size*.5
+ var xform=entry.transform.m_LocalPosition;display.position=Vector2(STAGE_SIZE)*.5+Vector2(xform.x*scale_px,-xform.y*scale_px)-display.size*.5
  var aa=ShaderMaterial.new();aa.shader=load(BASE+'shaders/final_aa_gradient.gdshader');aa.set_shader_parameter('legacy_text_texture',merged.get_texture());aa.set_shader_parameter('aa_offset',Vector2.ONE/Vector2(rt_size)*float(spec.m_AntiAliasAmount));aa.set_shader_parameter('aa_edge',spec.m_AntiAliasEdge)
  fade_materials.append(aa)
  aa.set_shader_parameter('upper_color',_rgba(spec.m_GradientLowerColor));aa.set_shader_parameter('lower_color',_rgba(spec.m_GradientUpperColor));display.material=aa
  if spec.m_Shadow:_add_shadow(canvas,merged,spec,display.position,display.size,scale_px)
  canvas.add_child(display)
  audit.layers.append({'name':entry.name,'rt_size':rt_size,'font_size':57,'character_size':char_size,'resize_steps':steps,'outline_texels':spec.m_OutlineSize if spec.m_Outline else 0,'aa_amount':spec.m_AntiAliasAmount,'aa_edge':spec.m_AntiAliasEdge,'gradient_upper':spec.m_GradientUpperColor,'gradient_lower':spec.m_GradientLowerColor,'glyph_backend':'Unity6000.3.10f1 sampled CharacterInfo/atlas','font_sha256':native_glyph_bundle.sample.fontSha256,'shadow_status':'original Hidden/TextShadow eight-neighbor algebra, DstColor/OneMinusSrcAlpha; destination alpha unchanged' if spec.m_Shadow else 'disabled by source'})
-func _draw_glyph_source(target,material,rt_size,char_size,width,height):
+func _draw_glyph_source(target,material,rt_size,char_size,width,_height):
  _draw_native_glyphs(target,material,rt_size,char_size,width)
 
 func show_original():
@@ -296,7 +296,7 @@ func _mask_material(source,coverage=false):
   if not coverage:
    material.set_shader_parameter('alpha_mask_pass',true);return material
   var opaque_shader=Shader.new();opaque_shader.code=code.insert(code.rfind('}'),'\n ALBEDO=vec3(1.0);\n');material.shader=opaque_shader
-  for name in snapshot:material.set_shader_parameter(name,snapshot[name])
+  for node_name in snapshot:material.set_shader_parameter(node_name,snapshot[node_name])
   return material
  if code.contains('shader_type spatial'):
   var original=FileAccess.get_file_as_string('res://assets/native_cards/source_materials/original_opaque_double.gdshader');var start=original.find('vec3 mask_backend_inverse(');var inverse=original.substr(start,original.find('void vertex()',start)-start)
@@ -308,7 +308,7 @@ func _mask_material(source,coverage=false):
   aa_mask_links.append({"source":source,"mask":material})
  var shader=Shader.new();shader.code=code;material.shader=shader
  # Assigning a new Shader resets overrides; preserve every original source parameter explicitly.
- for name in snapshot:material.set_shader_parameter(name,snapshot[name])
+ for node_name in snapshot:material.set_shader_parameter(node_name,snapshot[node_name])
  return material
 
 func _sync_mask_materials():

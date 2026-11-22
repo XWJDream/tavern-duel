@@ -22,12 +22,12 @@ func run():
  for key in roots:
   var parent:=Node3D.new();root.add_child(parent)
   var state: Dictionary=assets.instantiate(key,parent);state.particle_players={}
-  var component=preload('res://scripts/native_combat_components.gd').new();component.setup(state,assets,7783)
+  var controller=preload('res://scripts/native_combat_components.gd').new();controller.setup(state,assets,7783)
   var before: Dictionary={}
-  for r in component.records:before[r.source_key]=state.source_rotations[r.key]
-  component.update(0.1);component.late_update(0.1)
-  for r in component.records:
-   var node: Node3D=state.nodes[r.key]
+  for r in controller.records:before[r.source_key]=state.source_rotations[r.key]
+  controller.update(0.1);controller.late_update(0.1)
+  for r in controller.records:
+   var _node: Node3D=state.nodes[r.key]
    if r.class_name=='RotateOverTime':
     var expected: Quaternion=before[r.source_key]
     if r.active:
@@ -37,20 +37,20 @@ func run():
    if r.class_name=='SetRenderQue' and r.active:
     var renderer: Dictionary=assets.component(r.key,'MeshRenderer')
     if renderer.is_empty():renderer=assets.component(r.key,'ParticleSystemRenderer')
-    if not renderer.is_empty():check(component.sorting_orders[r.key]==int(renderer.data.m_SortingOrder)+int(r.data.queue),'sort once')
+    if not renderer.is_empty():check(controller.sorting_orders[r.key]==int(renderer.data.m_SortingOrder)+int(r.data.queue),'sort once')
    if r.class_name=='ParticlePlaybackSpeed' and r.active:
-    for pk in r.captured:check(component.particle_speeds[pk]==1.5,'absolute source speed')
+    for pk in r.captured:check(controller.particle_speeds[pk]==1.5,'absolute source speed')
    rows.append({'route':roots[key],'source_key':r.source_key,'class_name':r.class_name,'active':r.active})
   var q: Dictionary={}
-  for r in component.records:q[r.source_key]=state.source_rotations[r.key]
-  component.update(0.1);component.late_update(0.1)
-  for r in component.records:check(absf(q[r.source_key].dot(state.source_rotations[r.key]))>0.999999,'same-age no extra rotation')
+  for r in controller.records:q[r.source_key]=state.source_rotations[r.key]
+  controller.update(0.1);controller.late_update(0.1)
+  for r in controller.records:check(absf(q[r.source_key].dot(state.source_rotations[r.key]))>0.999999,'same-age no extra rotation')
   # Source lifecycle excludes inactive descendants and preserves one-time Start.
-  state.root.visible=false;component.update(0.2)
-  for r in component.records:check(not r.active,'inactive root stops Update')
-  state.root.visible=true;component.update(0.3)
-  for r in component.records:check(r.starts<=1,'Start must not repeat')
-  component.dispose(0.3);parent.free();component=null
+  state.root.visible=false;controller.update(0.2)
+  for r in controller.records:check(not r.active,'inactive root stops Update')
+  state.root.visible=true;controller.update(0.3)
+  for r in controller.records:check(r.starts<=1,'Start must not repeat')
+  controller.dispose(0.3);parent.free();controller=null
  # Synthetic zero-scale rotation retains exact scale and causes no Quaternion error.
  var holder:=Node3D.new();root.add_child(holder);var node:=Node3D.new();holder.add_child(node);node.scale=Vector3.ZERO
  var component=preload('res://scripts/native_combat_components.gd').new()

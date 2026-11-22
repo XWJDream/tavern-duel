@@ -125,9 +125,9 @@ func _send_event(kind,p):
  var id=_go_id(p.eventTarget.gameObject);var delegate=probe.get('pumpkin_interaction');var available=is_instance_valid(delegate) and delegate.has_method('receive_source_event');var delegated=false
  if available:delegated=delegate.receive_source_event(id,p.sendEvent)==true
  events.append({'event':'source_send_event','kind':kind,'target_node':id,'source_event':p.sendEvent,'delegate_available':available,'delegated':delegated,'time':elapsed})
-func _play(kind,name):
- systems[kind].animation={'name':name,'time':0.0}
- events.append({'event':'animation_play','kind':kind,'clip':name,'time':elapsed})
+func _play(kind,node_name):
+ systems[kind].animation={'name':node_name,'time':0.0}
+ events.append({'event':'animation_play','kind':kind,'clip':node_name,'time':elapsed})
  _sample(kind)
 static func _scalar(keys,t)->float:
  if t<=float(keys[0].time):return float(keys[0].value)
@@ -182,8 +182,8 @@ func advance(dt):
    if is_instance_valid(node):node.rotate_object_local(Vector3.UP,deg_to_rad(-sys.rotation_speed*dt))
   if not sys.animation.is_empty():sys.animation.time+=dt;_sample(kind)
   for wait in sys.waits:
-   var ready=sys.time>wait.seconds if wait.get('strict',false) else sys.time>=wait.seconds
-   if ready:_event(kind,wait.event);break
+   var is_ready=sys.time>wait.seconds if wait.get('strict',false) else sys.time>=wait.seconds
+   if is_ready:_event(kind,wait.event);break
  for player in audio_players.duplicate():
   if not is_instance_valid(player):audio_players.erase(player)
 func get_audit():

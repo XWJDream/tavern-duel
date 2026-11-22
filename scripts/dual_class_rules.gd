@@ -154,7 +154,7 @@ func resolve_spell(key: String, t: Dictionary, side: int) -> bool:
 	_finish()
 	return true
 
-func battlecry(u: Dictionary, target: Dictionary) -> bool:
+func battlecry(u: Dictionary, _battlecry_target: Dictionary) -> bool:
 	match u.key:
 		"CS2_064":
 			var targets: Array = _characters(0) + _characters(1)

@@ -44,7 +44,6 @@ func begin() -> Node3D:
 
 func _ensure_canvas():
  if is_instance_valid(layer):return
- var source_view: Viewport=game.spatial_scene.camera.get_viewport()
  dimensions=game.board_render_target_size
  board_view=SubViewport.new();board_view.name="LiveBoardCanvasOnly";board_view.size=dimensions;board_view.disable_3d=true;board_view.use_hdr_2d=false
  board_view.world_2d=game.get_viewport().world_2d;board_view.canvas_cull_mask=1

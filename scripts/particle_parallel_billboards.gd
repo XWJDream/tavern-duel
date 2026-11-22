@@ -193,31 +193,31 @@ func surface_arrays(chunks: Array[Chunk], topology: Topology, count: int) -> Arr
 	return arrays
 
 
-static func uv_corners(uv_module: Dictionary, p: Dictionary, age: float, speed: float) -> Array:
+static func uv_corners(uv_spec: Dictionary, p: Dictionary, age: float, speed: float) -> Array:
 	var cols := 1; var rows := 1; var tile := 0
-	if bool(uv_module.get("enabled", false)) and int(uv_module.get("mode", 0)) == 0:
-		cols = maxi(1, int(uv_module.get("tilesX", 1))); rows = maxi(1, int(uv_module.get("tilesY", 1)))
+	if bool(uv_spec.get("enabled", false)) and int(uv_spec.get("mode", 0)) == 0:
+		cols = maxi(1, int(uv_spec.get("tilesX", 1))); rows = maxi(1, int(uv_spec.get("tilesY", 1)))
 		var normalized := age / float(p.life)
 		var phase := normalized
-		if int(uv_module.get("timeMode", 0)) == 1:
-			var limits: Dictionary = uv_module.get("speedRange", {})
+		if int(uv_spec.get("timeMode", 0)) == 1:
+			var limits: Dictionary = uv_spec.get("speedRange", {})
 			phase = clampf((speed - float(limits.get("x", 0.0))) / maxf(EPSILON, float(limits.get("y", 1.0)) - float(limits.get("x", 0.0))), 0.0, 1.0)
-		var frame_count := cols * rows if int(uv_module.get("animationType", 0)) == 0 else cols
-		var frame := Curves.minmax(uv_module.get("frameOverTime", {}), phase, p.tile_mix) * float(uv_module.get("cycles", 1.0))
-		if int(uv_module.get("timeMode", 0)) == 2: frame = age * float(uv_module.get("fps", 30.0)) / frame_count
+		var frame_count := cols * rows if int(uv_spec.get("animationType", 0)) == 0 else cols
+		var frame_progress := Curves.minmax(uv_spec.get("frameOverTime", {}), phase, p.tile_mix) * float(uv_spec.get("cycles", 1.0))
+		if int(uv_spec.get("timeMode", 0)) == 2: frame_progress = age * float(uv_spec.get("fps", 30.0)) / frame_count
 		# Serialized UVModule values are normalized: the Unity inspector remaps
 		# both curves by tilesX*tilesY (or tilesX for SingleRow).
-		frame += Curves.minmax(uv_module.get("startFrame", {}), 0.0, p.tile_start_mix)
-		tile = posmod(int(floor(frame * frame_count)), frame_count)
-		if int(uv_module.get("animationType", 0)) == 1:
-			var row := int(uv_module.get("rowIndex", 0))
-			if int(uv_module.get("rowMode", 0)) == 1: row = mini(rows - 1, int(p.row_mix * rows))
+		frame_progress += Curves.minmax(uv_spec.get("startFrame", {}), 0.0, p.tile_start_mix)
+		tile = posmod(int(floor(frame_progress * frame_count)), frame_count)
+		if int(uv_spec.get("animationType", 0)) == 1:
+			var row := int(uv_spec.get("rowIndex", 0))
+			if int(uv_spec.get("rowMode", 0)) == 1: row = mini(rows - 1, int(p.row_mix * rows))
 			tile += clampi(row, 0, rows - 1) * cols
-	return _tile_corners(tile, Vector2i(cols, rows), float(p.flip_u) < float(uv_module.get("flipU", 0.0)), float(p.flip_v) < float(uv_module.get("flipV", 0.0)))
+	return _tile_corners(tile, Vector2i(cols, rows), float(p.flip_u) < float(uv_spec.get("flipU", 0.0)), float(p.flip_v) < float(uv_spec.get("flipV", 0.0)))
 
 static func _tile_corners(tile: int, grid: Vector2i, flip_x: bool, flip_y: bool) -> Array:
 	var dimensions := Vector2(grid)
-	var origin := Vector2(tile % grid.x, int(tile / grid.x)) / dimensions
+	var origin := Vector2(tile % grid.x, int(tile / float(grid.x))) / dimensions
 	var corners: Array = []
 	for corner in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
 		if flip_x: corner.x = 1.0 - corner.x

@@ -111,9 +111,9 @@ func show(snapshot: Dictionary) -> bool:
   scoop=state.paths.get("TwoScoop");fields["self"]=scoop
   for field in fields:
    var key: String=str(fields[field].get_meta("source_key",""))
-   var tr: Dictionary=assets.component(key,"Transform").get("data",{})
+   var xform: Dictionary=assets.component(key,"Transform").get("data",{})
    var rotation: Quaternion=state.source_rotations.get(key,Quaternion.IDENTITY)
-   initial_poses[field]={"position":Curves.vec(tr.get("m_LocalPosition",{})),"scale":Curves.vec(tr.get("m_LocalScale",{})),"rotation_degrees":rotation.get_euler()*180.0/PI,"quaternion":rotation}
+   initial_poses[field]={"position":Curves.vec(xform.get("m_LocalPosition",{})),"scale":Curves.vec(xform.get("m_LocalScale",{})),"rotation_degrees":rotation.get_euler()*180.0/PI,"quaternion":rotation}
   _reset_positions()
   _setup_actor(component, prepared.get("actor", {}))
   # These controller children depend on real account/game rewards. They are not
@@ -280,7 +280,6 @@ func _sample():
  if components!=null:components.update(age)
  for tween in tweens:
   if age<float(tween.at) or not fields.has(tween.field):continue
-  var node: Node3D=fields[tween.field]
   if not tween.begun:tween.from=initial_poses[tween.field][tween.property];tween.begun=true
   var elapsed: float=age-float(tween.at)
   var value_from=tween.from;var value_to=tween.to

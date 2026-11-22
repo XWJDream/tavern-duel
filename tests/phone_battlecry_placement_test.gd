@@ -47,7 +47,7 @@ func run():
   game._update_hand(.01)
   var hand_pose=game.cards[0].source_phone_pose.duplicate(true)
   var f=rows.source_items.friendly_play.source_row
-  var o=rows.source_items.opposing_play.source_row
+  var _opposing_row=rows.source_items.opposing_play.source_row
   # Closer to the hand than the narrow row, but inside the friendly battlefield.
   var drop=context.source_to_screen(Vector3(float(f.collider_bounds.center[0]),.054217,-7.15))
   assert(not rows.contains("friendly_play",drop))

@@ -100,9 +100,9 @@ func route_for(unit: Dictionary,route: String="hand") -> Dictionary:
 	var actor_type: int=(31 if enemy else 26) if route=="token" else ({"small":42,"medium":68,"large":69}[tier] if enemy else {"small":2,"medium":24,"large":25}[tier])
 	return {"route":route,"out_name":out_name,"in_name":in_name,"out_label":out_label,"in_label":in_label,"out_duration":float(source_routes[out_label].finished_seconds_nominal) if out_label!="" else 0.0,"in_duration":float(source_routes[in_label].finished_seconds_nominal),"in_clip":"AllyInPlay_SummonMinionGlowFadeIn" if route=="token" else "","tail_duration":assets.clip_length("AllyInPlay_SummonMinionGlowFadeOut") if route=="token" else ((3.5999999046325684 if tier=="large" else 2.5) if not enemy and tier!="small" else 2.0),"actor_clip":actor_clip,"actor_type":actor_type,"tier":"generated" if route=="token" else tier}
 
-func _prefab(name: String) -> String:
+func _prefab(node_name: String) -> String:
 	for key in assets.objects:
-		if assets.objects[key].type=="GameObject" and str(assets.objects[key].name)==name:return key
+		if assets.objects[key].type=="GameObject" and str(assets.objects[key].name)==node_name:return key
 	return ""
 
 func begin(unit: Dictionary,source: Dictionary={},route: String="hand",on_settle: Callable=Callable()) -> int:
@@ -214,16 +214,16 @@ func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 			entry.hand.root.transform=Transform3D.IDENTITY
 			var body:Node3D=entry.hand.paths.get("RootObject")
 			if is_instance_valid(body):body.transform=Transform3D.IDENTITY
-		var key: String=assets.manifest.root_labels.get(entry.config.out_label,"")
-		if key!="":
+		var node_key: String=assets.manifest.root_labels.get(entry.config.out_label,"")
+		if node_key!="":
 			if profile_begin:profile_stage=Time.get_ticks_usec()
-			entry.out=_take_hand_out(key,entry.hand.root)
+			entry.out=_take_hand_out(node_key,entry.hand.root)
 			if profile_begin:profile_row.out_instantiate_usec=Time.get_ticks_usec()-profile_stage
 		else:entry.visual_missing.append(entry.config.out_name)
-	var key: String=assets.manifest.root_labels.get(entry.config.in_label,"")
-	if key!="":
+	var key_id: String=assets.manifest.root_labels.get(entry.config.in_label,"")
+	if key_id!="":
 		if profile_begin:profile_stage=Time.get_ticks_usec()
-		entry["in"]=assets.instantiate(key,game.spatial_scene.pieces[entry.unit.id].actor.root);entry["in"].root.visible=entry.config.route=="token"
+		entry["in"]=assets.instantiate(key_id,game.spatial_scene.pieces[entry.unit.id].actor.root);entry["in"].root.visible=entry.config.route=="token"
 		if profile_begin:profile_row.in_instantiate_usec=Time.get_ticks_usec()-profile_stage
 	else:entry.visual_missing.append(entry.config.in_name)
 
@@ -297,7 +297,9 @@ func advance(delta: float):
 			# Source InvokeMethod delay and exact CameraShaker component: both
 			# medium and large source routes participate in the same arbitration.
 			var source:Dictionary=camera_request.source
-			game.camera_shake.request_curve(Curves.vec(source.m_Amount),source.m_IntensityCurve,float(source.get("m_HoldAtSec",0.0)) if bool(source.get("m_Hold",false)) else null,bool(source.get("m_IsOverride",false)),"summon:"+str(config.in_label)+":CameraShaker.StartShake")
+			var hold_at = null
+			if bool(source.get("m_Hold",false)): hold_at = float(source.get("m_HoldAtSec",0.0))
+			game.camera_shake.request_curve(Curves.vec(source.m_Amount),source.m_IntensityCurve,hold_at,bool(source.get("m_IsOverride",false)),"summon:"+str(config.in_label)+":CameraShaker.StartShake")
 		if not entry.settled and in_time>=float(config.in_duration):_settle(entry)
 		_sample(entry)
 		if entry.settled and in_time>=float(config.in_duration)+float(config.tail_duration):
@@ -517,10 +519,10 @@ func _record_material(entry: Dictionary,mat: Material):
 	if not entry.observed_materials.has(identity):
 		entry.observed_materials[identity]={"source_key":key,"name":record.get("name","existing original card shader"),"source_shader":record.get("refs",{}).get(".m_Shader",mat.get_meta("original_shader_id","")),"production_shader":shader_path,"compatibility":mat.get_meta("compatibility","translated source formula; scene/backend compatibility"),"first_observed_age":entry.age}
 
-func _has_event(entry: Dictionary,name: String) -> bool:
-	return entry.events.any(func(event):return event.event==name)
-func _emit(entry: Dictionary,name: String,time: float):
-	entry.events.append({"event":name,"source_time":time,"observed_age":entry.age,"frame":Engine.get_process_frames()})
+func _has_event(entry: Dictionary,node_name: String) -> bool:
+	return entry.events.any(func(event):return event.event==node_name)
+func _emit(entry: Dictionary,node_name: String,time: float):
+	entry.events.append({"event":node_name,"source_time":time,"observed_age":entry.age,"frame":Engine.get_process_frames()})
 func _dispose(entry: Dictionary):
 	history.append(_entry_audit(entry));if history.size()>32:history.pop_front()
 	if not entry["in"].is_empty() and is_instance_valid(entry["in"].root):entry["in"].root.queue_free()

@@ -27,7 +27,7 @@ class Track:
 		if solver.mesh.get_surface_count() > 0:
 			sample = record_quads(solver.mesh.surface_get_arrays(0))
 		frames.append(sample)
-		capacity = maxi(capacity, sample.size() / 16)
+		capacity = maxi(capacity, sample.size() >> 4)
 		samples.append(Vector4(solver.live_count, solver.emitted_count, solver.death_events, solver.subemitter_emitted))
 
 	func record_quads(arrays: Array) -> PackedFloat32Array:
@@ -60,7 +60,7 @@ class Track:
 			var uv_extent := uvs[corner + 2] - uv
 			result.append_array(PackedFloat32Array([center.x, center.y, center.z, y.length()]))
 			if mode == 1:
-				var velocity := velocities[corner / 4]
+				var velocity := velocities[corner >> 2]
 				result.append_array(PackedFloat32Array([velocity.x, velocity.y, velocity.z, x.length()]))
 			else:
 				result.append_array(PackedFloat32Array([x.x, x.y, y.x, y.y]))
@@ -76,7 +76,7 @@ class Track:
 		var image := Image.create_empty(capacity * 4, frames.size(), false, Image.FORMAT_RGBAH)
 		for frame in frames.size():
 			var values := frames[frame]
-			for texel in range(values.size() / 4):
+			for texel in range(values.size() >> 2):
 				var offset := texel * 4
 				image.set_pixel(texel, frame, Color(values[offset], values[offset + 1], values[offset + 2], values[offset + 3]))
 		var renderer: Dictionary = assets.component(source_object, "ParticleSystemRenderer")

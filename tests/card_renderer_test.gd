@@ -101,16 +101,16 @@ func _run():
 	resources.title_font=load("res://assets/title.ttf")
 	# Independent goldens came from the old game.gd helpers before delegation.
 	var renderer=Renderer.new()
-	var hash=HashingContext.new()
-	hash.start(HashingContext.HASH_SHA256)
+	var ctx=HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
 	for label in ["森金持盾卫士","奥术智慧","Mogu'shan Warden","Longer title for tiny characters"]:
 		for minion in [false,true]:
 			for sample in range(4):
 				var transform=Transform2D(sample*.17,Vector2(.7+sample*.13,.8+sample*.11),0.0,Vector2(220,350))
 				var layout=renderer.title_layout(label,Vector2(0,13),transform,minion,resources)
 				assert(layout.font==(resources.stat_font if label.to_utf8_buffer().size()==label.length() else resources.body_font))
-				hash.update(var_to_bytes([layout.size,layout.glyphs]))
-	assert(hash.finish().hex_encode()==TITLE_HASH,"Legacy title font sizing and every curved glyph transform are exact")
+				ctx.update(var_to_bytes([layout.size,layout.glyphs]))
+	assert(ctx.finish().hex_encode()==TITLE_HASH,"Legacy title font sizing and every curved glyph transform are exact")
 	var scratch=renderer.title_layout("ABC",Vector2.ZERO,Transform2D.IDENTITY,true,resources)
 	var glyph:Dictionary=scratch.glyphs[0]
 	var next=renderer.title_layout("XYZ",Vector2(3,4),Transform2D(.3,Vector2(10,20)),false,resources)
@@ -215,7 +215,7 @@ func _run():
 	var reset_cached=adapter.prepare(game,card,-3)
 	assert(reset_cached==hidden and reset_cached.cached_texture==texture)
 	assert(not reset_cached.missing_frame and not reset_cached.missing_portrait and reset_cached.cost_text.is_empty())
-	var previous_staged:Resource
+	var previous_staged:Resource=null
 	for phase in ["card","outline","morph","impact","unknown"]:
 		var staged_card={"key":"M","pos":Vector2(200,300),"angle":.5,"scale":1.5,"phase":phase,"phase_t":.25,"release_started":0.0}
 		var source_before=var_to_bytes(staged_card)

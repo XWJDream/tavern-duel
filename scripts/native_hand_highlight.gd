@@ -60,23 +60,23 @@ func sync_piece(piece:Dictionary,card:Dictionary,index:int,preview:bool):
   var mat=ShaderMaterial.new();mat.shader=HAND_SHADER;glow.material_override=mat
   piece.source_highlight=glow;piece.highlight_seed=seed_rng.randf()
   mat.set_shader_parameter("_Seed",piece.highlight_seed)
- var glow:MeshInstance3D=piece.source_highlight
- if glow.mesh!=spatial_geometry[kind]:glow.mesh=spatial_geometry[kind]
- var mat:ShaderMaterial=glow.material_override
+ var glow_node:MeshInstance3D=piece.source_highlight
+ if glow_node.mesh!=spatial_geometry[kind]:glow_node.mesh=spatial_geometry[kind]
+ var mat_instance:ShaderMaterial=glow_node.material_override
  var binding := [key,mask_texture,renderer.get_instance_id()]
  if piece.get("highlight_binding")!=binding:
   if _shader_uniforms.is_empty():
    for uniform in HAND_SHADER.get_shader_uniform_list():_shader_uniforms[uniform.name]=true
   var source: Dictionary=source_materials[key]
   for item in source.floats:
-   if _shader_uniforms.has(item.name):mat.set_shader_parameter(item.name,float(item.value))
+   if _shader_uniforms.has(item.name):mat_instance.set_shader_parameter(item.name,float(item.value))
   for item in source.colors:
-   if _shader_uniforms.has(item.name):mat.set_shader_parameter(item.name,renderer.col(item.value))
+   if _shader_uniforms.has(item.name):mat_instance.set_shader_parameter(item.name,renderer.col(item.value))
   for item in source.textures:
    if _shader_uniforms.has(item.name) and renderer.textures.has(item.key):
-    mat.set_shader_parameter(item.name,renderer.textures[item.key])
-  mat.set_shader_parameter("_MainTex",mask_texture)
+    mat_instance.set_shader_parameter(item.name,renderer.textures[item.key])
+  mat_instance.set_shader_parameter("_MainTex",mask_texture)
   piece.highlight_binding=binding
- mat.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
- glow.visible=true
+ mat_instance.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
+ glow_node.visible=true
  audit[str(index)]={"state":state,"material":key,"mask":mask,"mesh":shape.source_mesh,"backend":"original selection geometry and assets; Godot spatial shader adapter"}

@@ -177,14 +177,14 @@ func _sample_counter(piece:Dictionary,base:Transform3D,time:float):
  var local=source_transform(profiles.counter.root_local_transform);local.origin=Vector3.ZERO
  var source_parent=base*local.affine_inverse()
  var d:Dictionary=assets.clips[clip_name].data
- var scale_value=local.basis.get_scale();var rotation=local.basis.orthonormalized().get_rotation_quaternion()
+ var scale_value=local.basis.get_scale();var rot=local.basis.orthonormalized().get_rotation_quaternion()
  for track in d.get("m_PositionCurves",[]):
   if str(track.path)=="":local.origin=Curves.vector_curve(track.curve,time)
  for track in d.get("m_ScaleCurves",[]):
   if str(track.path)=="":scale_value=Curves.vector_curve(track.curve,time)
  for track in d.get("m_RotationCurves",[]):
-  if str(track.path)=="":rotation=Curves.quaternion_curve(track.curve,time)
- local.basis=Basis(rotation).scaled(scale_value);piece.root.transform=source_parent*local
+  if str(track.path)=="":rot=Curves.quaternion_curve(track.curve,time)
+ local.basis=Basis(rot).scaled(scale_value);piece.root.transform=source_parent*local
 
 ## Explicit identity/index ownership: call clear_live on replay or source crystal removal.
 ## sync remains the only source pose owner; advance_live uses the same visual clock.

@@ -58,7 +58,7 @@ func _skin_baseline():
    for j in range(s.data.bone_weights[i].size()):
     var w:float=s.data.bone_weights[i][j]
     if w==0.0:continue
-    var tr:Transform3D=matrices[int(s.data.bone_indices[i][j])];p+=(tr*v)*w;normal+=(tr.basis*n)*w
+    var xform:Transform3D=matrices[int(s.data.bone_indices[i][j])];p+=(xform*v)*w;normal+=(xform.basis*n)*w
    verts.append(p);norms.append(normal.normalized())
   s.mesh.clear_surfaces()
   for i in range(s.source.get_surface_count()):
@@ -72,9 +72,9 @@ func _skin():
   _skin_baseline();return
  for s in skinned:
   if not s.has("cache"):
-   var cache:Dictionary={"dirty":true,"last_matrices":PackedByteArray(),"vertices":[],"normals":[],"weights":[],"indices":[],"surfaces":[]}
-   s.cache=cache
-   var observer=CacheInvalidator.new();observer.cache=cache;s.cache_observer=observer
+   var entry:Dictionary={"dirty":true,"last_matrices":PackedByteArray(),"vertices":[],"normals":[],"weights":[],"indices":[],"surfaces":[]}
+   s.cache=entry
+   var observer=CacheInvalidator.new();observer.cache=entry;s.cache_observer=observer
    var callback:Callable=observer.invalidate
    s.cache_callback=callback
    s.source.changed.connect(callback)
@@ -85,45 +85,45 @@ func _skin():
    s.cache_source=s.source
    s.source.changed.connect(s.cache_callback)
    s.cache.dirty=true;s.cache.last_matrices=PackedByteArray()
-  var cache:Dictionary=s.cache
-  if cache.dirty:
-   cache.vertices.clear();cache.normals.clear();cache.weights.clear();cache.indices.clear();cache.surfaces.clear()
+  var cache_entry:Dictionary=s.cache
+  if cache_entry.dirty:
+   cache_entry.vertices.clear();cache_entry.normals.clear();cache_entry.weights.clear();cache_entry.indices.clear();cache_entry.surfaces.clear()
    for i in range(s.data.vertices.size()):
-    cache.vertices.append(Vector3(s.data.vertices[i][0],s.data.vertices[i][1],s.data.vertices[i][2]))
-    cache.normals.append(Vector3(s.data.normals[i][0],s.data.normals[i][1],s.data.normals[i][2]))
+    cache_entry.vertices.append(Vector3(s.data.vertices[i][0],s.data.vertices[i][1],s.data.vertices[i][2]))
+    cache_entry.normals.append(Vector3(s.data.normals[i][0],s.data.normals[i][1],s.data.normals[i][2]))
     var weights:Array=[];var indices:Array=[]
     for j in range(s.data.bone_weights[i].size()):
      weights.append(float(s.data.bone_weights[i][j]));indices.append(int(s.data.bone_indices[i][j]))
-    cache.weights.append(weights);cache.indices.append(indices)
-   for surface in range(s.source.get_surface_count()):cache.surfaces.append(s.source.surface_get_arrays(surface))
-   cache.dirty=false;cache.last_matrices=PackedByteArray()
+    cache_entry.weights.append(weights);cache_entry.indices.append(indices)
+   for surface in range(s.source.get_surface_count()):cache_entry.surfaces.append(s.source.surface_get_arrays(surface))
+   cache_entry.dirty=false;cache_entry.last_matrices=PackedByteArray()
   var inverse:Transform3D=s.node.global_transform.affine_inverse()
   var matrices:Array=[]
   for i in range(s.bones.size()):matrices.append(inverse*s.bones[i].global_transform*s.binds[i])
   var matrix_bytes:PackedByteArray=var_to_bytes(matrices) if skip_unchanged else PackedByteArray()
-  if skip_unchanged and cache.last_matrices==matrix_bytes and s.mesh.get_surface_count()==cache.surfaces.size():
+  if skip_unchanged and cache_entry.last_matrices==matrix_bytes and s.mesh.get_surface_count()==cache_entry.surfaces.size():
    # Visibility lives on the instance. Reapply material bindings even when
    # identical geometry is retained, so runtime material replacement is observed.
    for surface in range(s.mesh.get_surface_count()):s.instance.set_surface_override_material(surface,s.materials[surface])
    continue
   var verts:=PackedVector3Array();var norms:=PackedVector3Array()
   for i in range(s.data.vertices.size()):
-   var v:Vector3=cache.vertices[i] if cache_inputs else Vector3(s.data.vertices[i][0],s.data.vertices[i][1],s.data.vertices[i][2])
-   var n:Vector3=cache.normals[i] if cache_inputs else Vector3(s.data.normals[i][0],s.data.normals[i][1],s.data.normals[i][2])
+   var v:Vector3=cache_entry.vertices[i] if cache_inputs else Vector3(s.data.vertices[i][0],s.data.vertices[i][1],s.data.vertices[i][2])
+   var n:Vector3=cache_entry.normals[i] if cache_inputs else Vector3(s.data.normals[i][0],s.data.normals[i][1],s.data.normals[i][2])
    var p:=Vector3.ZERO;var normal:=Vector3.ZERO
    for j in range(s.data.bone_weights[i].size()):
-    var w:float=cache.weights[i][j] if cache_inputs else s.data.bone_weights[i][j]
+    var w:float=cache_entry.weights[i][j] if cache_inputs else s.data.bone_weights[i][j]
     if w==0.0:continue
-    var index:int=cache.indices[i][j] if cache_inputs else int(s.data.bone_indices[i][j])
-    var tr:Transform3D=matrices[index];p+=(tr*v)*w;normal+=(tr.basis*n)*w
+    var index:int=cache_entry.indices[i][j] if cache_inputs else int(s.data.bone_indices[i][j])
+    var xform:Transform3D=matrices[index];p+=(xform*v)*w;normal+=(xform.basis*n)*w
    verts.append(p);norms.append(normal.normalized())
   s.mesh.clear_surfaces()
   for i in range(s.source.get_surface_count()):
-   var arrays:Array=cache.surfaces[i].duplicate(false) if cache_inputs else s.source.surface_get_arrays(i)
+   var arrays:Array=cache_entry.surfaces[i].duplicate(false) if cache_inputs else s.source.surface_get_arrays(i)
    arrays[Mesh.ARRAY_VERTEX]=verts;arrays[Mesh.ARRAY_NORMAL]=norms
    s.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
    s.instance.set_surface_override_material(i,s.materials[i])
-  cache.last_matrices=matrix_bytes
+  cache_entry.last_matrices=matrix_bytes
 
 ## Parsed skin data is immutable after setup unless the owner edits it and calls
 ## this method. No per-frame deep hashing of vertices/weights/bind data is done.

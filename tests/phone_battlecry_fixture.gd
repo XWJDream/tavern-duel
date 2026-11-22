@@ -6,7 +6,7 @@ func _process(_dt):pass
 func _exit_tree():pass
 func play_sound(_kind):pass
 func _event(_kind):pass
-func show_toast(_text):pass
+func show_toast(_message):pass
 func _cancel_spell_audio_preview():pass
 func _reject_feedback(_point,_reason,_origin=Vector2.ZERO):pass
 func _spend_mana(cost,_side=0):mana-=cost

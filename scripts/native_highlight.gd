@@ -90,10 +90,10 @@ func _hero(side: int) -> Dictionary:
 func prepare_hero_mask(side: int) -> bool:
  if heroes.has(side) or _prepared_heroes.has(side): return false
  var prepared := _build_hero(side)
- var ready: bool = renderer.prepare_hero_mask(prepared.actor)
+ var is_ready: bool = renderer.prepare_hero_mask(prepared.actor)
  prepared.holder.hide()
  _prepared_heroes[side] = prepared
- return ready
+ return is_ready
 
 func _build_hero(side: int) -> Dictionary:
  var holder:=Node3D.new();holder.name="OriginalHeroSilhouette_%d"%side;game.spatial_scene.add_child(holder)
@@ -113,9 +113,9 @@ func _build_hero(side: int) -> Dictionary:
 
 func _hero_node(key: String,parent: Node3D,actor: Dictionary,is_root: bool=false):
  var go: Dictionary=hero_assets.objects[key]
- var tr: Dictionary=hero_assets.component(key,"Transform")
+ var xform: Dictionary=hero_assets.component(key,"Transform")
  var node:=Node3D.new();node.name=str(go.name).replace("/","_");parent.add_child(node)
- var data: Dictionary=tr.data
+ var data: Dictionary=xform.data
  node.position=Vector3.ZERO if is_root else Vector3Helper.vec(data.m_LocalPosition)
  node.quaternion=Quaternion(data.m_LocalRotation.x,data.m_LocalRotation.y,data.m_LocalRotation.z,data.m_LocalRotation.w)
  node.scale=Vector3Helper.vec(data.m_LocalScale);node.visible=bool(go.data.get("m_IsActive",true))
@@ -124,9 +124,9 @@ func _hero_node(key: String,parent: Node3D,actor: Dictionary,is_root: bool=false
  var route: Dictionary=renderer.surfaces.hero.get(key,{})
  if not route.is_empty() and route.surfaces.any(func(s):return bool(s.eligible)):
   var mi:=MeshInstance3D.new();mi.mesh=hero_assets.geometry(str(route.mesh_key));mi.layers=0;node.add_child(mi);actor.renderers[key]=mi
- for field in tr.get("refs",{}):
+ for field in xform.get("refs",{}):
   if str(field).begins_with(".m_Children["):
-   var child: Dictionary=hero_assets.objects[tr.refs[field]]
+   var child: Dictionary=hero_assets.objects[xform.refs[field]]
    _hero_node(str(child.refs[".m_GameObject"]),node,actor)
 
 func sync_from_game(delta: float=0.0, boards: Array=[]):

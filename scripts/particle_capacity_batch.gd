@@ -3,16 +3,16 @@ extends RefCounted
 # Existing child particles cannot change until that event loop completes.
 static func count(context:Dictionary,particles:Array,at:float)->int:
 	if not context.has("at") or at<float(context.at) or int(context.get("seen",-1))!=particles.size() or not is_same(context.get("source",[]),particles):
-		var births:Array[float]=[];var ends:Array[float]=[]
+		var rebuild_births:Array[float]=[];var rebuild_ends:Array[float]=[]
 		for p in particles:
 			var birth:float=float(p.birth)
 			var end:float=birth+minf(float(p.life),float(p.get("kill_age",INF)))
 			# The literal old predicate describes half-open [birth,end).
 			# Invalid/zero/negative intervals can never contribute; infinities
 			# remain supported by the same comparisons, NaN intervals do not.
-			if birth<end:births.append(birth);ends.append(end)
-		births.sort();ends.sort()
-		context.births=births;context.ends=ends;context.bi=0;context.ei=0;context.heap=[];context.living=0
+			if birth<end:rebuild_births.append(birth);rebuild_ends.append(end)
+		rebuild_births.sort();rebuild_ends.sort()
+		context.births=rebuild_births;context.ends=rebuild_ends;context.bi=0;context.ei=0;context.heap=[];context.living=0
 	elif at == float(context.at):
 		return int(context.living)
 	var births:Array=context.births;var ends:Array=context.ends;var heap:Array=context.heap
@@ -27,7 +27,7 @@ static func add_expiry(context:Dictionary,end:float)->void:
 	var heap:Array=context.heap
 	var index:int=heap.size();heap.append(end)
 	while index>0:
-		var parent:int=(index-1)/2
+		var parent:int=(index - 1) >> 1
 		if float(heap[parent])<=end:break
 		heap[index]=heap[parent];index=parent
 	heap[index]=end

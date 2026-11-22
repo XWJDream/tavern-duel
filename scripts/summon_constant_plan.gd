@@ -11,13 +11,13 @@ var limited:bool
 var rotates:bool
 var dampen_base:float
 func setup(raw:Dictionary,curves)->void:
- var velocity:Dictionary=raw.get("VelocityModule",{})
+ var velocity_vec:Dictionary=raw.get("VelocityModule",{})
  var limit:Dictionary=raw.get("ClampVelocityModule",{})
  var rotation:Dictionary=raw.get("RotationModule",{})
- velocity_enabled=bool(velocity.get("enabled",false))
- velocity_world=bool(velocity.get("inWorldSpace",false))
+ velocity_enabled=bool(velocity_vec.get("enabled",false))
+ velocity_world=bool(velocity_vec.get("inWorldSpace",false))
  limited=bool(limit.get("enabled",false));rotates=bool(rotation.get("enabled",false))
- var parameters:Array=[velocity.get("x",{}),velocity.get("y",{}),velocity.get("z",{}),velocity.get("speedModifier",{"scalar":1.0}),limit.get("magnitude",{}),rotation.get("curve",{})]
+ var parameters:Array=[velocity_vec.get("x",{}),velocity_vec.get("y",{}),velocity_vec.get("z",{}),velocity_vec.get("speedModifier",{"scalar":1.0}),limit.get("magnitude",{}),rotation.get("curve",{})]
  var active:Array=[velocity_enabled,velocity_enabled,velocity_enabled,velocity_enabled,limited,rotates]
  for index in 6:
   var curve:Dictionary=parameters[index] if active[index] else {}

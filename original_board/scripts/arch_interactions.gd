@@ -119,13 +119,13 @@ func _enter(kind:String,state:String):
    'Wait':sys.waits.append({'seconds':float(p.time),'event':p.finishEvent})
    'AudioPlayRandomClipAction','AudioPlayClipAction':_sound(kind,a)
    _:events.append({'event':'unsupported_action','kind':kind,'class':a['class']})
-func _play(kind:String,name:String,fade:float,finish_policy:String):
- var sys=systems[kind];var clip=sys.source.animations[name];var poses={}
+func _play(kind:String,node_name:String,fade:float,finish_policy:String):
+ var sys=systems[kind];var clip=sys.source.animations[node_name];var poses={}
  for track in clip.tracks:
   var node=probe.source_nodes.get(track.target_node_id)
   if is_instance_valid(node):poses[track.target_node_id]=node.quaternion
- sys.animation={'name':name,'time':0.0,'fade':fade,'fade_time':0.0,'from':poses,'speed':sys.speeds.get(name,1.0)}
- events.append({'event':'animation_play','kind':kind,'clip':name,'speed':sys.animation.speed,'fade':fade,'finish_policy':finish_policy,'time':elapsed})
+ sys.animation={'name':node_name,'time':0.0,'fade':fade,'fade_time':0.0,'from':poses,'speed':sys.speeds.get(node_name,1.0)}
+ events.append({'event':'animation_play','kind':kind,'clip':node_name,'speed':sys.animation.speed,'fade':fade,'finish_policy':finish_policy,'time':elapsed})
  _sample(kind)
 func _sample(kind:String):
  var sys=systems[kind]

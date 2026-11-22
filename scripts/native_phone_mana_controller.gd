@@ -48,13 +48,13 @@ func _event(kind:String,data:Dictionary={}):
  var row=data.duplicate(true);row.kind=kind;row.at=elapsed;source_events.append(row)
  if source_events.size()>256:source_events.pop_front()
  if kind=="source_manager_sound":
-  var name={"m_SoundOnAddPath":"mana_add","m_SoundOnSpendPath":"mana_spend","m_SoundOnRefreshPath":"mana_refresh"}.get(str(data.get("field","")),"")
-  if name=="":_block("Unbound original manager audio event");return
+  var node_name={"m_SoundOnAddPath":"mana_add","m_SoundOnSpendPath":"mana_spend","m_SoundOnRefreshPath":"mana_refresh"}.get(str(data.get("field","")),"")
+  if node_name=="":_block("Unbound original manager audio event");return
   var sound=get_node_or_null("/root/SoundManager")
   if sound==null:_block("Source manager audio adapter unavailable");return
   audio_serial+=1
-  var result=sound.play_phone_source_audio(name,{"scope_id":"phone-mana-manager:%s:%s"%[get_instance_id(),audio_serial],"source_side":0})
-  audio_results.append({"event":name,"at":elapsed,"result":result})
+  var result=sound.play_phone_source_audio(node_name,{"scope_id":"phone-mana-manager:%s:%s"%[get_instance_id(),audio_serial],"source_side":0})
+  audio_results.append({"event":node_name,"at":elapsed,"result":result})
   if audio_results.size()>128:audio_results.pop_front()
 func _new_record(is_temporary:bool,loaded:bool,state:int=0)->Dictionary:
  next_identity+=1

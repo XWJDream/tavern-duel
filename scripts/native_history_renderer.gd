@@ -78,13 +78,13 @@ func _material(record:Dictionary,portrait:Texture2D=null,frame_color:Color=Color
  if shared_material_cache.has(cache_key):return shared_material_cache[cache_key]
  if not SHADER_PATHS.has(record.shader_id):blockers.append("Unported history shader "+str(record.shader_id));return null
  var material=ShaderMaterial.new();material.shader=load(SHADER_PATHS[record.shader_id])
- for name in record.floats:material.set_shader_parameter(name,float(record.floats[name]))
- for name in record.colors:material.set_shader_parameter(name,tint(record.colors[name]))
- for name in record.textures:
-  var tx:Dictionary=record.textures[name]
-  var texture=portrait if portrait!=null and name=="_MainTex" else _texture(str(tx.id))
-  if texture!=null:material.set_shader_parameter(name,texture)
-  material.set_shader_parameter(name+"_ST",Vector4(tx.scale.x,tx.scale.y,tx.offset.x,1.0-tx.scale.y-tx.offset.y))
+ for node_name in record.floats:material.set_shader_parameter(node_name,float(record.floats[node_name]))
+ for node_name in record.colors:material.set_shader_parameter(node_name,tint(record.colors[node_name]))
+ for node_name in record.textures:
+  var tx:Dictionary=record.textures[node_name]
+  var texture=portrait if portrait!=null and node_name=="_MainTex" else _texture(str(tx.id))
+  if texture!=null:material.set_shader_parameter(node_name,texture)
+  material.set_shader_parameter(node_name+"_ST",Vector4(tx.scale.x,tx.scale.y,tx.offset.x,1.0-tx.scale.y-tx.offset.y))
  if record.shader_id=="-5812771937585292081":material.set_shader_parameter("_Color",frame_color)
  material.set_meta("history_source_shader",record.shader_id)
  shared_material_cache[cache_key]=material
@@ -179,11 +179,11 @@ func layout_events(events:Array)->Array:
  for event in events:
   var serial=int(event.serial)
   if not entries.has(serial):
-   var state=_make(event)
-   if state.is_empty():continue
-   entries[serial]=state
-  var state:Dictionary=entries[serial]
-  var next=height+float(state.size)+(float(source.placement_gap) if not visible_events.is_empty() else 0.0)
+   var render_state=_make(event)
+   if render_state.is_empty():continue
+   entries[serial]=render_state
+  var state_dict:Dictionary=entries[serial]
+  var next=height+float(state_dict.size)+(float(source.placement_gap) if not visible_events.is_empty() else 0.0)
   if next>capacity:break
   height=next;visible_events.append(serial)
  return visible_events

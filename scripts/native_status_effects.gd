@@ -69,8 +69,8 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
    effect.events.append({"event":"source_particle_clear","source_key":key,"time":moment})
   "SpellInitActorVariables":
    for field in ["m_actorObject","m_rootObject","m_rootObjectMesh"]:
-    var name: String=str(params.get(field,{}).get("name",""))
-    if name!="":effect.variables[name]="__status_actor"
+    var node_name: String=str(params.get(field,{}).get("name",""))
+    if node_name!="":effect.variables[node_name]="__status_actor"
   "HighlightContinuousUpdateAction":
    effect.events.append({"event":"source_highlight_refresh","duration":_value(effect,params.get("m_updateTime"),0.0),"time":moment})
   "SetAnimationSpeed":
@@ -84,12 +84,12 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
    effect.events.append({"event":"source_status_audio","action":action.class_name,"time":moment,"dispatch":result})
   _:super._action(effect,action,moment)
 
-func _play_clip(effect: Dictionary,key: String,name: String,start: float,speed: float=1.0,blend: float=0.0):
- super._play_clip(effect,key,name,start,1.0,blend)
+func _play_clip(effect: Dictionary,key: String,node_name: String,start: float,speed: float=1.0,blend: float=0.0):
+ super._play_clip(effect,key,node_name,start,1.0,blend)
  var player: Dictionary=effect.clips[key]
  player.status_speed=float(effect.get("animation_speeds",{}).get(key,speed))
  player.status_clip_time=0.0;player.status_clock_age=start
- if name == TAUNT_DEATH_CLIP and key == TAUNT_DEATH_ROOT and effect.has("taunt_player"):
+ if node_name == TAUNT_DEATH_CLIP and key == TAUNT_DEATH_ROOT and effect.has("taunt_player"):
   var animation: AnimationPlayer = effect.taunt_player
   animation.stop(true)
   animation.play(&"death")

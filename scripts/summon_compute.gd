@@ -115,7 +115,7 @@ func run_batch(particles:Array,raw:Dictionary,now:float,stop_time:float)->bool:
  rd.capture_timestamp("summon_begin")
  var list=rd.compute_list_begin()
  rd.compute_list_bind_compute_pipeline(list,pipeline);rd.compute_list_bind_uniform_set(list,uniforms,0);rd.compute_list_set_push_constant(list,push,16)
- rd.compute_list_dispatch(list,(indices.size()+63)/64,1,1);rd.compute_list_end()
+ rd.compute_list_dispatch(list,ceili(indices.size() / 64.0),1,1);rd.compute_list_end()
  rd.capture_timestamp("summon_end")
  rd.submit();rd.sync()
  add_stat("dispatch_submit_sync_usec",Time.get_ticks_usec()-start)

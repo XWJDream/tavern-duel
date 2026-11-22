@@ -51,8 +51,8 @@ var process_count=0
 static func v3(d):return Vector3(d.x,d.y,d.z)
 static func source_vector(d):return REFLECTION*v3(d)
 static func source_transform(p,q,s):
- var rotation=REFLECTION*Basis(Quaternion(q.x,q.y,q.z,q.w).normalized())*REFLECTION
- return Transform3D(Basis(rotation.x*s.x,rotation.y*s.y,rotation.z*s.z),source_vector(p))
+ var rot=REFLECTION*Basis(Quaternion(q.x,q.y,q.z,q.w).normalized())*REFLECTION
+ return Transform3D(Basis(rot.x*s.x,rot.y*s.y,rot.z*s.z),source_vector(p))
 static func raw_transform(t):return source_transform(t.m_LocalPosition,t.m_LocalRotation,t.m_LocalScale)
 func _ready():
  if not build_on_ready:return

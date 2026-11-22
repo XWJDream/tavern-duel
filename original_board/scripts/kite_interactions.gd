@@ -32,16 +32,16 @@ func setup(p):
     if action.enabled and action['class']=='MousePickRandomAction':collider_target=_go_id(action.params.GameObject)
   for obj in source.objects.values():
    if obj.type in ['SphereCollider','BoxCollider'] and obj.refs['.m_GameObject']==collider_target:sys.collider=obj
-  for name in source.animations:
-   if clips.has(name):continue
-   var clip=source.animations[name]
-   clips[name]={'source':clip,'root':clip.animation_root,'name':name,'time':0.0,'enabled':false,'weight':0.0,'fade_from':0.0,'fade_to':0.0,'fade_time':0.0,'fade_duration':0.0,'speed':1.0}
+  for node_name in source.animations:
+   if clips.has(node_name):continue
+   var clip=source.animations[node_name]
+   clips[node_name]={'source':clip,'root':clip.animation_root,'name':node_name,'time':0.0,'enabled':false,'weight':0.0,'fade_from':0.0,'fade_to':0.0,'fade_time':0.0,'fade_duration':0.0,'speed':1.0}
    for track in clip.tracks:
     var node=probe.source_nodes.get(track.target_node_id)
     if not is_instance_valid(node):errors.append('Missing source animation target '+track.target_node_id);continue
     if not rest.has(track.target_node_id):rest[track.target_node_id]={'position':node.position,'rotation':node.quaternion,'scale':node.scale}
-    if track.source_curve.curve.m_Curve.is_empty():ignored_tracks[name+':'+track.target_node_id+':'+track.type]='Serialized curve contains zero keys; preserve existing property rather than invent a pose.'
-    if track.type=='m_FloatCurves':ignored_tracks[name+':'+track.target_node_id+':'+str(track.source_curve.get('attribute',''))]='Editor EulerAnglesHint or Animation.m_PlayAutomatically property; not an alternate transform curve.'
+    if track.source_curve.curve.m_Curve.is_empty():ignored_tracks[node_name+':'+track.target_node_id+':'+track.type]='Serialized curve contains zero keys; preserve existing property rather than invent a pose.'
+    if track.type=='m_FloatCurves':ignored_tracks[node_name+':'+track.target_node_id+':'+str(track.source_curve.get('attribute',''))]='Editor EulerAnglesHint or Animation.m_PlayAutomatically property; not an alternate transform curve.'
   systems[kind]=sys
  for kind in systems:_enter(kind,systems[kind].source.fsm.start_state)
  _sample_all();skin.advance(0)
@@ -147,21 +147,21 @@ func _fade(clip:Dictionary,target:float,duration:float):
  if duration<=0:
   clip.weight=target
   if target<=0:clip.enabled=false
-func _play(kind:String,name:String,fade:float,mode:int):
- if not clips.has(name):errors.append('Missing clip '+name);return
- var clip=clips[name]
+func _play(kind:String,node_name:String,fade:float,mode:int):
+ if not clips.has(node_name):errors.append('Missing clip '+node_name);return
+ var clip=clips[node_name]
  if mode!=4:errors.append('Unexpected playMode '+str(mode))
  for other in clips.values():
-  if other.root==clip.root and other.name!=name and other.enabled:_fade(other,0.0,fade)
+  if other.root==clip.root and other.name!=node_name and other.enabled:_fade(other,0.0,fade)
  # Source CrossFade does not restart a still-enabled clip. Stopped clips start at 0.
  if not clip.enabled:clip.time=0.0;clip.weight=0.0
  clip.enabled=true;_fade(clip,1.0,fade)
- events.append({'event':'animation_play','kind':kind,'state':systems[kind].state,'clip':name,'root':clip.root,'crossfade_seconds':fade,'play_mode':mode,'time':elapsed})
-func _blend(kind:String,name:String,target:float,duration:float):
- var clip=clips[name]
+ events.append({'event':'animation_play','kind':kind,'state':systems[kind].state,'clip':node_name,'root':clip.root,'crossfade_seconds':fade,'play_mode':mode,'time':elapsed})
+func _blend(kind:String,node_name:String,target:float,duration:float):
+ var clip=clips[node_name]
  if not clip.enabled:clip.time=0.0;clip.weight=0.0
  clip.enabled=true;_fade(clip,target,duration)
- events.append({'event':'animation_blend','kind':kind,'state':systems[kind].state,'clip':name,'weight':target,'seconds':duration,'time':elapsed})
+ events.append({'event':'animation_blend','kind':kind,'state':systems[kind].state,'clip':node_name,'weight':target,'seconds':duration,'time':elapsed})
 func _sample_all():
  var samples={}
  for clip in clips.values():
@@ -174,7 +174,7 @@ func _sample_all():
    if keys.is_empty():continue
    match track.type:
     'm_RotationCurves':
-     prop='rotation';var q=Curves.sample_quaternion(keys,t);value=Quaternion(-q.x,-q.y,q.z,q.w)
+     prop='rotation';var q_item=Curves.sample_quaternion(keys,t);value=Quaternion(-q_item.x,-q_item.y,q_item.z,q_item.w)
     'm_PositionCurves':
      prop='position';value=Vector3(Curves.sample_scalar(keys,t,'x'),Curves.sample_scalar(keys,t,'y'),-Curves.sample_scalar(keys,t,'z'))
     'm_ScaleCurves':
@@ -193,7 +193,7 @@ func _sample_all():
     var q:Quaternion=pair.value
     if base.dot(q)<0:q=-q
     v+=Vector4(q.x,q.y,q.z,q.w)*float(pair.weight)
-   var q=Quaternion(v.x,v.y,v.z,v.w).normalized();var b=Basis(q);var s=node.scale
+   var q_item=Quaternion(v.x,v.y,v.z,v.w).normalized();var b=Basis(q_item);var s=node.scale
    node.basis=Basis(b.x*s.x,b.y*s.y,b.z*s.z)
   else:
    var v:Vector3=base*remaining
@@ -287,8 +287,8 @@ func get_audit():
  var states={};var animations={}
  for kind in systems:
   var s=systems[kind];states[kind]={'state':s.state,'state_time':s.time,'gates':s.gates.duplicate(true),'pending':s.pending.duplicate(true),'tween':s.tween.duplicate(true)}
- for name in clips:
-  var c=clips[name];animations[name]={'root':c.root,'time':c.time,'enabled':c.enabled,'weight':c.weight,'target_weight':c.fade_to,'duration':c.source.duration_seconds,'wrap_mode':c.source.wrap_mode}
+ for node_name in clips:
+  var c=clips[node_name];animations[node_name]={'root':c.root,'time':c.time,'enabled':c.enabled,'weight':c.weight,'target_weight':c.fade_to,'duration':c.source.duration_seconds,'wrap_mode':c.source.wrap_mode}
  return {'systems':states,'animations':animations,'skin':skin.get_audit() if is_instance_valid(skin) else {},'events':events.duplicate(true),'errors':errors.duplicate(),'closed':closed,'ignored_nontransform_tracks':ignored_tracks,'compatibility':['Original 2223-vertex skin, 13 bones, weights/bind matrices and 5 original animation clips; no synthetic sway.','Original per-action gates, same-press checkFirstFrame managed desktop call chain, action Finish and renderer-only visibility preserved.','Shared original Animation roots support StopAll interruptions across the two FSMs. Full-client inter-FSM Update ordering remains unobserved; stable kite-then-pole order is explicit.','Unweighted Hermite curves with quaternion normalization. Multi-clip weight fades and normalized quaternion averaging are a declared compatibility approximation to native Unity Legacy crossfade/Blend, not native playback parity.','Source nonloop clip endpoints are sampled then disabled; native pose reset behavior after disabling has not been sampled.','Original WAVs, action volume/pitch/weights, one-time anchor world-position copy, listener/min/max, and FlyAway AudioSource panLevel .2 are preserved. Godot panning, partial spatial stereo, mixer/ducking/reverb and audio backend are not Unity-native parity.','No invented particle effects are attached to kite actions; source particle systems are separately audited by the board particle controller.','Selected source collider ray tests are supported, not full-client nearest physics hit/occlusion parity.']}
 func close_interaction():
  if closed:return

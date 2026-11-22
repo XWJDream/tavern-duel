@@ -21,12 +21,12 @@ func schedule():
 func _process(_delta: float):
 	if not enabled or not auto_bake:return
 	var dirty:=false
-	var ready:=false
+	var is_ready:=false
 	for key in renderer.cards:
 		if bool(renderer.cards[key].get("rt_cache_dirty",true)):
 			dirty=true
-			if can_bake(key):ready=true
-	if ready and not draw_pending:
+			if can_bake(key):is_ready=true
+	if is_ready and not draw_pending:
 		draw_pending=true
 		RenderingServer.frame_post_draw.connect(_after_draw,CONNECT_ONE_SHOT)
 	if not dirty:set_process(false)
@@ -113,7 +113,7 @@ func bake_card(key: String) -> bool:
 	# Rebind game/spatial consumers before discarding any viewport attachment.
 	# World-hand clones share the original title materials changed above; the
 	# transmission mirror copies those source parameters on the next scene sync.
-	renderer.card_texture_ready.emit(key,output,renderer)
+	renderer.notify_card_texture_ready(key,output)
 	for view in _views(state,"card")+_views(state,"title"):
 		if not view.has_meta("rt_cache_original_size"):view.set_meta("rt_cache_original_size",view.size)
 		view.render_target_update_mode=SubViewport.UPDATE_DISABLED
@@ -132,7 +132,7 @@ func prepare_cost_redraw(key: String):
 		# Disabling after a bake must not leave future redraw at 2x2 or keep an
 		# obsolete public image. Restore the live original-size card output.
 		state.erase("cached_output")
-		renderer.card_texture_ready.emit(key,state.output_viewport.get_texture(),renderer)
+		renderer.notify_card_texture_ready(key,state.output_viewport.get_texture())
 	# Keep the last valid full-resolution image visible while the original
 	# multipass redraw completes, instead of exposing freshly resized blank RTs.
 	schedule()

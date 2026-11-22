@@ -45,7 +45,7 @@ func card_geometry(renderer,kind:String)->Dictionary:
 	var minion=kind=="minion_in_hand"
 	var cam=Transform3D(Basis.from_euler(Vector3(-PI/2,0,0)),Vector3(-0.0553,7,-0.0408) if minion else Vector3(-0.05385,7,-0.04296))
 	var height=3.35 if minion else 3.23
-	var scale=242.0/height
+	var scl=242.0/height
 	for r in prof.renderers:
 		if not r.get("readyHighlight",false):continue
 		var mesh=renderer._geometry(renderer.meshes[r.meshKey])
@@ -53,7 +53,7 @@ func card_geometry(renderer,kind:String)->Dictionary:
 		var verts=PackedVector2Array();var colors=PackedColorArray()
 		for i in source[Mesh.ARRAY_VERTEX].size():
 			var point=cam.affine_inverse()*transforms[r.nodeId]*source[Mesh.ARRAY_VERTEX][i]
-			verts.append(Vector2(point.x*scale,-point.y*scale))
+			verts.append(Vector2(point.x*scl,-point.y*scl))
 			var red=source[Mesh.ARRAY_COLOR][i].r if source[Mesh.ARRAY_COLOR]!=null else 1.0
 			var ux=source[Mesh.ARRAY_TEX_UV2][i].x if source[Mesh.ARRAY_TEX_UV2]!=null else source[Mesh.ARRAY_TEX_UV][i].x
 			colors.append(Color(red,ux,0,1))

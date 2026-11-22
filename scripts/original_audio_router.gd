@@ -55,8 +55,8 @@ func _process(delta: float):
 		for i in range(_pending_jobs.size()):
 			if float(_pending_jobs[i].due) <= _limit_clock and int(_pending_jobs[i].get("not_before_frame",0)) <= Engine.get_process_frames(): ready_index = i; break
 		if ready_index < 0: break
-		var ready = _pending_jobs[ready_index]; _pending_jobs.remove_at(ready_index)
-		_execute_job(ready)
+		var is_ready = _pending_jobs[ready_index]; _pending_jobs.remove_at(ready_index)
+		_execute_job(is_ready)
 	_update_envelopes()
 	_update_ducking()
 	for state in _instances.values(): _apply_volume(state)

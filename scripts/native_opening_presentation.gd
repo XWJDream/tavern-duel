@@ -94,7 +94,7 @@ func prepare_step()->bool:
    hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world);hero_labels.fade_out_start=.6+intro_extension
   Preparation.INTERFACE:_setup_interface()
   Preparation.READY:return true
- preparation+=1
+ preparation = (preparation + 1) as Preparation
  return preparation==Preparation.READY
 
 func _setup_assets():
@@ -552,8 +552,8 @@ func _card_pose(index:int,t:float)->Dictionary:
   pose.scale=pose.scale.lerp(rest.scale,Rotation.ease_out_expo_progress(age,.25))
  return pose
 func _replacement_clip(pose:Dictionary,age:float,reverse:bool):
- var name="MulliganCardFlipDownToDeck_iPhone" if mobile else "MulliganCardFlipDownToDeck"
- var data:Dictionary=assets.clips[name].data
+ var node_name="MulliganCardFlipDownToDeck_iPhone" if mobile else "MulliganCardFlipDownToDeck"
+ var data:Dictionary=assets.clips[node_name].data
  var duration:float=float(data.m_MuscleClip.m_StopTime)
  var t=clampf(duration-age if reverse else age,0,duration)
  for track in data.get("m_RotationCurves",[]):pose.quaternion=Curves.quaternion_curve(track.curve,t)
@@ -561,13 +561,13 @@ func _replacement_clip(pose:Dictionary,age:float,reverse:bool):
 func _audio_tick(t:float):
  if phase=="deal":
   for i in game.flow.first_hand_count:
-   var name="deal:"+str(i)
-   if t>=deal_delay(i)+.04 and not played.has(name):played[name]=true;play_audio("deal")
+   var node_name="deal:"+str(i)
+   if t>=deal_delay(i)+.04 and not played.has(node_name):played[node_name]=true;play_audio("deal")
  elif phase=="replace":
   if t>=.2 and not played.has("button_death"):played.button_death=true;play_audio("button_death")
   for rank in game.flow.selected.size():
-   var name="replace:"+str(rank)
-   if t>=game.flow.selected.size()*.5+rank*.5+.5 and not played.has(name):played[name]=true;play_audio("replace")
+   var node_name="replace:"+str(rank)
+   if t>=game.flow.selected.size()*.5+rank*.5+.5 and not played.has(node_name):played[node_name]=true;play_audio("replace")
 func play_audio(event:String):
  if disposed or not Audio.permitted(game):return
  var paths={"keep":"keep_GM_ChatWarning.wav","reject":"reject_HeroDropItem1.wav","deal":"deal_FX_GameStart09_CardsOntoTable.wav","dismiss":"dismiss_FX_GameStart28_CardDismissWoosh2_v2.wav","replace":"replace_FX_GameStart30_CardReplaceSingle.wav","button_birth":"button_birth_floating_button_appears.wav","button_death":"button_death_floating_button_press.wav"}

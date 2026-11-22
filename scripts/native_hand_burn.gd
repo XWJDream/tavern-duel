@@ -87,17 +87,17 @@ func sync():
    var piece=_make(entry)
    if piece.is_empty():continue
    pieces[ticket]=piece
-  var piece:Dictionary=pieces[ticket]
-  var pose=Draw.flight(piece.start,piece.finish,piece.finish_scale,minf(float(entry.age),Timeline.FLIGHT))
+  var piece_item:Dictionary=pieces[ticket]
+  var pose=Draw.flight(piece_item.start,piece_item.finish,piece_item.finish_scale,minf(float(entry.age),Timeline.FLIGHT))
   var b=Hand.source_basis(pose.rotation)
-  piece.root.transform=Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)
+  piece_item.root.transform=Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)
   var age:float=float(entry.age)-Timeline.FLIGHT
   if age<0:continue
-  if piece.effect.is_empty():_birth(piece)
-  piece.actor.root.visible=age<Timeline.HIDE_ACTOR
-  assets.sample_clip(piece.effect,"CardBurnUpFire",age,"BurnCardQuad")
-  for particle in piece.particles:particle.seek(age)
-  for group in piece.effect.materials.values():
+  if piece_item.effect.is_empty():_birth(piece_item)
+  piece_item.actor.root.visible=age<Timeline.HIDE_ACTOR
+  assets.sample_clip(piece_item.effect,"CardBurnUpFire",age,"BurnCardQuad")
+  for particle in piece_item.particles:particle.seek(age)
+  for group in piece_item.effect.materials.values():
    for material in group:
     if material is ShaderMaterial:material.set_shader_parameter("_UnityTimeX",float(game.elapsed)*0.05)
  for ticket in pieces.keys():

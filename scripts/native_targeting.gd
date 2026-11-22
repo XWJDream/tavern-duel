@@ -39,26 +39,26 @@ func _projection_basis() -> Basis:
  return Basis(Vector3.RIGHT,Vector3(0,sin(PI/12.0),cos(PI/12.0)),Vector3(0,cos(PI/12.0),-sin(PI/12.0)))*SCALE
 
 func _source_point(point: Vector2) -> Vector3:
- var projection=SourceProjection.from_game(game)
- if projection!=null:
+ var projection_basis=SourceProjection.from_game(game)
+ if projection_basis!=null:
   # TargetReticleManager.UpdateArrowPosition0x060060ff 01b5..01d4:
-  # the same original layer9 collider hit as PositionHeldCard, not guessed Y.
+  # the same original layer9 collider hit_result as PositionHeldCard, not guessed Y.
   var held=game.get("source_held_motion")
   if held!=null:
    if held.game==null:held.setup(game)
    var hit:Dictionary=held.hit(point)
    return hit.source_world if not hit.is_empty() else Vector3.INF
-  # Explicit-plane contract is retained for isolated projection tests only.
-  var anchor=projection.resolve_anchor("targeting_plane")
+  # Explicit-plane contract is retained for isolated projection_basis tests only.
+  var anchor=projection_basis.resolve_anchor("targeting_plane")
   if anchor.is_empty() or not anchor.get("plane") is Plane:
-   projection.block("Target reticle pointer requires the verified original targeting plane");return Vector3.INF
-  var hit=projection.screen_to_source_on_plane(point,anchor.plane)
-  return hit.position if not hit.is_empty() else Vector3.INF
+   projection_basis.block("Target reticle pointer requires the verified original targeting plane");return Vector3.INF
+  var hit_result=projection_basis.screen_to_source_on_plane(point,anchor.plane)
+  return hit_result.position if not hit_result.is_empty() else Vector3.INF
  return Vector3((point.x-800.0)/(100.0*SCALE),0.0,(450.0-point.y)/(100.0*SCALE*cos(PI/12.0)))
 
 func _screen_point(point: Vector3) -> Vector2:
- var projection=SourceProjection.from_game(game)
- if projection!=null:return projection.source_to_screen(point)
+ var projection_basis=SourceProjection.from_game(game)
+ if projection_basis!=null:return projection_basis.source_to_screen(point)
  var mapped: Vector3=_projection_basis()*point
  return Vector2(800.0+mapped.x*100.0,450.0-mapped.y*100.0)
 
@@ -82,14 +82,14 @@ func _local_request() -> Dictionary:
    key=game.cards[game.pending_battlecry.index].key
  var feedback: Dictionary=game._target_feedback_at(game.pointer)
  var source: Vector3
- var projection=SourceProjection.from_game(game)
- if projection!=null:
+ var projection_basis=SourceProjection.from_game(game)
+ if projection_basis!=null:
   var anchor:Dictionary={}
   match origin_kind:
-   "hero":anchor=projection.resolve_anchor("hero:0")
-   "hero_power":anchor=projection.resolve_anchor("power:0")
-   "attacker":anchor=projection.resolve_anchor(game.unit_by_id(unit_id))
-   "battlecry_source":anchor=projection.resolve_anchor(game.pending_battlecry)
+   "hero":anchor=projection_basis.resolve_anchor("hero:0")
+   "hero_power":anchor=projection_basis.resolve_anchor("power:0")
+   "attacker":anchor=projection_basis.resolve_anchor(game.unit_by_id(unit_id))
+   "battlecry_source":anchor=projection_basis.resolve_anchor(game.pending_battlecry)
   if anchor.is_empty():return {}
   source=anchor.position
  else:source=_source_point(origin)
@@ -116,10 +116,10 @@ func _opponent_request() -> Dictionary:
   elif entry.key=="CS2_034":origin=Vector2(948,196);origin_kind="hero_power"
   var source:Vector3
   var endpoint:Vector3
-  var projection=SourceProjection.from_game(game)
-  if projection!=null:
-   var anchor=projection.resolve_anchor(entry.unit if origin_kind=="attacker" else ("power:1" if origin_kind=="hero_power" else "hero:1"))
-   var target=projection.resolve_anchor(entry.target)
+  var projection_basis=SourceProjection.from_game(game)
+  if projection_basis!=null:
+   var anchor=projection_basis.resolve_anchor(entry.unit if origin_kind=="attacker" else ("power:1" if origin_kind=="hero_power" else "hero:1"))
+   var target=projection_basis.resolve_anchor(entry.target)
    if anchor.is_empty() or target.is_empty():return {}
    source=anchor.position;endpoint=target.position
   else:source=_source_point(origin);endpoint=_source_point(entry.target.pos)

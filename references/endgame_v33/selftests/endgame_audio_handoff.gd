@@ -32,12 +32,12 @@ func run():
    var unit=game._new_unit("CS2_182",side,Vector2(600,300+side*200));unit.hp=1
    (game.allies if side==0 else game.enemies).append(unit)
   var ids: Array=[game.allies[0].id,game.enemies[0].id,-1000,-1001]
-  var seed:=0
+  var attempt:=0
   while true:
-   var oracle:=RandomNumberGenerator.new();oracle.seed=seed
+   var oracle:=RandomNumberGenerator.new();oracle.seed=attempt
    if oracle.randi_range(0,3)==desired:break
-   seed+=1
-  router.random.seed=seed
+   attempt+=1
+  router.random.seed=attempt
   var rule_rng=game.flow.random.state
   game.rules.resolve_spell("CS2_062",{},1)
   var audit=game.native_endgame.get_audit();var wave=audit.death_voice_history[0]

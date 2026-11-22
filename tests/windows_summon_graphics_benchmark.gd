@@ -30,7 +30,7 @@ func measure(label:String,count:int,action:Callable):
   if value>16.667:slow16+=1
   if value>33.333:slow33+=1
   if value>50:slow50+=1
- print("WINDOWS_PHASE ",JSON.stringify({"phase":label,"frames":count,"mean_ms":times.reduce(func(total,value):return total+value,0.0)/count,"p50_ms":times[count/2],"p95_ms":times[int(count*.95)],"p99_ms":times[int(count*.99)],"over16_7_pct":100.0*slow16/count,"over33_3_pct":100.0*slow33/count,"over50_pct":100.0*slow50/count,"draw_p50":draws[count/2],"draw_p95":draws[int(count*.95)],"busy_end":game.busy,"summon_active_end":game.native_summon.instances.size(),"health":game.health,"hand":game.cards.size(),"units":game.allies.size()+game.enemies.size()}))
+ print("WINDOWS_PHASE ",JSON.stringify({"phase":label,"frames":count,"mean_ms":times.reduce(func(total,value):return total+value,0.0)/count,"p50_ms":times[count >> 1],"p95_ms":times[int(count*.95)],"p99_ms":times[int(count*.99)],"over16_7_pct":100.0*slow16/count,"over33_3_pct":100.0*slow33/count,"over50_pct":100.0*slow50/count,"draw_p50":draws[count >> 1],"draw_p95":draws[int(count*.95)],"busy_end":game.busy,"summon_active_end":game.native_summon.instances.size(),"health":game.health,"hand":game.cards.size(),"units":game.allies.size()+game.enemies.size()}))
 func card_index(key):
  for i in game.cards.size():
   if game.cards[i].key==key:return i
@@ -97,5 +97,5 @@ func make_game():
  var file=FileAccess.open("user://summon_graphics_game.gd",FileAccess.WRITE);file.store_string(source);file.close()
  var script=ResourceLoader.load("user://summon_graphics_game.gd","",ResourceLoader.CACHE_MODE_IGNORE)
  require(script!=null,"generated game script loaded")
- print("SUMMON_BENCH_MODE ",JSON.stringify({"reference":reference,"color_reference":color_reference,"size_reference":size_reference,"fixed_main_visual_dt":fixed,"dt":1.0/60.0 if fixed else -1,"window_frames":180,"note":"Compare second round; fixed window is 3 simulated seconds, including still-active tails. Main clock fixed, rendering remains real."}))
+ print("SUMMON_BENCH_MODE ",JSON.stringify({"reference":reference,"color_reference":color_reference,"size_reference":size_reference,"fixed_main_visual_dt":fixed,"dt":1.0/60.0 if fixed else -1.0,"window_frames":180,"note":"Compare second round; fixed window is 3 simulated seconds, including still-active tails. Main clock fixed, rendering remains real."}))
  return script.new()

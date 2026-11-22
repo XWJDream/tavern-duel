@@ -66,14 +66,14 @@ func request_state(state):
  transitions.append({'serial':transition_serial,'target':target,'source_sequence':clip_queue.duplicate()})
  if transitions.size()>32:transitions.pop_front()
  _start_next_clip();return true
-func _state(name):
+func _state(node_name):
  for entry in source.states:
-  if entry.name==name:return entry
+  if entry.name==node_name:return entry
  return {}
 func _set_endpoint(state):
  dynamic_instance.node.position=Vector3.ZERO;dynamic_instance.node.quaternion=Quaternion.IDENTITY
- var name={'yellow':'ENDTURN_YOUR_TURN','green':'ENDTURN_NO_MORE_PLAYS','gray':'ENDTURN_WAITING'}[state]
- var entry=_state(name);_apply_clip(entry,float(entry.duration))
+ var node_name={'yellow':'ENDTURN_YOUR_TURN','green':'ENDTURN_NO_MORE_PLAYS','gray':'ENDTURN_WAITING'}[state]
+ var entry=_state(node_name);_apply_clip(entry,float(entry.duration))
 func _start_next_clip():
  if clip_queue.is_empty():
   active_clip={};settled_state=current_request;settle_draws=3;return

@@ -270,7 +270,6 @@ func draw_coin_grant():
 func play_coin(side: int,source: Vector2):
 	var base=game.max_mana if side==0 else game.enemy_max_mana
 	var available=game.mana if side==0 else game.enemy_mana
-	var crystals=mini(10,maxi(base,available))
 	var slot=clampi(available-1,0,9)
 	var target=Vector2(1114+slot*25,831) if side==0 else Vector2(1018,54)
 	coin_effects.append({"age":0.0,"side":side,"source":source,"target":target,"slot":slot,"base":base,"overflow":available>base})

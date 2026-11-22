@@ -20,8 +20,8 @@ class Probe:
  static func v3(d):return Vector3(d.x,d.y,d.z)
  static func source_vector(d):return REFLECTION*v3(d)
  static func source_transform(p,q,s):
-  var rotation=REFLECTION*Basis(Quaternion(q.x,q.y,q.z,q.w).normalized())*REFLECTION
-  return Transform3D(Basis(rotation.x*s.x,rotation.y*s.y,rotation.z*s.z),source_vector(p))
+  var rot=REFLECTION*Basis(Quaternion(q.x,q.y,q.z,q.w).normalized())*REFLECTION
+  return Transform3D(Basis(rot.x*s.x,rot.y*s.y,rot.z*s.z),source_vector(p))
  static func raw_transform(t):return source_transform(t.m_LocalPosition,t.m_LocalRotation,t.m_LocalScale)
 
 var failures=[]
@@ -39,7 +39,7 @@ func _fixture(phone):
   var n=Node3D.new();p.source_nodes[row.id]=n
   if str(row.parent).is_empty():p.source_root.add_child(n)
   else:p.source_nodes[row.parent].add_child(n)
-  n.transform=p.source_transform(row.position,row.rotation,row.scale);n.visible=bool(row.active)
+  n.transform=Probe.source_transform(row.position,row.rotation,row.scale);n.visible=bool(row.active)
   for renderer in row.renderers:
    var r=MeshInstance3D.new();n.add_child(r);r.visible=bool(renderer.enabled);p.renderer_nodes[renderer.id]=r
  var profile=JSON.parse_string(FileAccess.get_file_as_string('res://original_board/assets/phone/interaction_profile.json'))

@@ -88,9 +88,9 @@ func _update_transition():
  if playing or desired_state==3 or desired_state==visible_state:return
  if in_game and not birth_played:return
  _play(transition_name(visible_state,desired_state,temporary),desired_state)
-func _play(name:String,target:int):
- if name=="" or not assets.clips.has(name):_block("Missing source mana clip "+name);return
- clip=name;clip_time=0.0;clip_started=elapsed;animation_target=target;event_index=0;playing=true
+func _play(node_name:String,target:int):
+ if node_name=="" or not assets.clips.has(node_name):_block("Missing source mana clip "+node_name);return
+ clip=node_name;clip_time=0.0;clip_started=elapsed;animation_target=target;event_index=0;playing=true
  _sample(0.0)
 func advance(delta:float):
  elapsed+=maxf(delta,0.0)
@@ -124,9 +124,9 @@ func _sample(seconds:float):
  # are retained but must not be retargeted to the new systems without evidence.
  # Missing legacy Point light tracks are no-ops, as no Light component exists.
 func _event(event:Dictionary):
- var name=str(event.functionName)
- if not event_routes.has(name):_block("Unresolved source mana callback "+name);return
- for operation in event_routes[name]:
+ var node_name=str(event.functionName)
+ if not event_routes.has(node_name):_block("Unresolved source mana callback "+node_name);return
+ for operation in event_routes[node_name]:
   var key=str(operation.target)
   if not particle_specs.has(key):_block("Source callback target absent "+key);continue
   var event_time=clip_started+float(event.time)
@@ -173,8 +173,8 @@ func prime_state(value:int)->bool:
  if in_game or playing or elapsed>0.0 or not value in [0,1,2]:return false
  desired_state=value;visible_state=value
  if value!=0:
-  var name=transition_name(0,value,temporary)
-  assets.sample_clip(state,name,assets.clip_length(name))
+  var node_name=transition_name(0,value,temporary)
+  assets.sample_clip(state,node_name,assets.clip_length(node_name))
  return true
 
 func _audio(event:String):

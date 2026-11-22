@@ -104,27 +104,27 @@ func _build_entry(record: Dictionary, owner_key: String, source_key: String) -> 
 	for reference in [".m_AlphaObjectToRender",".m_ReplacmentShader"]:
 		if not str(record.refs.get(reference,"")).is_empty():_warn("Unsupported original alternate capture reference "+reference+": "+str(record.key))
 	if int(d.get("m_LayerMask",{}).get("m_Bits",4294967295))!=4294967295:_warn("Source selective Unity layer mapping not available: "+str(record.key))
-	var owner: Node3D = state.nodes[owner_key]; var source: Node3D = state.nodes[source_key]
-	var entry: Dictionary = {"key":record.key,"owner_key":owner_key,"source_key":source_key,"data":d,"record":record,"owner":owner,"source":source,"captures":[],"passes":[],"plane":null,"bloom_plane":null,"mirrors":{},"updates":0,"dirty":true,"original_materials":[],"original_textures":[],"generated":false}
+	var owner_node: Node3D = state.nodes[owner_key]; var source: Node3D = state.nodes[source_key]
+	var entry: Dictionary = {"key":record.key,"owner_key":owner_key,"source_key":source_key,"data":d,"record":record,"owner":owner_node,"source":source,"captures":[],"passes":[],"plane":null,"bloom_plane":null,"mirrors":{},"updates":0,"dirty":true,"original_materials":[],"original_textures":[],"generated":false}
 	entry.offscreen=offscreen
-	entry.world_scale = _source_scale(owner, bool(d.get("m_UniformWorldScale", false)))
+	entry.world_scale = _source_scale(owner_node, bool(d.get("m_UniformWorldScale", false)))
 	entry.size = texture_size(d, entry.world_scale, quality)
 	if offscreen:
 		var output:MeshInstance3D=state.renderers.get(owner_key)
 		if output==null or output.mesh==null:_warn("OffScreenRenderFX output mesh missing: "+str(record.key));return
 		entry.size=Vector2i(maxi(1,int(d.get("RenderResolutionX",256))),maxi(1,int(d.get("RenderResolutionY",256))))
 		entry.original_plane_visible=output.visible
-		entry.offscreen_height=2.0*float(d.get("ForceSize",0)) if float(d.get("ForceSize",0))!=0 else owner.scale.x*(output.mesh.get_aabb().size.x if bool(d.get("UseBounds",true)) else 1.0)
+		entry.offscreen_height=2.0*float(d.get("ForceSize",0)) if float(d.get("ForceSize",0))!=0 else owner_node.scale.x*(output.mesh.get_aabb().size.x if bool(d.get("UseBounds",true)) else 1.0)
 		var offset:=Vector3(250,250+10*offscreen_sequence,0);offscreen_sequence+=1
 		var source_parent:=_source_transform(source.get_parent())
 		entry.offscreen_local_offset=source_parent.basis.inverse()*offset
 		var initial_source:=_source_transform(source)
 		var initial_camera:=Transform3D(initial_source.basis.orthonormalized()*(Basis(Vector3.UP,PI)*Basis(Vector3.RIGHT,PI/2)),initial_source.origin+offset)
-		entry.offscreen_camera_local=_source_transform(owner).affine_inverse()*initial_camera
+		entry.offscreen_camera_local=_source_transform(owner_node).affine_inverse()*initial_camera
 		var rect:Dictionary=d.get("CameraRect",{})
 		if float(rect.get("x",0))!=0 or float(rect.get("y",0))!=0 or float(rect.get("width",1))!=1 or float(rect.get("height",1))!=1:_warn("Unsupported non-full OffScreenRenderFX camera rect: "+str(record.key))
-	entry.initial_owner_rotation = _source_transform(owner).basis.orthonormalized()
-	entry.initial_source_world_offset = _source_transform(source).origin - _source_transform(owner).origin
+	entry.initial_owner_rotation = _source_transform(owner_node).basis.orthonormalized()
+	entry.initial_source_world_offset = _source_transform(source).origin - _source_transform(owner_node).origin
 	entry.initial_source_relative_rotation = entry.initial_owner_rotation.inverse() * _source_transform(source).basis.orthonormalized()
 	var clear := _color(d.get("m_ClearColor", {}))
 	entry.main_capture = _capture(entry, entry.size, clear, "Main")
@@ -157,7 +157,7 @@ func _build_entry(record: Dictionary, owner_key: String, source_key: String) -> 
 				var bloom_plane := MeshInstance3D.new(); bloom_plane.name="OriginalBloomPlane"
 				bloom_plane.mesh=plane_mesh(float(d.m_Width),float(d.m_Height))
 				bloom_plane.set_meta("r2t_generated",true)
-				var parent: Node3D = entry.plane if is_instance_valid(entry.plane) else owner
+				var parent: Node3D = entry.plane if is_instance_valid(entry.plane) else owner_node
 				parent.add_child(bloom_plane); bloom_plane.position=Vector3(0,0.15,0)
 				bloom_plane.material_override=_plane_material(entry,true)
 				bloom_plane.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -300,9 +300,9 @@ static func _prepare_shader_variant(shader: Shader, reverse_cull: bool, bounded_
 	prepared[code] = variant
 	return variant
 
-func _copy_uniform(material:ShaderMaterial,name:String,value) -> void:
-	if material.get_shader_parameter(name)!=value:
-		material.set_shader_parameter(name,value)
+func _copy_uniform(material:ShaderMaterial,node_name:String,value) -> void:
+	if material.get_shader_parameter(node_name)!=value:
+		material.set_shader_parameter(node_name,value)
 
 static func shared_shader_audit()->Dictionary:
 	var live:=0
@@ -417,11 +417,11 @@ func sync(seconds: float) -> void:
 	# Unity Start is delayed until the first active/enabled frame, then never
 	# repeated after a disable/re-enable. Allocate and enable only at that point.
 	for pending in pending_offscreen.duplicate():
-		var owner:Node3D=state.nodes.get(pending.owner_key)
+		var owner_node:Node3D=state.nodes.get(pending.owner_key)
 		var source:Node3D=state.nodes.get(pending.source_key)
-		if not is_instance_valid(owner) or not is_instance_valid(source):
+		if not is_instance_valid(owner_node) or not is_instance_valid(source):
 			pending_offscreen.erase(pending);continue
-		if bool(pending.record.data.get("m_Enabled",true)) and owner.is_visible_in_tree():
+		if bool(pending.record.data.get("m_Enabled",true)) and owner_node.is_visible_in_tree():
 			_build_entry(pending.record,pending.owner_key,pending.source_key)
 			pending_offscreen.erase(pending)
 	for entry in entries:
@@ -521,17 +521,17 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refr
 		if source.mesh==null:continue
 		var id: int=source.get_instance_id(); seen[id]=true
 		if not capture.mirrors.has(id):
-			var pair: Dictionary={"source":source}
+			var pair_entry: Dictionary={"source":source}
 			for kind in ["color","alpha"]:
 				var mirror:=MeshInstance3D.new(); mirror.name="Capture_%s_%d"%[kind,id]
 				capture[kind].geometry.add_child(mirror); mirror.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				pair[kind]=mirror
-			capture.mirrors[id]=pair
+				pair_entry[kind]=mirror
+			capture.mirrors[id]=pair_entry
 		var visible: bool=source.is_visible_in_tree()
-		var pair: Dictionary=capture.mirrors[id]
+		var pair_item: Dictionary=capture.mirrors[id]
 		var pose := _capture_transform(entry,source)
 		for kind in ["color","alpha"]:
-			var mirror: MeshInstance3D=pair[kind]
+			var mirror: MeshInstance3D=pair_item[kind]
 			if mirror.visible!=visible:mirror.visible=visible
 			if not visible:continue
 			if mirror.transform!=pose:mirror.transform=pose
@@ -541,7 +541,7 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refr
 			for surface in range(source.mesh.get_surface_count()):
 				var material: Material=source.get_active_material(surface)
 				var capture_material := _frame_capture_material(material,kind)
-				var bound := _bind_capture_material(capture_material,pair,kind,surface,mirror,capture[kind].camera)
+				var bound := _bind_capture_material(capture_material,pair_item,kind,surface,mirror,capture[kind].camera)
 				if mirror.get_surface_override_material(surface)!=bound:
 					mirror.set_surface_override_material(surface,bound)
 		if bool(entry.data.get("m_HideRenderObject",false)):
@@ -611,7 +611,7 @@ func _update_plane_parameters(material: Material, entry: Dictionary, bloom: bool
 		material.set_shader_parameter("_AlphaIntensity",float(d.get("m_AlphaClipAlphaIntensity",1)))
 		if int(d.get("m_AlphaClipRenderStyle",0))==1:
 			material.set_shader_parameter("_GradientTex",assets.load_texture(entry.record.refs.get(".m_AlphaClipGradientMap","")))
-	material.render_priority=clampi(int((int(d.get("m_RenderQueueOffset",3000))+int(d.get("m_RenderQueue",0))-3000)/2),-128,126)+(1 if bloom else 0)
+	material.render_priority=clampi(int((int(d.get("m_RenderQueueOffset",3000))+int(d.get("m_RenderQueue",0))-3000)/2.0),-128,126)+(1 if bloom else 0)
 
 func set_source_property(component_key: String, property: String, value) -> bool:
 	if disposed:return false

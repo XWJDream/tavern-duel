@@ -44,8 +44,8 @@ func instantiate_opening(root_key: String, parent: Node3D, mobile: bool = false)
 
 func _adapt_x_winding(state: Dictionary) -> void:
  if str(state.get("source_key", "")) != X_ROOT: return
- var renderer: MeshInstance3D = state.get("renderers", {}).get(X_RENDERER)
- if renderer == null: return
+ var renderer_node: MeshInstance3D = state.get("renderers", {}).get(X_RENDERER)
+ if renderer_node == null: return
  # Original WeldSparkQuad is Unity-front-facing (+Y cross/normal). Godot's
  # native +Y PlaneMesh uses the opposite winding and the GL backend also
  # compensates mirrored instances. Match our original card-mesh adapter,
@@ -53,8 +53,8 @@ func _adapt_x_winding(state: Dictionary) -> void:
  # Keep this derived mesh separate from the common original geometry cache.
  if opening_x_mesh == null:
   opening_x_mesh = ArrayMesh.new()
-  for surface in range(renderer.mesh.get_surface_count()):
-   var arrays: Array = renderer.mesh.surface_get_arrays(surface)
+  for surface in range(renderer_node.mesh.get_surface_count()):
+   var arrays: Array = renderer_node.mesh.surface_get_arrays(surface)
    var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX].duplicate()
    for i in range(0, indices.size(), 3):
     var swap: int = indices[i + 1]
@@ -64,9 +64,9 @@ func _adapt_x_winding(state: Dictionary) -> void:
    opening_x_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
   opening_x_mesh.set_meta("source_mesh_key", "cab-66e7137de3b79380e05eb711ae004556:1761313272592801116")
   opening_x_mesh.set_meta("backend_winding_adapter", "Unity_to_Godot_front_face; exact Mulligan_X_Mark only")
- renderer.mesh = opening_x_mesh
- renderer.set_meta("source_cull_mode", "Back")
- renderer.set_meta("backend_winding_adapter", "reversed_triangle_indices")
+ renderer_node.mesh = opening_x_mesh
+ renderer_node.set_meta("source_cull_mode", "Back")
+ renderer_node.set_meta("backend_winding_adapter", "reversed_triangle_indices")
 
 func apply_device_overrides(state: Dictionary, mobile: bool) -> void:
  var category: int = 1 if mobile else 4

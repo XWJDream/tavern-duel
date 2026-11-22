@@ -26,12 +26,12 @@ func variant(shader: Shader,bindings: Dictionary) -> Shader:
 		var filter: int=int(spec.get("filter",1));var mips: int=int(spec.get("mip_count",1))
 		var filter_hint: String="filter_nearest" if filter==0 else "filter_linear"
 		if mips>1:filter_hint+="_mipmap"
-		var wrap: String="repeat_disable" if int(spec.get("wrap_u",0))==1 else "repeat_enable"
+		var wrap_mode: String="repeat_disable" if int(spec.get("wrap_u",0))==1 else "repeat_enable"
 		var parts: Array[String]=[]
 		for hint in hints.split(","):
 			var item: String=hint.strip_edges()
 			if not item.begins_with("filter_") and not item.begins_with("repeat_"):parts.append(item)
-		parts.append(filter_hint);parts.append(wrap)
+		parts.append(filter_hint);parts.append(wrap_mode)
 		code=code.replace(before,"uniform sampler2D "+str(property)+" : "+("LEGACY_SOURCE_COLOR " if legacy_color else "")+", ".join(parts)+";")
 		if mips>1 and filter==1:
 			# Unity Bilinear uses a nearest mip level with bilinear texels. Godot's

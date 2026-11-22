@@ -250,11 +250,11 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
  match str(action.class_name):
   "SpellInitActorVariables":
    for pair in [["m_actorObject",ACTOR],["m_rootObject",BODY],["m_rootObjectMesh",MESH]]:
-    var name: String=str(params.get(pair[0],{}).get("name",""))
-    if name!="":effect.variables[name]=pair[1]
+    var node_name: String=str(params.get(pair[0],{}).get("name",""))
+    if node_name!="":effect.variables[node_name]=pair[1]
   "GetCardPortraitTextureAction":
-   var name: String=str(params.get("storedTexture",{}).get("name",""))
-   effect.variables[name]=assets.load_texture(str(assets.portrait_by_card[effect.card_id])) if assets.portrait_by_card.has(effect.card_id) and not game.headless else effect.get("portrait")
+   var node_key: String=str(params.get("storedTexture",{}).get("name",""))
+   effect.variables[node_key]=assets.load_texture(str(assets.portrait_by_card[effect.card_id])) if assets.portrait_by_card.has(effect.card_id) and not game.headless else effect.get("portrait")
    effect.events.append({"event":"source_portrait_read","card_id":effect.card_id,"time":moment})
   "SetMaterial":
    if key!=MESH:effect.unsupported.append("SetMaterial target "+key);return
@@ -366,8 +366,8 @@ func _audit(effect: Dictionary) -> Dictionary:
   result.portrait_parameters={"_ValueRange":effect.death_material.get_shader_parameter("_ValueRange"),"_Transistion":effect.death_material.get_shader_parameter("_Transistion"),"_Color":effect.death_material.get_shader_parameter("_Color")}
  for particle in result.particles:
   for issue in particle.get("unsupported",[]):
-   var name: String="particle:"+str(particle.source_key)+":"+str(issue)
-   if not result.unsupported.has(name):result.unsupported.append(name)
+   var node_name: String="particle:"+str(particle.source_key)+":"+str(issue)
+   if not result.unsupported.has(node_name):result.unsupported.append(node_name)
  return result
 
 func release(effect: Dictionary):

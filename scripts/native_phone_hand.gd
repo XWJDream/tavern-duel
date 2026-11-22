@@ -55,8 +55,8 @@ func source_pose(index:int,count:int,focused:bool=false)->Dictionary:
  if enlarged and targeting_mode:
   var hero_width=float(fields.m_heroWidthInHand)
   if count%2==1:
-   if index<(count+1)/2:position.x-=hero_width
-  else:position.x+=-hero_width*0.5 if index<count/2 else hero_width*0.5
+   if index<(count+1)>>1:position.x-=hero_width
+  else:position.x+=-hero_width*0.5 if index<(count>>1) else hero_width*0.5
  var rotation=Vector3(0,angle,352.5)
  var scale_value=Vector3(0.75,0.2800000011920929,0.75)
  if focused:

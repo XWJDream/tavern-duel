@@ -39,11 +39,11 @@ func material(key: String,texture_override: Texture2D=null) -> Material:
  if result==null:result=super.material(key,texture_override)
  return result
 
-func portrait_sampler_shaders(material: ShaderMaterial) -> Array[Shader]:
+func portrait_sampler_shaders(mat: ShaderMaterial) -> Array[Shader]:
  # Resolve the import settings that SetMaterialTexture uses from the manifest.
  # A texture key identifies its pixels, while these settings determine the shader code.
  var shaders: Array[Shader]=[]
- var existing: Dictionary=material.get_meta("source_sampler_bindings",{})
+ var existing: Dictionary=mat.get_meta("source_sampler_bindings",{})
  var original: Dictionary=existing.get("_MainTex",{}).duplicate()
  original.erase("source_key")
  var seen: Dictionary={}
@@ -56,8 +56,8 @@ func portrait_sampler_shaders(material: ShaderMaterial) -> Array[Shader]:
   var bindings:=existing.duplicate()
   bindings["_MainTex"]={"source_key":texture_key}
   bindings["_MainTex"].merge(settings)
-  var shader: Shader=samplers.variant(material.shader,bindings)
-  if shader!=material.shader and not shaders.has(shader):shaders.append(shader)
+  var shader: Shader=samplers.variant(mat.shader,bindings)
+  if shader!=mat.shader and not shaders.has(shader):shaders.append(shader)
  return shaders
 
 func set_material_float(mat: Material,attribute: String,value: float) -> void:
@@ -77,9 +77,9 @@ func load_texture(key: String) -> Texture2D:
  if record.get("files",{}).has("rgba8_mips"):
   var raw:=FileAccess.get_file_as_bytes(base_path+str(record.files.rgba8_mips))
   var image:=Image.create_from_data(int(record.data.m_Width),int(record.data.m_Height),true,Image.FORMAT_RGBA8,raw)
-  var texture:=ImageTexture.create_from_image(image)
-  texture.set_meta("original_texture_key",key);texture.set_meta("original_mip_count",int(record.data.m_MipCount))
-  texture_cache[key]=texture;return texture
- var texture: Texture2D=super.load_texture(key)
- if texture!=null:texture.set_meta("original_texture_key",key)
- return texture
+  var tex:=ImageTexture.create_from_image(image)
+  tex.set_meta("original_texture_key",key);tex.set_meta("original_mip_count",int(record.data.m_MipCount))
+  texture_cache[key]=tex;return tex
+ var texture_override: Texture2D=super.load_texture(key)
+ if texture_override!=null:texture_override.set_meta("original_texture_key",key)
+ return texture_override

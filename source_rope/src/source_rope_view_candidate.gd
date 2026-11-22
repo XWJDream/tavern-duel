@@ -88,15 +88,15 @@ func _play_particles(target:Node3D,recursive:bool):
   if emitting_by_source.has(key):
    var current:Dictionary=emitting_by_source[key]
    if not current.stopped and (current.solver.active or current.solver.elapsed_seconds==0):continue
-  var tail_count=emitter_records.filter(func(record):return record.key==key).size()
+  var tail_count=emitter_records.filter(func(rec):return rec.key==key).size()
   if tail_count>0:compatibility_events.append({'kind':'restart_with_residual_tail','source':key,'scaled_time':scaled_clock,'source_identity_parity_verified':false})
   particle_generation+=1
   spec=spec.duplicate();spec.autoplay=true;spec.source_scope_root=self;spec.compatibility_basis=global_basis
   var solver=Particles.new();solver.setup(spec,assets,self,12345+particle_generation)
   solver.source_renderer=solver.source_renderer.duplicate(true)
   solver.source_renderer['m_Enabled']=bool(particle_visibility[key])
-  var record={'key':key,'solver':solver,'started':scaled_clock,'stopped':false,'generation':particle_generation}
-  emitter_records.append(record);emitting_by_source[key]=record;solver.seek(0.0)
+  var entry={'key':key,'solver':solver,'started':scaled_clock,'stopped':false,'generation':particle_generation}
+  emitter_records.append(entry);emitting_by_source[key]=entry;solver.seek(0.0)
 func _stop_particles(target:Node3D,recursive:bool):
  assert(target!=null)
  for record in emitter_records:

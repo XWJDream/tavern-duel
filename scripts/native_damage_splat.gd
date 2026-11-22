@@ -35,11 +35,11 @@ func setup(owner_game: Node):
  # UberText increments BOTH renderer.sortingOrder and its shader material's
  # cached queue (DoApplyToMaterial 0x06000159). Read every original component:
  # minion10 gives3010; hero1 gives3001. Register both before creating materials.
- for record in assets.objects.values():
-  if record.get("class_name","")=="DamageSplatSpell":
-   _splat_sources[record.refs[".m_GameObject"]]=record
-  if record.get("class_name","")!="UberText":continue
-  var increment: int=int(record.data.m_RenderQueue)
+ for record_data in assets.objects.values():
+  if record_data.get("class_name","")=="DamageSplatSpell":
+   _splat_sources[record_data.refs[".m_GameObject"]]=record_data
+  if record_data.get("class_name","")!="UberText":continue
+  var increment: int=int(record_data.data.m_RenderQueue)
   var text_queue: int=clampi(3000+increment,1,5000)
   if not assets.source_sorting_orders.has(increment):assets.source_sorting_orders.append(increment)
   if not assets.source_render_queues.has(text_queue):assets.source_render_queues.append(text_queue)
@@ -77,7 +77,6 @@ func present(event: Dictionary):
  if is_instance_valid(entry.state.get("root")):_update_elements(entry)
 
 func retain_dead(unit: Dictionary):
- var id: int=int(unit.id)
  var pending={"unit":unit.duplicate(true),"start":clock_seconds,"kind":"minion"}
  pending.unit.death_pending=true
  if game.combat_replay.capturing:
@@ -85,8 +84,8 @@ func retain_dead(unit: Dictionary):
   game.combat_replay.current.dying_actors.append(pending)
  else:_retain_dead(pending)
 
-func _retain_dead(record: Dictionary):
- var copy: Dictionary=record.duplicate(true);copy.start=clock_seconds
+func _retain_dead(record_data: Dictionary):
+ var copy: Dictionary=record_data.duplicate(true);copy.start=clock_seconds
  dying[int(copy.unit.id)]=copy
 
 func append_dying(boards: Array) -> Array:
@@ -264,16 +263,16 @@ func prepare_text_meshes(spec: Dictionary) -> void:
 func _text_mesh(text: String,spec: Dictionary) -> ArrayMesh:
  var layout_key := [text,spec.m_CharacterSize,spec.m_Width,spec.m_Height]
  if _text_meshes.has(layout_key):return _text_meshes[layout_key]
- var advance:=0.0
+ var advance_amount:=0.0
  for ch in text:
   if not glyph_bundle.glyphs.has(ch):unavailable.append("Missing damage glyph: "+ch);return null
-  advance+=float(glyph_bundle.glyphs[ch].advance)
+  advance_amount+=float(glyph_bundle.glyphs[ch].advance)
  # Native selected-font sample supplies single-line baseline and line height.
  var metrics: Dictionary=glyph_bundle.source.get("layout_metrics",{})
  if metrics.is_empty():unavailable.append("Damage sample lacks validated layout_metrics");return null
  var character_size: float=float(spec.m_CharacterSize)*.01
  var steps:=0
- while (advance*character_size*.1>float(spec.m_Width) or float(metrics.line_height)*character_size*.1>float(spec.m_Height)) and steps<40:
+ while (advance_amount*character_size*.1>float(spec.m_Width) or float(metrics.line_height)*character_size*.1>float(spec.m_Height)) and steps<40:
   character_size=maxf(.01,character_size*.95);steps+=1
  var vertices:=PackedVector3Array();var uvs:=PackedVector2Array();var indices:=PackedInt32Array();var cursor:=0.0
  for ch in text:
@@ -281,7 +280,7 @@ func _text_mesh(text: String,spec: Dictionary) -> ArrayMesh:
   var points=[Vector2(glyph.minX,glyph.minY),Vector2(glyph.maxX,glyph.minY),Vector2(glyph.maxX,glyph.maxY),Vector2(glyph.minX,glyph.maxY)]
   var corners=[glyph.uvBottomLeft,glyph.uvBottomRight,glyph.uvTopRight,glyph.uvTopLeft]
   for i in range(4):
-   vertices.append(Vector3(cursor+points[i].x-advance*.5,points[i].y+float(metrics.middle_center_baseline),0)*character_size*.1)
+   vertices.append(Vector3(cursor+points[i].x-advance_amount*.5,points[i].y+float(metrics.middle_center_baseline),0)*character_size*.1)
    uvs.append(Vector2(corners[i].x,1.0-corners[i].y))
   for i in [0,1,2,0,2,3]:indices.append(start+i)
   cursor+=float(glyph.advance)
@@ -372,9 +371,9 @@ func _compensate_reflected_culling(material: Material):
   reflected_shaders[code]={"shader":shader,"uniforms":uniforms}
  var reflected: Dictionary=reflected_shaders[code]
  var values: Dictionary={}
- for name in reflected.uniforms:values[name]=material.get_shader_parameter(name)
+ for node_name in reflected.uniforms:values[node_name]=material.get_shader_parameter(node_name)
  material.shader=reflected.shader
  # A shader swap may reset overrides. Restore each value, including textures/ST.
- for name in values:material.set_shader_parameter(name,values[name])
+ for node_name in values:material.set_shader_parameter(node_name,values[node_name])
  material.set_meta("source_cull_mode","Back")
  material.set_meta("backend_winding_adapter","negative_projection_front_face_compensation")

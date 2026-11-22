@@ -26,6 +26,6 @@ func run():
  for label in samples:
   var values:Array=samples[label];values.sort();var total=0.0
   for value in values:total+=value
-  print("MANA_LAYOUT_CPU ",label," mean_us=",total/SAMPLES," p50_us=",values[SAMPLES/2]," p95_us=",values[int(SAMPLES*.95)])
+  print("MANA_LAYOUT_CPU ",label," mean_us=",total/SAMPLES," p50_us=",values[SAMPLES >> 1]," p95_us=",values[int(SAMPLES*.95)])
  print("SCOPE: one layout helper call only; excludes controller, renderer, particles, GPU, and total frame time")
  quit()

@@ -18,8 +18,8 @@ class DustRecorder extends Node3D:
 		count = Particle.DeathDustSource.burst_size(spec)
 		parent.add_child(self)
 
-	func emit_death_from_parent(position: Vector3, age: float) -> int:
-		events.append(Vector4(position.x, position.y, position.z, age))
+	func emit_death_from_parent(pos: Vector3, age: float) -> int:
+		events.append(Vector4(pos.x, pos.y, pos.z, age))
 		return count
 
 	func seek(_age: float) -> void:
@@ -49,10 +49,10 @@ func bake() -> void:
 			var recorder := DebrisRecorder.new()
 			var source: Node3D = spec.node
 			source.set_meta("source_renderer_enabled", true)
-			var seed := 391 * (variant + 1) + tracks.size()
+			var seed_value := 391 * (variant + 1) + tracks.size()
 			var input: Dictionary = spec.duplicate()
 			input.source_scope_nodes = state.nodes
-			recorder.setup(input, assets, projection, seed)
+			recorder.setup(input, assets, projection, seed_value)
 			assert(recorder.collision_planes.size() == 1 and recorder.subemitter_templates.size() == 1)
 			var frames: Array[ArrayMesh] = []
 			var live := PackedInt32Array()
@@ -70,7 +70,7 @@ func bake() -> void:
 			while frames.size() > 1 and frames[-2] == null:
 				frames.pop_back()
 				live.resize(frames.size())
-			variants.append({"frames": frames, "live": live, "dust": PackedVector4Array(dust.events), "seed": seed})
+			variants.append({"frames": frames, "live": live, "dust": PackedVector4Array(dust.events), "seed": seed_value})
 			tracks[spec.system.key] = {"variants": variants, "dust_source": assets.objects[child.source_key].refs[".m_GameObject"]}
 			recorder.free()
 		print(assets.objects[spec.system.refs[".m_GameObject"]].name, " ", variants.map(func(v): return v.frames.size()))

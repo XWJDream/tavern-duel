@@ -50,7 +50,7 @@ func _skin():
    for j in range(4):
     var w:float=s.data.bone_weights[i][j]
     if w==0.0:continue
-    var tr:Transform3D=matrices[int(s.data.bone_indices[i][j])];p+=(tr*v)*w;normal+=(tr.basis*n)*w
+    var xform:Transform3D=matrices[int(s.data.bone_indices[i][j])];p+=(xform*v)*w;normal+=(xform.basis*n)*w
    verts.append(p);norms.append(normal.normalized())
   s.mesh.clear_surfaces()
   for i in range(s.source.get_surface_count()):
@@ -62,8 +62,8 @@ func _scalar(keys:Array,t:float)->float:
   key=candidate
  var dt:float=maxf(0,t-float(key.time));var c:Array=key.coefficients
  return ((float(c[0])*dt+float(c[1]))*dt+float(c[2]))*dt+float(c[3])
-func _clip(name:String,t:float):
- var clip:Dictionary=clips[name];t=clampf(t,0,float(clip.duration))
+func _clip(node_name:String,t:float):
+ var clip:Dictionary=clips[node_name];t=clampf(t,0,float(clip.duration))
  for binding in clip.bindings:
   var values:Array=[]
   for channel in binding.channels:values.append(_scalar(channel,t))

@@ -16,8 +16,8 @@ static func spline3(a:Vector3,b:Vector3,c:Vector3,t:float)->Vector3:
  if u<1:p0=a+(a-b);p1=a;p2=b;p3=c
  else:u-=1;p0=a;p1=b;p2=c;p3=c+(c-b)
  return .5*(2*p1+(-p0+p2)*u+(2*p0-5*p1+4*p2-p3)*u*u+(-p0+3*p1-3*p2+p3)*u*u*u)
-static func flight(start:Vector3,finish:Vector3,finish_scale:Vector3,age:float,time_scale:float=1.0)->Dictionary:
- var t=age/maxf(time_scale,.00001)
+static func flight(start:Vector3,finish:Vector3,finish_scale:Vector3,age:float,speed_scale:float=1.0)->Dictionary:
+ var t=age/maxf(speed_scale,.00001)
  return {"position":spline3(start,start+ABOVE_DECK,finish,ease33(t/1.5)),"rotation":Hand.lerp_source_angles(Vector3(270,270,0),Vector3(0,0,357),Hand.source_ease(clampf((t-.15000000596046448)/1.350000023841858,0,1))),"scale":(Vector3.ONE*.8799999952316284).lerp(finish_scale,Hand.source_ease(clampf((t-.15000000596046448)/.75,0,1)))}
 static var endpoints:Dictionary={}
 static func thickness(count:int)->String:

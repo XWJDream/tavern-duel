@@ -16,8 +16,8 @@ var listener:AudioListener3D
 var closed=false
 func setup(p,options:Dictionary={}):
  probe=p;source=JSON.parse_string(FileAccess.get_file_as_string(str(options.get('source_file',SOURCE))));rng.randomize()
- for name in source.clips:
-  clips[name]=JSON.parse_string(FileAccess.get_file_as_string('res://original_board/assets/door/'+source.clips[name].raw_file))
+ for node_name in source.clips:
+  clips[node_name]=JSON.parse_string(FileAccess.get_file_as_string('res://original_board/assets/door/'+source.clips[node_name].raw_file))
  for path in source.nodes.animated_targets:
   targets[path]=probe.source_nodes[source.nodes.animated_targets[path]]
  listener=AudioListener3D.new();listener.name='OriginalBoardAudioListener';probe.camera_root.add_child(listener)

@@ -23,10 +23,10 @@ static func burst_size(spec: Dictionary) -> int:
 static func emitter_for(group: Node3D, count: int) -> GPUParticles3D:
 	return group.get_node("FrameDust" if count == 1 else "DebrisDust") as GPUParticles3D
 
-static func submit(emitter: GPUParticles3D, source: Node3D, position: Vector3, count: int) -> void:
+static func submit(emitter: GPUParticles3D, source: Node3D, pos: Vector3, count: int) -> void:
 	if not emitter.visible and source.is_visible_in_tree() and bool(source.get_meta("source_renderer_enabled", false)):
 		emitter.show()
-	var local_transform := Transform3D(Basis.IDENTITY, emitter.to_local(position))
+	var local_transform := Transform3D(Basis.IDENTITY, emitter.to_local(pos))
 	for _index in count:
 		emitter.emit_particle(local_transform, Vector3.ZERO, Color.WHITE, Color.TRANSPARENT, GPUParticles3D.EMIT_FLAG_POSITION)
 
@@ -36,10 +36,10 @@ func setup(spec: Dictionary, assets, parent_root: Node3D, _seed: int) -> void:
 	if get_parent() != parent_root:
 		parent_root.add_child(self)
 
-func emit_death_from_parent(position: Vector3, wall_seconds: float) -> int:
+func emit_death_from_parent(pos: Vector3, wall_seconds: float) -> int:
 	if not is_instance_valid(_source) or not is_instance_valid(_emitter):
 		return 0
-	submit(_emitter, _source, position, _burst_size)
+	submit(_emitter, _source, pos, _burst_size)
 	_submitted += _burst_size
 	_expires_at = wall_seconds + _emitter.lifetime
 	return _burst_size

@@ -11,16 +11,16 @@ func run():
   game.start_match('normal',0,5834);game.flow.finish_opening();game.cards.clear();game.player_turn=true;game.mana=10;game.busy=false
   game._add_card(key,false);game.cards[0].pos=Vector2(600,800);game.pointer=Vector2(600,800);game._begin_card_drag(0)
   ck(game.native_combat.prepared_spell.is_empty(),key+' no mouseover Birth')
-  game.pointer=Vector2(600,500);game._update_interaction();var effect=game.native_combat.prepared_spell.effect
+  game.pointer=Vector2(600,500);game._update_interaction();var aim_effect=game.native_combat.prepared_spell.effect
   game.native_combat.advance(.25);game._update_interaction()
-  ck(game.native_combat.prepared_spell.effect.serial==effect.serial,key+' repeated aim reuses')
+  ck(game.native_combat.prepared_spell.effect.serial==aim_effect.serial,key+' repeated aim reuses')
   if key=='CS2_022':game.enemies.append(game._new_unit('CS2_182',1,Vector2(800,340)))
   var target=game.ENEMY_HERO if key!='CS2_022' else game.enemies[0].pos
   game.drag_index=-1
   ck(game.play_card(0,target),key+' legal drop')
   game._clear_selection()
   ck(game.native_combat.prepared_spell.is_empty(),key+' transfer ownership')
-  ck(game.native_combat.instances[-1].start_effect.serial==effect.serial,key+' accepted effect reused')
+  ck(game.native_combat.instances[-1].start_effect.serial==aim_effect.serial,key+' accepted effect reused')
   ck(game.native_combat.instances[-1].route.prepared_age>=.25,key+' readiness credit')
  game.start_match('normal',0,5834);game.flow.finish_opening();game.cards.clear();game.player_turn=true;game.mana=10;game.busy=false;game.pointer=game.POWER_POS
  game._pointer_press();ck(game.native_combat.prepared_spell.key=='CS2_034','power click prepares')

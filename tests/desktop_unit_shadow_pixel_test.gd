@@ -18,12 +18,12 @@ func exact_geometry(game):
   var arrays=mesh.surface_get_arrays(0)
   assert(arrays[Mesh.ARRAY_VERTEX]==points,"exact original ellipse vertices")
   assert(arrays[Mesh.ARRAY_INDEX]==Geometry2D.triangulate_polygon(points),"exact original triangulation")
- assert(game._static_unit_shadow_meshes.size()==12,"bounded twelve meshes")
+ assert(game.unit_shadow_meshes.size()==12,"bounded twelve meshes")
  for lift in [0.0,-.001,.00001,13.0,54.0]:
   for scale in [1.0,.99999,1.00001,.7,1.3]:
-   var u={"pos":Vector2(200,200),"lift":lift,"scale":scale}
-   var pose=game.unit_shadow_pose(u)
-   assert(game._unit_shadow_mesh_eligible(u,pose)==(lift==0.0 and scale==1.0),"strict dynamic fallback")
+   var sample={"pos":Vector2(200,200),"lift":lift,"scale":scale}
+   var sample_pose=game.unit_shadow_pose(sample)
+   assert(game._unit_shadow_mesh_eligible(sample,sample_pose)==(lift==0.0 and scale==1.0),"strict dynamic fallback")
  var u={"pos":Vector2(200,200)}
  var pose=game.unit_shadow_pose(u)
  assert(game._unit_shadow_mesh_eligible(u,pose))

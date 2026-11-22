@@ -23,8 +23,8 @@ func setup(viewport:SubViewport,root:Node3D):
  # Keep same mesh Resource for the RGB/mask/shadow duplicates. Rebuild its surfaces in place.
  _rebuild()
  audit={'source':'Original TurnIndicator/FX_Burst 6006776399460560140','count':80,'shape':'mesh vertices, original80vertices; random selection','original_texture':'StarBurst1 -479225815140450812','shader':'240134070624251049 pass0 SrcAlpha One','scaling':'Shape: emitter .1 affects spawn positions only; no invented size/speed scaling','simulation':'World; generated positions expressed in banner reference frame, parent screen animation is project mapping','rng':'Godot PCG, explicit seed optional; NOT Unity autoRandomSeed stream','size_curve':'original unweighted cubic Hermite min/max, lifetime random blend','velocity_solver':'Compatibility fixed1/60 total-speed damping written back to persistent channel; animatedVelocity recomputed each step; native clamp writeback/integrator unverified','billboard':'view-facing in fixed orthographic banner camera; no source rotation','shared_geometry':true,'native_pixel_equivalence':false}
-func restart(seed:int=-1):
- seed_value=seed if seed>=0 else int(Time.get_ticks_usec())
+func restart(seed_override:int=-1):
+ seed_value=seed_override if seed_override>=0 else int(Time.get_ticks_usec())
  var rng=RandomNumberGenerator.new();rng.seed=seed_value
  particles.clear();elapsed_seconds=0.0;active=true
  if material:material.set_shader_parameter('elapsed_seconds',elapsed_seconds)
@@ -79,21 +79,21 @@ func _position_at(p:Dictionary, full_steps:int, tail:float, full_damping:float, 
   p.completed_steps=0
   p.step_position=p.spawn
   p.step_velocity=p.velocity0
- var position:Vector3=p.step_position
+ var pos:Vector3=p.step_position
  var persistent:Vector3=p.step_velocity
  var animated:Vector3=p.animated_velocity
  var limit:float=float(p.limit)
  if full_steps>int(p.completed_steps):
   for _step in range(int(p.completed_steps),full_steps):
    var velocity := _damped_velocity(persistent,animated,limit,full_damping)
-   position+=velocity*SOLVER_STEP
+   pos+=velocity*SOLVER_STEP
    persistent=velocity-animated
   p.completed_steps=full_steps
-  p.step_position=position
+  p.step_position=pos
   p.step_velocity=persistent
  if tail>0.0:
-  position+=_damped_velocity(persistent,animated,limit,tail_damping)*tail
- return position
+  pos+=_damped_velocity(persistent,animated,limit,tail_damping)*tail
+ return pos
 
 func _rebuild():
  if mesh.get_surface_count()>0:mesh.clear_surfaces()

@@ -64,8 +64,8 @@ func _bake(phone: bool) -> Error:
   var mesh = probe._build_mesh(key)
   var mesh_path = folder + "meshes/" + str(key).sha256_text().substr(0,16) + ".res"
   mesh.take_over_path(mesh_path)
-  var error = ResourceSaver.save(mesh, mesh_path, ResourceSaver.FLAG_COMPRESS)
-  if error != OK:return error
+  var save_error = ResourceSaver.save(mesh, mesh_path, ResourceSaver.FLAG_COMPRESS)
+  if save_error != OK:return save_error
   probe.meshes[key] = mesh
  for key in probe.data.materials:
   probe.materials[key] = probe.material_factory.build(key)
@@ -74,16 +74,16 @@ func _bake(phone: bool) -> Error:
  for key in probe.textures:
   var texture_path = folder + "textures/" + str(key).sha256_text().substr(0,16) + ".res"
   probe.textures[key].take_over_path(texture_path)
-  var error = ResourceSaver.save(probe.textures[key], texture_path, ResourceSaver.FLAG_COMPRESS)
-  if error != OK:return error
+  var save_error = ResourceSaver.save(probe.textures[key], texture_path, ResourceSaver.FLAG_COMPRESS)
+  if save_error != OK:return save_error
  for key in probe.materials:
   var material = probe.materials[key]
   if material == null:continue
   material.resource_local_to_scene = true
   var material_path = folder + "materials/" + str(key).sha256_text().substr(0,16) + ".tres"
   material.take_over_path(material_path)
-  var error = ResourceSaver.save(material, material_path)
-  if error != OK:return error
+  var save_error = ResourceSaver.save(material, material_path)
+  if save_error != OK:return save_error
  for row in probe.data.nodes:
   for renderer in row.renderers:
    _build_renderer(probe, row, renderer)
