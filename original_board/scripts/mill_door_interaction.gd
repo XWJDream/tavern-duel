@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 const Curves=preload('res://original_board/scripts/source_legacy_curves.gd')
 const SOURCE='res://original_board/assets/door/door.json'
 var probe
@@ -27,7 +28,19 @@ func setup(p,options:Dictionary={}):
   var cameras=JSON.parse_string(FileAccess.get_file_as_string('res://original_board/references/board_cameras_source.json'))
   listener.transform=probe.raw_transform(cameras.objects['cab-82d08c8cc01bd15ce55e7d57190fd3af:-7043871136962440904'].data)
  listener.make_current()
+ _begin_match()
+
+func _begin_match():
  events.append({'event':'ready','state':state})
+
+func reset_for_match():
+ BoardAudio.stop_players(audio_players)
+ events.clear()
+ state='closed'
+ animation_time=0.0
+ animation_name=''
+ rng.randomize()
+ _begin_match()
 func hit_test(screen:Vector2)->bool:
  if closed:return false
  var node=probe.source_nodes[source.nodes.click_collider]
@@ -94,7 +107,6 @@ func get_audit():
 func close_interaction():
  if closed:return
  closed=true
- for p in audio_players:
-  if is_instance_valid(p):p.stop();p.queue_free()
- audio_players.clear();targets.clear()
+ BoardAudio.stop_players(audio_players)
+ targets.clear()
  if is_instance_valid(listener):listener.clear_current();listener.queue_free()

@@ -26,7 +26,34 @@ func quit() -> void:
 var game
 var current_round := -1
 var capture_dir := ""
-func _ready():call_deferred("run")
+var scene_process_end_usec := 0
+var render_begin_usec := 0
+var render_end_usec := 0
+
+func _ready():
+ set_process(false)
+ call_deferred("run")
+
+func _process(_delta):
+ scene_process_end_usec = Time.get_ticks_usec()
+
+func _on_frame_pre_draw():
+ render_begin_usec = Time.get_ticks_usec()
+
+func _on_frame_post_draw():
+ render_end_usec = Time.get_ticks_usec()
+
+func frame_intervals(start_usec: int, end_usec: int) -> Dictionary:
+ # Only compare signals belonging to this exact frame. A skipped draw has
+ # no usable render interval. These are wall times, including engine waits.
+ if not (start_usec <= scene_process_end_usec and scene_process_end_usec <= render_begin_usec and render_begin_usec <= render_end_usec and render_end_usec <= end_usec):
+  return {}
+ return {
+  "scene_process_usec": scene_process_end_usec - start_usec,
+  "before_render_usec": render_begin_usec - scene_process_end_usec,
+  "render_usec": render_end_usec - render_begin_usec,
+  "after_render_usec": end_usec - render_end_usec,
+ }
 func collect_viewports(node:Node,output:Array):
  if node is Viewport and (node==root or str(node.name) in ["OriginalBoardViewport","ClassicBoardSpatialObjects","RGBTransmissionTarget"]):
   RenderingServer.viewport_set_measure_render_time(node.get_viewport_rid(),true)
@@ -63,7 +90,7 @@ func measure(label:String,count:int,action:Callable):
   if Particles.profile_sources:
    var particle_now:=0
    for row in Particles.source_times.values():particle_now+=int(row.usec)
-   frame_profile.append({"frame":i,"frame_ms":samples.frame_ms[-1],"game_usec":game.last_process_usec,"particle_usec":particle_now-particle_previous,"stages":game.last_frame_stages.duplicate()})
+   frame_profile.append({"frame":i,"frame_ms":samples.frame_ms[-1],"game_usec":game.last_process_usec,"particle_usec":particle_now-particle_previous,"stages":game.last_frame_stages.duplicate(),"wall_intervals":frame_intervals(frame_start_usec_trace[-1],now)})
    particle_previous=particle_now
   samples.process_ms.append(Performance.get_monitor(Performance.TIME_PROCESS)*1000.0)
   samples.physics_ms.append(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)*1000.0)
@@ -122,6 +149,7 @@ func run():
   if arg=="--no-archer-skin-inputs":preload("res://scripts/native_archer_skin.gd").cache_inputs=false
   if arg=="--no-archer-skin-unchanged":preload("res://scripts/native_archer_skin.gd").skip_unchanged=false
   if arg=="--profile-sources":Particles.profile_sources=true;CombatParticles.profile_setup=true;CombatParticles.profile_seek=true;preload("res://scripts/native_archer_skin.gd").profile_setup=true
+  if arg=="--no-skip-hidden-geometry":Particles.skip_hidden_geometry=false
   if arg=="--skip-hidden-geometry":Particles.skip_hidden_geometry=true
   if arg=="--no-cache-mesh-surfaces":CombatParticles.mesh_surface_cache_enabled=false
   if arg=="--no-prepare-effect-materials":EffectPreparer.enabled=false
@@ -138,6 +166,11 @@ func run():
   if arg=="--retain-shaders":ShaderCache.enabled=true
   if arg=="--no-retain-shaders":ShaderCache.enabled=false
   if arg=="--resident-profile-gpu":Resident.profile_gpu=true
+ if Particles.profile_sources:
+  process_priority = 100000
+  set_process(true)
+  RenderingServer.frame_pre_draw.connect(_on_frame_pre_draw)
+  RenderingServer.frame_post_draw.connect(_on_frame_post_draw)
  if not capture_dir.is_empty():DirAccess.make_dir_recursive_absolute(capture_dir)
  print("RUNNER_MODE ",JSON.stringify({"debug_build":OS.is_debug_build(),"editor":OS.has_feature("editor"),"version":Engine.get_version_info()}))
  require(not preload("res://scripts/source_board_camera_policy.gd").qa_phone_platform)

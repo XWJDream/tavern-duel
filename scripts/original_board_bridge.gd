@@ -15,6 +15,8 @@ func set_render_size(value:Vector2i):
  if is_instance_valid(game) and is_instance_valid(game.board_sprite):game.board_sprite.scale=game.presentation_size/Vector2(render_size)
 var viewport:SubViewport
 var probe
+var building_probe
+var active_board_scene: PackedScene
 var closed=false
 var match_count=0
 var advance_count=0
@@ -36,17 +38,28 @@ func setup(host):
  audio_enabled=host.sound_enabled and DisplayServer.get_name()!="headless"
  _request_build()
 func _request_build():
+ active_board_scene=board_scene
  if DisplayServer.get_name()=="headless":
   _build_probe();return
  waiting_for_cache=true;ready_cache_frames=0
+ building_probe=board_scene.instantiate()
+ if game.native_initial_loading and building_probe.has_method("request_scene_load") and building_probe.build_on_ready:
+  building_probe.staged_build=true
 func _build_probe():
  waiting_for_cache=false;ready_cache_frames=0
  preload("res://scripts/legacy_color_domain.gd").configure(viewport)
  viewport.size=render_size;viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS
- probe=board_scene.instantiate()
- probe.host_driven=true;probe.interaction_audio_enabled=audio_enabled
- if is_instance_valid(game.source_phone_layout):probe.camera_profile=game.source_phone_layout.camera_profile
- viewport.add_child(probe)
+ if not is_instance_valid(building_probe):building_probe=board_scene.instantiate()
+ building_probe.host_driven=true
+ building_probe.interaction_audio_enabled=audio_enabled
+ if is_instance_valid(game.source_phone_layout):building_probe.camera_profile=game.source_phone_layout.camera_profile
+ viewport.add_child(building_probe)
+ if building_probe.get("staged_build")!=true or building_probe.build_complete:_publish_probe()
+
+func _publish_probe():
+ probe=building_probe
+ building_probe=null
+ viewport.size=render_size
  generation+=1
  _sync_camera_extent()
  source_opening.bind(probe)
@@ -77,7 +90,14 @@ func advance(dt,defer_particles:=false):
   ready_cache_frames=ready_cache_frames+1 if last_cache_gate.ready else 0
   # Cache signals precede RT shrink inside frame_post_draw. Two host frames
   # avoid overlapping the first board allocation with the attachment release.
-  if ready_cache_frames>=2:_build_probe()
+  if ready_cache_frames>=2:
+   if building_probe.get("staged_build")==true:
+    if ready_cache_frames==2:building_probe.request_scene_load()
+    if not building_probe.scene_load_ready():return
+   _build_probe()
+ elif is_instance_valid(building_probe):
+  building_probe.advance_build()
+  if building_probe.build_complete:_publish_probe()
  if not is_instance_valid(probe):return
  _sync_opening_board(minf(maxf(dt,0.0),0.05))
  advance_count+=1;probe.advance_host(maxf(dt,0.0),defer_particles)
@@ -93,15 +113,23 @@ func try_pointer_press(board_position:Vector2)->bool:
  return accepted
 func set_audio(enabled:bool):
  audio_enabled=enabled
- if not is_instance_valid(probe):return
- probe.interaction_audio_enabled=enabled
- for controller in [probe.door_interaction,probe.window_lamp_interaction,probe.arch_interactions,probe.kite_interactions,probe.pumpkin_interaction,probe.bush_interactions,probe.water_interactions]:
+ var board=probe if is_instance_valid(probe) else building_probe
+ if not is_instance_valid(board):return
+ board.interaction_audio_enabled=enabled
+ for controller in [board.door_interaction,board.window_lamp_interaction,board.arch_interactions,board.kite_interactions,board.pumpkin_interaction,board.bush_interactions,board.water_interactions]:
   if is_instance_valid(controller):controller.audio_enabled=enabled
  # Existing and new players are routed through host SFX bus. Host owns mute/gain.
 func reset_for_match():
  match_count+=1
  if match_count==1 or closed:return
- if reset_pending:return
+ # A pending first build is already a fresh board and has never been played.
+ if reset_pending or is_instance_valid(building_probe):return
+ if active_board_scene==board_scene and is_instance_valid(probe) and probe.has_method("can_reset_for_match") and probe.can_reset_for_match():
+  probe.reset_for_match()
+  source_opening.bind(probe)
+  _sync_camera_extent()
+  generation+=1
+  return
  reset_pending=true
  if is_instance_valid(probe):
   if is_instance_valid(probe.camera):probe.camera.current=false
@@ -119,6 +147,11 @@ func get_audit():
 func close():
  if closed:return
  closed=true;waiting_for_cache=false
+ if is_instance_valid(building_probe):
+  building_probe.close_probe()
+  if building_probe.is_inside_tree():building_probe.queue_free()
+  else:building_probe.free()
+  building_probe=null
  if is_instance_valid(game) and is_instance_valid(game.board_sprite):game.board_sprite.texture=null
  if is_instance_valid(probe):probe.close_probe();probe.queue_free()
  probe=null;source_opening.bind(null)

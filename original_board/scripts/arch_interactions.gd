@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 ## Source-driven subset of the two enabled PlayMaker FSMs. Not a general PlayMaker runtime.
 const Curves=preload('res://original_board/scripts/source_legacy_curves.gd')
 const BASE='res://original_board/assets/arch/'
@@ -18,12 +19,15 @@ func setup(p,options:Dictionary={}):
  for kind in options.get('kinds',['gong','lantern']):
   var file='lamp' if kind=='lantern' else kind
   var source=JSON.parse_string(FileAccess.get_file_as_string(source_base+file+'.json'))
-  var sys={'source':source,'states':{},'state':'','time':0.0,'gates':{},'speeds':{},'animation':{},'collider':{},'waits':[]}
-  for st in source.states:sys.states[st.name]=st
-  for obj in source.objects.values():
-   if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
-  systems[kind]=sys
-  _enter(kind,source.fsm.start_state)
+  _start_system(kind, source)
+
+func _start_system(kind: String, source: Dictionary):
+ var sys={'source':source,'states':{},'state':'','time':0.0,'gates':{},'speeds':{},'animation':{},'collider':{},'waits':[]}
+ for st in source.states:sys.states[st.name]=st
+ for obj in source.objects.values():
+  if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
+ systems[kind]=sys
+ _enter(kind,source.fsm.start_state)
 func _go_id(p)->String:
  if p.has('gameObject'):p=p.gameObject
  return source_cab+str(p.m_PathID)
@@ -184,6 +188,13 @@ func get_audit():
 func close_interaction():
  if closed:return
  closed=true
- for p in audio_players:
-  if is_instance_valid(p):p.stop();p.queue_free()
- audio_players.clear();systems.clear()
+ BoardAudio.stop_players(audio_players)
+ systems.clear()
+
+func reset_for_match() -> void:
+ BoardAudio.stop_players(audio_players)
+ events.clear()
+ elapsed=0.0
+ rng.randomize()
+ for kind in systems.keys():
+  _start_system(kind, systems[kind].source)

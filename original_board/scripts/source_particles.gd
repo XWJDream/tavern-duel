@@ -34,13 +34,32 @@ func setup(probe,options:Dictionary={}):
   var proxy: Node3D
   if not native_mist:
    proxy=Node3D.new();proxy.name='SourceParticleFrame_'+str(row.name);add_child(proxy);proxy.top_level=true
-   proxy.global_transform=probe.source_nodes[key].global_transform*Transform3D(REFLECTION,Vector3.ZERO)
   entries[key]={'row':row,'proxy':proxy,'native_mist':native_mist,'gpu':null,'playing':false,'current':null,'instances':[],'play_calls':0,'stop_calls':0,'source_active':true}
+ _start_emitters()
+
+func reset_for_match():
+ finish_advance()
+ for entry in entries.values():
+  _clear_entry(entry,false)
+  entry.play_calls=0
+  entry.stop_calls=0
+ elapsed=0.0
+ retired_emitted=0
+ generation=0
+ _start_emitters()
+
+func _start_emitters():
+ for key in entries:
+  var entry:Dictionary=entries[key]
+  var row:Dictionary=entry.row
+  var proxy:Node3D=entry.proxy
+  if proxy!=null:
+   proxy.global_transform=owner_probe.source_nodes[key].global_transform*Transform3D(REFLECTION,Vector3.ZERO)
   # Environmental emitters respect both serialized ancestry and REA quality gates.
   if row.has('source_activation'):
-   entries[key].source_active=_environment_active(row)
-   if proxy!=null:proxy.visible=entries[key].source_active
-  if bool(row.system.data.get('playOnAwake',false)) and bool(entries[key].source_active):set_playing(key,true)
+   entry.source_active=_environment_active(row)
+   if proxy!=null:proxy.visible=entry.source_active
+  if bool(row.system.data.get('playOnAwake',false)) and bool(entry.source_active):set_playing(key,true)
  set_render_quality_level(render_quality_level)
 func material(key:String):
  if material_cache.has(key):return material_cache[key]

@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 ## Source FSM subset; original scalar curves and action order, explicit delegated effects.
 const BASE='res://original_board/assets/water/'
 var probe
@@ -19,13 +20,16 @@ func setup(p,options:Dictionary={}):
  var source_base=str(options.get('source_base',BASE))
  for kind in options.get('kinds',['mill_wheel','silo']):
   var source=JSON.parse_string(FileAccess.get_file_as_string(source_base+kind+'.json'))
-  var sys={'source':source,'states':{},'state':'','time':0.0,'variables':{},'gates':{},'collider':{},'waits':[],'animation':{},'rotation_speed':-10.0,'rotation_node':'','curves':[],'ease':[],'material_values':{}}
-  for st in source.states:sys.states[st.name]=st
-  for obj in source.objects.values():
-   if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
-   if obj.get('class_name','')=='RotateOverTime':sys.rotation_node=obj.refs['.m_GameObject'];sys.rotation_speed=float(obj.data.RotateSpeedY)
-  systems[kind]=sys
-  _enter(kind,source.fsm.start_state)
+  _start_system(kind, source)
+
+func _start_system(kind: String, source: Dictionary):
+ var sys={'source':source,'states':{},'state':'','time':0.0,'variables':{},'gates':{},'collider':{},'waits':[],'animation':{},'rotation_speed':-10.0,'rotation_node':'','curves':[],'ease':[],'material_values':{}}
+ for st in source.states:sys.states[st.name]=st
+ for obj in source.objects.values():
+  if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
+  if obj.get('class_name','')=='RotateOverTime':sys.rotation_node=obj.refs['.m_GameObject'];sys.rotation_speed=float(obj.data.RotateSpeedY)
+ systems[kind]=sys
+ _enter(kind,source.fsm.start_state)
 func _value(sys,v):
  if v is Dictionary and v.has('variable'):
   if v.variable=='':return v.initial
@@ -193,11 +197,17 @@ func get_audit():
  return {'systems':summary,'events':events.duplicate(true),'closed':closed,'compatibility':['Scalar source Hermite sampling; native Unity renderer not pixel-validated.','Particle and material animation calls require source_particles delegate; no synthetic particle fallback.','Pumpkin Action events are explicit delegated boundaries if no controller is present.','Source EaseFloat type21 is linear; newSpeed is overwritten at renderer by later WheelSpeed SetProperty.','RotateOverTime update ordering versus PlayMaker native frame not yet golden-sampled.','Original sound clips; native mixer, reverb, ducking and pan not reproduced.']}
 func close_interaction():
  closed=true
- for player in audio_players:
-  if is_instance_valid(player):player.stop();player.queue_free()
+ BoardAudio.stop_players(audio_players)
+ systems.clear()
+ _restore_materials()
+
+func _restore_materials():
+ for material in animated_materials.values():
+  if probe.has_method("unregister_source_lighting_material"):
+   probe.unregister_source_lighting_material(material)
  for binding in material_bindings.values():
   if is_instance_valid(binding.node):binding.node.set_surface_override_material(0,binding.original)
- audio_players.clear();systems.clear();animated_materials.clear();material_bindings.clear()
+ animated_materials.clear();material_bindings.clear()
 func _sound(kind:String,action:Dictionary):
  var p=action.params;var options=action.audio_sources;var index=0
  if options.size()>1:
@@ -222,3 +232,13 @@ func _sound(kind:String,action:Dictionary):
  if stream==null:events.append({'event':'audio_error','file':clip.file});return
  var player=AudioStreamPlayer3D.new();player.bus=&"SFX";probe.source_root.add_child(player);player.global_position=anchor_position;player.stream=stream;player.pitch_scale=pitch;player.attenuation_model=AudioStreamPlayer3D.ATTENUATION_DISABLED;player.max_distance=0;player.volume_db=linear_to_db(maxf(volume*gain,0.00001));player.doppler_tracking=AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
  audio_players.append(player);player.finished.connect(player.queue_free);player.play()
+
+func reset_for_match() -> void:
+ BoardAudio.stop_players(audio_players)
+ events.clear()
+ elapsed=0.0
+ rng.randomize()
+ press_active=false
+ _restore_materials()
+ for kind in systems.keys():
+  _start_system(kind, systems[kind].source)

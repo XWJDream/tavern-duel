@@ -14,6 +14,20 @@ const REFLECTION=Basis(Vector3(1,0,0),Vector3(0,1,0),Vector3(0,0,-1))
 @export var phone_scene:PackedScene
 @export_file("*.tscn") var desktop_scene_path := "res://scenes/board/desktop_board.tscn"
 @export_file("*.tscn") var phone_scene_path := "res://scenes/board/phone_board.tscn"
+# Explicit desktop order matches the source controllers' dependencies.
+const DESKTOP_INTERACTIONS = [
+ ["door_interaction","MillDoorInteraction",preload("mill_door_interaction.gd")],
+ ["window_lamp_interaction","WindowLampInteraction",preload("window_lamp_interaction.gd")],
+ ["arch_interactions","ArchInteractions",preload("arch_interactions.gd")],
+ ["kite_interactions","OriginalKiteInteractions",preload("kite_interactions.gd")],
+ ["water_particles","OriginalWaterParticles",preload("source_particles.gd")],
+ ["pumpkin_interaction","OriginalPumpkinInteractions",preload("pumpkin_interaction.gd")],
+ ["bush_interactions","OriginalBushInteractions",preload("bush_interactions.gd")],
+ ["water_interactions","OriginalWaterInteractions",preload("water_interactions.gd")]
+]
+var staged_build := false
+var build_steps:Array[Callable]=[]
+var requested_path := ""
 var native_scene:Node3D
 var authored_camera_transform:=Transform3D.IDENTITY
 var authored_camera_fov:=50.0
@@ -32,6 +46,9 @@ var textures:Dictionary={}
 var renderer_nodes:Dictionary={}
 var audit:Dictionary={'errors':[],'materials':[],'meshes':[],'renderers':[],'omitted_components':[]}
 var closed=false
+# Scene-authored state before any interaction has run. Capture once per board.
+var initial_poses:Dictionary={}
+var initial_renderers:Dictionary={}
 var build_complete=false
 var elapsed_seconds=0.0
 var material_factory
@@ -63,7 +80,25 @@ func _ready():
   if arg.begins_with('--quit-after-frames='):quit_after_frames=int(arg.substr(20))
  build_scene()
  if not audit_path.is_empty():write_audit(audit_path)
+func request_scene_load():
+ if not requested_path.is_empty():return
+ var phone=CameraPolicy.is_phone()
+ if (phone_scene if phone else desktop_scene)!=null:return
+ var path:String=phone_scene_path if phone else desktop_scene_path
+ if ResourceLoader.load_threaded_request(path,"PackedScene")==OK:requested_path=path
+
+func scene_load_ready() -> bool:
+ return requested_path.is_empty() or ResourceLoader.load_threaded_get_status(requested_path)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS
+
+func _take_requested_scene():
+ if requested_path.is_empty():return
+ var scene=ResourceLoader.load_threaded_get(requested_path) as PackedScene
+ if requested_path==phone_scene_path and phone_scene==null:phone_scene=scene
+ if requested_path==desktop_scene_path and desktop_scene==null:desktop_scene=scene
+ requested_path=""
+
 func build_scene():
+ _take_requested_scene()
  phone_variant=CameraPolicy.is_phone()
  var scene:PackedScene=phone_scene if phone_variant else desktop_scene
  if scene==null:
@@ -93,6 +128,11 @@ func build_scene():
  materials=definition.materials.duplicate()
  textures=definition.textures.duplicate()
  _bind_scene_nodes(source_root)
+ if host_driven:
+  for node in source_nodes.values():
+   initial_poses[node]=[node.transform,node.visible]
+  for renderer in renderer_nodes.values():
+   initial_renderers[renderer]=[renderer.mesh,renderer.visible,renderer.get_meta('source_mesh')]
  config.lighting.directional_intensity_normal_play_target=source_light.light_energy
  data.light.data.m_Color.r=source_light.light_color.r
  data.light.data.m_Color.g=source_light.light_color.g
@@ -112,17 +152,41 @@ func build_scene():
  refresh_source_camera(get_viewport().get_visible_rect().size)
  if phone_variant:
   board_state=load('res://original_board/scripts/source_board_state.gd').new();board_state.setup(self)
- if phone_variant:
-  _setup_phone_interactions()
+  var profile:Dictionary=native_scene.definition.interaction_profile
+  for field in ['door_interaction','arch_interactions','water_particles','bush_interactions','water_interactions']:
+   if not profile.has(field):
+    audit.errors.append('Missing verified PHONE interaction '+field)
+    continue
+   var entry:Dictionary=profile[field]
+   build_steps.append(_setup_controller.bind(field,field,load(entry.script),entry.get('options',{})))
+  audit.board_variant.interactions='Phone data/IDs/colliders; desktop-only controllers are not created'
  else:
-  door_interaction=load('res://original_board/scripts/mill_door_interaction.gd').new();door_interaction.name='MillDoorInteraction';add_child(door_interaction);door_interaction.audio_enabled=interaction_audio_enabled;door_interaction.setup(self)
-  window_lamp_interaction=load('res://original_board/scripts/window_lamp_interaction.gd').new();window_lamp_interaction.name='WindowLampInteraction';add_child(window_lamp_interaction);window_lamp_interaction.audio_enabled=interaction_audio_enabled;window_lamp_interaction.setup(self)
-  arch_interactions=load('res://original_board/scripts/arch_interactions.gd').new();arch_interactions.name='ArchInteractions';add_child(arch_interactions);arch_interactions.audio_enabled=interaction_audio_enabled;arch_interactions.setup(self)
-  kite_interactions=load('res://original_board/scripts/kite_interactions.gd').new();kite_interactions.name='OriginalKiteInteractions';add_child(kite_interactions);kite_interactions.audio_enabled=interaction_audio_enabled;kite_interactions.setup(self)
-  water_particles=load('res://original_board/scripts/source_particles.gd').new();water_particles.name='OriginalWaterParticles';add_child(water_particles);water_particles.setup(self)
-  pumpkin_interaction=load('res://original_board/scripts/pumpkin_interaction.gd').new();pumpkin_interaction.name='OriginalPumpkinInteractions';add_child(pumpkin_interaction);pumpkin_interaction.audio_enabled=interaction_audio_enabled;pumpkin_interaction.setup(self)
-  bush_interactions=load('res://original_board/scripts/bush_interactions.gd').new();bush_interactions.name='OriginalBushInteractions';add_child(bush_interactions);bush_interactions.audio_enabled=interaction_audio_enabled;bush_interactions.setup(self)
-  water_interactions=load('res://original_board/scripts/water_interactions.gd').new();water_interactions.name='OriginalWaterInteractions';add_child(water_interactions);water_interactions.audio_enabled=interaction_audio_enabled;water_interactions.setup(self)
+  for entry in DESKTOP_INTERACTIONS:
+   build_steps.append(_setup_controller.bind(entry[0],entry[1],entry[2],{}))
+ build_steps.append(_finish_build)
+ if not staged_build:
+  while not build_steps.is_empty():advance_build()
+
+func _setup_controller(field:String,node_name:String,script:Script,options:Dictionary):
+ var controller=script.new()
+ controller.name=node_name
+ add_child(controller)
+ set(field,controller)
+ if field!='water_particles':controller.audio_enabled=interaction_audio_enabled
+ if staged_build and script in [preload("pumpkin_interaction.gd"),preload("bush_interactions.gd")]:
+  controller.begin_setup(self,options)
+  var kinds:Array=controller.source_kinds()
+  for i in range(kinds.size()-1,-1,-1):
+   build_steps.push_front(controller.setup_kind.bind(kinds[i]))
+ elif phone_variant:controller.setup(self,options)
+ else:controller.setup(self)
+
+func advance_build():
+ if not build_steps.is_empty():
+  var step:Callable=build_steps.pop_front()
+  step.call()
+
+func _finish_build():
  build_complete=true
  audit.compatibility=data.limitations.duplicate()
  audit.compatibility.append('Geometry, visibility and material bindings are authored in Godot scenes; JSON is import evidence only.')
@@ -130,8 +194,35 @@ func build_scene():
  audit.compatibility.append('Unity layer IDs compactly remapped into Godot 20-bit mask; original camera/light membership preserved.')
  audit.compatibility.append('Phone camera uses source aspect endpoints when phone gate is enabled; desktop compatibility camera otherwise. No new mana root offset.')
  audit.compatibility.append('Single source door controller added with original legacy curves/audio; no card renderer, SubViewport, particle substitute or screenshot backdrop.')
-# Explicit host clock: advance_host intentionally does not advance this tween.
-# The opening flow advances on its own clamped/scaled game clock, not loading time.
+func can_reset_for_match() -> bool:
+ if closed or not build_complete or initial_poses.is_empty() or phone_variant!=CameraPolicy.is_phone():return false
+ for controller in [door_interaction,window_lamp_interaction,arch_interactions,kite_interactions,water_particles,pumpkin_interaction,bush_interactions,water_interactions]:
+  if is_instance_valid(controller) and not controller.has_method("reset_for_match"):return false
+ return true
+
+func reset_for_match():
+ if is_instance_valid(water_particles):water_particles.finish_advance()
+ if board_state!=null:board_state.reset_for_board_load()
+ for node in initial_poses:
+  var pose:Array=initial_poses[node]
+  if node.transform!=pose[0]:node.transform=pose[0]
+  if node.visible!=pose[1]:node.visible=pose[1]
+ for renderer in initial_renderers:
+  var original:Array=initial_renderers[renderer]
+  if renderer.mesh!=original[0]:renderer.mesh=original[0]
+  if renderer.visible!=original[1]:renderer.visible=original[1]
+  if renderer.get_meta('source_mesh')!=original[2]:renderer.set_meta('source_mesh',original[2])
+ elapsed_seconds=0.0
+ process_count=0
+ material_factory.advance(0.0)
+ # Start in the same order as initial construction. Later FSMs can send
+ # events to earlier ones and issue commands to the particle controller.
+ for controller in [door_interaction,window_lamp_interaction,arch_interactions,kite_interactions,water_particles,pumpkin_interaction,bush_interactions,water_interactions]:
+  if is_instance_valid(controller):controller.reset_for_match()
+
+func unregister_source_lighting_material(mat:ShaderMaterial):
+ if material_factory!=null:material_factory.unregister_lighting_material(mat)
+
 func advance_board_lighting(dt:float):
  if board_state!=null and not closed:board_state.advance(dt)
 func set_mulligan_lighting():
@@ -150,18 +241,6 @@ func register_source_lighting_material(mat:ShaderMaterial):
  if material_factory!=null and not closed:material_factory.register_lighting_material(mat)
 func get_source_lighting()->Dictionary:
  return material_factory.get_source_lighting() if material_factory!=null else {}
-func _setup_phone_interactions():
- var profile=native_scene.definition.interaction_profile
- if not profile is Dictionary:
-  audit.errors.append('Missing verified PHONE interaction profile');return
- for field in ['door_interaction','arch_interactions','water_particles','bush_interactions','water_interactions']:
-  if not profile.has(field):
-   audit.errors.append('Missing verified PHONE interaction '+field);continue
-  var entry:Dictionary=profile[field]
-  var controller=load(str(entry.script)).new();controller.name=field;add_child(controller);set(field,controller)
-  if field!='water_particles':controller.audio_enabled=interaction_audio_enabled
-  controller.setup(self,entry.get('options',{}))
- audit.board_variant.interactions='Phone data/IDs/colliders; desktop-only controllers are not created'
 func _bind_scene_nodes(node:Node):
  if node.has_meta('source_transform'):source_nodes[str(node.get_meta('source_id'))]=node
  if node is MeshInstance3D and node.has_meta('source_renderer'):
@@ -275,6 +354,9 @@ func write_audit(path):
 func close_probe():
  if closed:return
  closed=true;set_process(false)
+ build_steps.clear()
+ _take_requested_scene()
+ initial_poses.clear();initial_renderers.clear()
  if board_state!=null:board_state.close();board_state=null
  if material_factory!=null:material_factory.close()
  for controller in [water_interactions,bush_interactions,pumpkin_interaction,water_particles,kite_interactions,arch_interactions,window_lamp_interaction,door_interaction]:

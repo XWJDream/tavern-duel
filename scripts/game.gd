@@ -487,6 +487,8 @@ func _advance_initial_loading(dt:float):
 		var had_probe=is_instance_valid(original_board_bridge.probe)
 		var board_advance_start:int=Time.get_ticks_usec() if native_startup_timing.enabled else 0
 		original_board_bridge.advance(dt)
+		if native_startup_timing.enabled and not had_probe and not original_board_bridge.waiting_for_cache:
+			native_startup_timing.mark("board_build_slice",{"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0})
 		if is_instance_valid(original_board_bridge.probe):native_startup_timing.once("board_probe_ready_observed",str(original_board_bridge.generation),{"created_this_advance":not had_probe,"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0 if native_startup_timing.enabled else 0.0})
 	if not audio_ready or native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
 	if is_instance_valid(native_rope_host) and native_rope_host.prepare_for_loading():

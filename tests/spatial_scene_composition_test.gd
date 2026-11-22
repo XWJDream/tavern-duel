@@ -41,6 +41,13 @@ func run():
 		var projection: Node3D = actor.get_node("Projection")
 		var expected: Basis = spatial._drag_source_basis() * 0.78
 		assert(projection.basis.is_equal_approx(expected))
+		var builds := [0]
+		var make_mesh := func():
+			builds[0] += 1
+			return ArrayMesh.new()
+		var first: MeshInstance3D = spatial._add_cached(spatial, "fixture", make_mesh, null)
+		var second: MeshInstance3D = spatial._add_cached(spatial, "fixture", make_mesh, null)
+		assert(first.mesh == second.mesh and builds[0] == 1)
 		actor.free()
 		view.queue_free()
 	await process_frame

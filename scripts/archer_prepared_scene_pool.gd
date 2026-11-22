@@ -23,7 +23,9 @@ var idle_last_frame:int=-1
 var idle_frames:int=0
 var disposed:bool=false
 static func available()->bool:
- return enabled and OS.get_name()=="Windows" and RenderingServer.get_current_rendering_method()=="forward_plus"
+ return enabled and DisplayServer.get_name() != "headless" and (
+  RenderingServer.get_current_rendering_method() == "mobile" or
+  (OS.get_name() == "Windows" and RenderingServer.get_current_rendering_method() == "forward_plus"))
 func setup(owner:Node,owner_game:Node,source_assets,routes:Dictionary):
  host=owner;game=owner_game;assets=source_assets
  for route in ["CS2_189/missile","CS2_189/impact"]:
@@ -77,9 +79,7 @@ func install(token:Dictionary,state:Dictionary):
   s.node.add_child(s.instance)
   var key:String=str(s.node.get_meta("source_key",""))
   state.renderers[key]=s.instance;state.materials[key]=s.materials
- # Final pose changed, but static source inputs/templates remain valid.
- for s in skin.skinned:
-  if s.has("cache"):s.cache.last_matrices=PackedByteArray()
+ # _skin compares the final bone matrices with the prepared pose.
  skin._skin()
  token.erase("skin")
  return skin

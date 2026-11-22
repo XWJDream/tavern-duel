@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 ## Enabled original Window_Clickable FSM, not its disabled collider-attached duplicate.
 const SOURCE='res://original_board/assets/window_lamp/window.json'
 var probe
@@ -34,6 +35,20 @@ func setup(p):
  shifted_material.resource_name=on.name
  var st=on.st
  shifted_material.set_shader_parameter('_MainTex_ST',Vector4(st[0],st[1],st[2],st[3]))
+ _begin_match()
+
+func reset_for_match():
+ if closed:return
+ BoardAudio.stop_players(audio_players)
+ events.clear()
+ state='State 1'
+ wait_elapsed=0.0
+ rng.randomize()
+ target_renderer.set_surface_override_material(int(source.material_index),original_material)
+ _begin_match()
+
+func _begin_match():
+ var off=source.materials.state1;var on=source.materials.state4
  events.append({'event':'ready','state':state,'source_fsm':source.source_fsm_id,'changed_surface':int(source.material_index),'original_material':off.id,'shifted_material':on.id})
  _play_sound('State 1')
 func hit_test(screen:Vector2)->bool:
@@ -103,6 +118,5 @@ func close_interaction():
  if closed:return
  closed=true
  if is_instance_valid(target_renderer):target_renderer.set_surface_override_material(int(source.material_index),original_material)
- for p in audio_players:
-  if is_instance_valid(p):p.stop();p.queue_free()
- audio_players.clear();shifted_material=null;original_material=null;target_renderer=null;listener=null
+ BoardAudio.stop_players(audio_players)
+ shifted_material=null;original_material=null;target_renderer=null;listener=null

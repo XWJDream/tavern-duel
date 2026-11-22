@@ -35,6 +35,13 @@ func register_lighting_material(mat:ShaderMaterial):
  if names.has('_SourceTime'):animated.append(mat)
  _apply_lighting_to_material(row)
 
+func unregister_lighting_material(mat:ShaderMaterial):
+ animated.erase(mat)
+ for i in lighting_materials.size():
+  if lighting_materials[i].material==mat:
+   lighting_materials.remove_at(i)
+   return
+
 func apply_source_lighting(ambient:Color,energy:float):
  source_ambient=ambient;source_directional_intensity=energy
  for row in lighting_materials:_apply_lighting_to_material(row)

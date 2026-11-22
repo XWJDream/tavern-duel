@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 ## The two enabled source FSMs share their original Animation components and skin.
 ## Native Unity Legacy mixing/audio parity is explicitly not claimed.
 const Curves=preload('res://original_board/scripts/source_legacy_curves.gd')
@@ -35,7 +36,7 @@ func setup(p):
   for node_name in source.animations:
    if clips.has(node_name):continue
    var clip=source.animations[node_name]
-   clips[node_name]={'source':clip,'root':clip.animation_root,'name':node_name,'time':0.0,'enabled':false,'weight':0.0,'fade_from':0.0,'fade_to':0.0,'fade_time':0.0,'fade_duration':0.0,'speed':1.0}
+   clips[node_name]=_new_clip(node_name,clip)
    for track in clip.tracks:
     var node=probe.source_nodes.get(track.target_node_id)
     if not is_instance_valid(node):errors.append('Missing source animation target '+track.target_node_id);continue
@@ -43,6 +44,24 @@ func setup(p):
     if track.source_curve.curve.m_Curve.is_empty():ignored_tracks[node_name+':'+track.target_node_id+':'+track.type]='Serialized curve contains zero keys; preserve existing property rather than invent a pose.'
     if track.type=='m_FloatCurves':ignored_tracks[node_name+':'+track.target_node_id+':'+str(track.source_curve.get('attribute',''))]='Editor EulerAnglesHint or Animation.m_PlayAutomatically property; not an alternate transform curve.'
   systems[kind]=sys
+ _begin_match()
+
+func _new_clip(node_name: String, clip: Dictionary) -> Dictionary:
+ return {'source':clip,'root':clip.animation_root,'name':node_name,'time':0.0,'enabled':false,'weight':0.0,'fade_from':0.0,'fade_to':0.0,'fade_time':0.0,'fade_duration':0.0,'speed':1.0}
+
+func reset_for_match():
+ BoardAudio.stop_players(audio_players)
+ elapsed=0.0
+ events.clear()
+ rng.randomize()
+ for clip_name in clips:
+  clips[clip_name]=_new_clip(clip_name, clips[clip_name].source)
+ for sys in systems.values():sys.gates.clear()
+ skin.max_basis_decomposition_error=0.0
+ skin.renderer.visible=bool(skin.source.renderer.m_Enabled)
+ _begin_match()
+
+func _begin_match():
  for kind in systems:_enter(kind,systems[kind].source.fsm.start_state)
  _sample_all();skin.advance(0)
 func _go_id(p)->String:
@@ -293,8 +312,6 @@ func get_audit():
 func close_interaction():
  if closed:return
  closed=true
- for row in audio_players:
-  if is_instance_valid(row.player):row.player.stop();row.player.queue_free()
- audio_players.clear()
+ BoardAudio.stop_players(audio_players)
  if is_instance_valid(skin):skin.close_interaction();skin.queue_free()
  clips.clear();systems.clear();rest.clear()

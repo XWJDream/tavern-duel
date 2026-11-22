@@ -1,4 +1,5 @@
 extends Node
+const BoardAudio = preload("res://original_board/scripts/board_interaction_audio.gd")
 ## Enabled original farm FSMs; also used by the flower controller below.
 ## Source actions are interpreted in order. Unsupported effects remain explicit audit entries.
 const BASE='res://original_board/assets/farm/'
@@ -6,6 +7,7 @@ const CAB='cab-995e7cbc44ff3e7f4314fc93360989d0:'
 const REFLECTION=Basis(Vector3(1,0,0),Vector3(0,1,0),Vector3(0,0,-1))
 var probe
 var source_cab=CAB
+var source_base=BASE
 var systems:Dictionary={}
 var events:Array=[]
 var audio_players:Array=[]
@@ -21,23 +23,29 @@ var next_tween_id=0
 var rng=RandomNumberGenerator.new()
 func source_kinds()->Array:return ['pumpkin1','pumpkin2','pumpkin3']
 func setup(p,options:Dictionary={}):
- probe=p;rng.randomize()
+ begin_setup(p,options)
+ for kind in source_kinds():setup_kind(kind)
+
+func begin_setup(p,options:Dictionary):
+ probe=p
+ rng.randomize()
  source_cab=str(options.get('source_cab',CAB))
- var source_base=str(options.get('source_base',BASE))
- for id in probe.source_nodes:
-  var n=probe.source_nodes[id]
-  local_rotations[id]=n.quaternion
- for id in probe.renderer_nodes:renderer_eligible[id]=probe.renderer_nodes[id].visible
- for kind in source_kinds():
-  var source=JSON.parse_string(FileAccess.get_file_as_string(source_base+kind+'.json'))
-  var sys={'source':source,'states':{},'state':'','time':0.0,'generation':0,'variables':{},'gates':{},'collider':{},'waits':[],'updates':[],'pending':{},'visibility':{},'mesh_changes':{}}
-  for st in source.states:sys.states[st.name]=st
-  for obj in source.objects.values():
-   if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
-  for category in ['boolVariables','vector3Variables','floatVariables','intVariables']:
-   for v in source.fsm.variables.get(category,[]):sys.variables[v.name]=v.value
-  systems[kind]=sys
-  _enter(kind,source.fsm.start_state)
+ source_base=str(options.get('source_base',BASE))
+ _capture_poses()
+
+func setup_kind(kind:String):
+ var source=JSON.parse_string(FileAccess.get_file_as_string(source_base+kind+'.json'))
+ _start_system(kind,source)
+
+func _start_system(kind: String, source: Dictionary):
+ var sys={'source':source,'states':{},'state':'','time':0.0,'generation':0,'variables':{},'gates':{},'collider':{},'waits':[],'updates':[],'pending':{},'visibility':{},'mesh_changes':{}}
+ for st in source.states:sys.states[st.name]=st
+ for obj in source.objects.values():
+  if obj.type in ['SphereCollider','BoxCollider']:sys.collider=obj
+ for category in ['boolVariables','vector3Variables','floatVariables','intVariables']:
+  for v in source.fsm.variables.get(category,[]):sys.variables[v.name]=v.value
+ systems[kind]=sys
+ _enter(kind,source.fsm.start_state)
 func _value(sys,v):
  if v is Dictionary and v.has('variable'):return sys.variables.get(v.variable,v.initial)
  return v
@@ -318,6 +326,23 @@ func get_audit():
 func close_interaction():
  if closed:return
  closed=true;press_active=false;tweens.clear()
- for p in audio_players:
-  if is_instance_valid(p):p.stop();p.queue_free()
- audio_players.clear();systems.clear()
+ BoardAudio.stop_players(audio_players)
+ systems.clear()
+
+func _capture_poses():
+ for id in probe.source_nodes:
+  var n=probe.source_nodes[id]
+  local_rotations[id]=n.quaternion
+ for id in probe.renderer_nodes:renderer_eligible[id]=probe.renderer_nodes[id].visible
+
+func reset_for_match() -> void:
+ BoardAudio.stop_players(audio_players)
+ events.clear()
+ elapsed=0.0
+ rng.randomize()
+ press_active=false
+ next_tween_id=0
+ tweens.clear()
+ _capture_poses()
+ for kind in systems.keys():
+  _start_system(kind, systems[kind].source)

@@ -161,6 +161,10 @@ func sync_from_game(boards: Array = []) -> void:
 		# Source deck geometry intersects the board slot. Render in the board's
 		# world so its frame/play surface can depth-occlude the stack; compositing
 		# a separate transparent viewport cannot preserve that depth relationship.
+		if is_instance_valid(phone_deck_renderer) and phone_deck_renderer.renderer != game.native_card_renderer:
+			phone_deck_renderer.hide()
+			phone_deck_renderer.queue_free()
+			phone_deck_renderer = null
 		if not is_instance_valid(phone_deck_renderer):
 			var board_bridge=game.get("original_board_bridge")
 			if is_instance_valid(board_bridge) and is_instance_valid(board_bridge.probe):
@@ -312,10 +316,10 @@ func _make_piece(definition: Dictionary, id: int, signature: String) -> Dictiona
 	# Actual sidewalls retain thickness and pitch; original transparent textures
 	# supply the detailed painted front, independently of all live values/state.
 	if is_taunt:
-		shield_nodes.append(_add_cached(root, "original_shield_body", _beveled_prism(_shield_outline(), 0.0, 0.065, 0.025), _materials.edge))
+		shield_nodes.append(_add_cached(root, "original_shield_body", func(): return _beveled_prism(_shield_outline(), 0.0, 0.065, 0.025), _materials.edge))
 		var shield_mat := _original_ui_material("inplay_minion_taunt")
-		shield_nodes.append(_add_cached(root,"original_shield_face",_rectangle_face(1.68,1.96,0.070),shield_mat))
-	_add_cached(root,"original_oval_body"+suffix,_beveled_prism(_ellipse(0.535,0.710),0.065,0.135,0.018),_materials.edge)
+		shield_nodes.append(_add_cached(root,"original_shield_face",func(): return _rectangle_face(1.68,1.96,0.070),shield_mat))
+	_add_cached(root,"original_oval_body"+suffix,func(): return _beveled_prism(_ellipse(0.535,0.710),0.065,0.135,0.018),_materials.edge)
 	var portrait_material := _make_material(Color.WHITE)
 	portrait_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	portrait_material.metallic = 0.0
@@ -325,9 +329,9 @@ func _make_piece(definition: Dictionary, id: int, signature: String) -> Dictiona
 	else:
 		portrait_material.albedo_color = definition.get("color", Color("80684e"))
 	portrait_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	var portrait:=_add_cached(root,"original_portrait"+suffix,_portrait_face(0.500,0.657,0.142,Vector2(0.70,0.92)),portrait_material)
+	var portrait:=_add_cached(root,"original_portrait"+suffix,func(): return _portrait_face(0.500,0.657,0.142,Vector2(0.70,0.92)),portrait_material)
 	portrait.position=Vector3(0.006,0.070,0)
-	_add_cached(root,"original_inplay_ring",_rectangle_face(1.68,1.96,0.150),_original_ui_material("inplay_minion"))
+	_add_cached(root,"original_inplay_ring",func(): return _rectangle_face(1.68,1.96,0.150),_original_ui_material("inplay_minion"))
 	return {"root": root, "signature": signature, "portrait_material": portrait_material,"shield_nodes":shield_nodes}
 
 func _original_ui_material(key: String) -> StandardMaterial3D:
@@ -339,10 +343,10 @@ func _original_ui_material(key: String) -> StandardMaterial3D:
 		_materials[key]=mat
 	return _materials[key]
 
-func _add_cached(parent: Node3D, key: String, candidate: ArrayMesh, material: Material) -> MeshInstance3D:
+func _add_cached(parent: Node3D, key: String, build_mesh: Callable, material: Material) -> MeshInstance3D:
 	# Mesh resources are shared; only portrait materials are per live unit.
 	if not _mesh_cache.has(key):
-		_mesh_cache[key] = candidate
+		_mesh_cache[key] = build_mesh.call()
 	var instance := MeshInstance3D.new()
 	instance.mesh = _mesh_cache[key]
 	instance.material_override = material
@@ -556,9 +560,8 @@ func _make_card_piece() -> Dictionary:
 		glow.no_depth_test = false
 		_materials["card_glow"] = glow
 		glow.albedo_color=Color(0.35,1.0,0.10,0.36)
-	var outline := _classic_card_outline()
-	_add_cached(root, "card_body", _beveled_prism(outline, 0.0, 0.028, 0.009), _materials.card_edge)
-	_add_cached(root, "card_bevel", _outline_ring(outline, 0.025, 0.006, 0.004), _materials.card_bevel)
+	_add_cached(root, "card_body", func(): return _beveled_prism(_classic_card_outline(), 0.0, 0.028, 0.009), _materials.card_edge)
+	_add_cached(root, "card_bevel", func(): return _outline_ring(_classic_card_outline(), 0.025, 0.006, 0.004), _materials.card_bevel)
 	var face_material := _make_material(Color.WHITE)
 	face_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	face_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
@@ -568,8 +571,8 @@ func _make_card_piece() -> Dictionary:
 		var encoded_face := ShaderMaterial.new()
 		encoded_face.shader = preload("res://shaders/legacy_baked_card.gdshader")
 		face_draw_material = encoded_face
-	_add_cached(root, "card_face", _rectangle_face(1.64, 2.42, 0.034), face_draw_material)
-	var glow_mesh := _add_cached(root, "card_ready", _outline_ring(_classic_card_outline(1.025), 0.02, 0.012, 0.006), _materials.card_glow)
+	_add_cached(root, "card_face", func(): return _rectangle_face(1.64, 2.42, 0.034), face_draw_material)
+	var glow_mesh := _add_cached(root, "card_ready", func(): return _outline_ring(_classic_card_outline(1.025), 0.02, 0.012, 0.006), _materials.card_glow)
 	glow_mesh.visible = false
 	return {"root": root, "face_material": face_material, "face_draw_material": face_draw_material, "glow": glow_mesh, "key": ""}
 
@@ -694,8 +697,8 @@ func _make_native_piece(definition: Dictionary,id: int,signature: String) -> Dic
 	var shield_nodes: Array=[]
 	if definition.get("keyword","")=="嘲讽":
 		# Existing taunt indicator is separate from the migrated generic actor.
-		shield_nodes.append(_add_cached(root,"original_shield_body",_beveled_prism(_shield_outline(),0.0,0.065,0.025),_materials.edge))
-		shield_nodes.append(_add_cached(root,"original_shield_face",_rectangle_face(1.68,1.96,0.070),_original_ui_material("inplay_minion_taunt")))
+		shield_nodes.append(_add_cached(root,"original_shield_body",func(): return _beveled_prism(_shield_outline(),0.0,0.065,0.025),_materials.edge))
+		shield_nodes.append(_add_cached(root,"original_shield_face",func(): return _rectangle_face(1.68,1.96,0.070),_original_ui_material("inplay_minion_taunt")))
 	return {"root":root,"signature":signature,"shield_nodes":shield_nodes,"native_actor":true,"actor":actor,"projection":projection,"desktop_projection_basis":desktop_projection_basis}
 
 func _register_native_shield_depth(piece: Dictionary) -> void:
