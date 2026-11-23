@@ -31,7 +31,12 @@ func setup(card_renderer:Node,source_actor:Dictionary)->void:
  initial_actor_visible=actor.root.visible
  var original_highlight=_highlight_node()
  if is_instance_valid(original_highlight):initial_highlight_visible=original_highlight.visible
- assets=Assets.new();assets.setup(card_renderer)
+ assets=null
+ if is_instance_valid(card_renderer) and card_renderer.has_meta(&"coin_card_birth_library"):
+  assets=card_renderer.get_meta(&"coin_card_birth_library")
+ if assets==null:
+  assets=Assets.new();assets.setup(card_renderer)
+  if is_instance_valid(card_renderer):card_renderer.set_meta(&"coin_card_birth_library",assets)
  state=assets.instantiate(ROOT,self)
  out_duration=assets.clip_length("Secret_AbilityEchoOut")
  fade_duration=assets.clip_length("Secret_AbilityEchoFade")

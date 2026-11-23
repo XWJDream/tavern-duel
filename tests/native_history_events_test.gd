@@ -33,6 +33,12 @@ func _initialize():
 	id=h.begin_play({"key":"TEST_WEAPON","side":0,"kind":"weapon"});h.complete(id)
 	assert(h.entries[0].info_type==1)
 	assert(h.begin_play({})==-1)
+	var revision:int=h.entries_revision
+	var outer:int=h.begin_play(a);var inner:int=h.begin_attack(a,b);var newest:int=h.begin_play(b)
+	assert(h.entries_revision==revision)
+	h.complete(newest);h.complete(outer);h.complete(inner);h.complete(inner)
+	assert(h.entries_revision==revision+3)
+	assert([h.entries[0].serial,h.entries[1].serial,h.entries[2].serial]==[newest,inner,outer])
 	var game=load("res://scripts/game.gd").new()
 	game.flow=ClosedFlow.new();game.sound_enabled=false
 	game.definitions={"CS2_189":{"kind":"minion"},"CS2_029":{"kind":"spell"}}

@@ -55,6 +55,9 @@ static func _component_key(source: Dictionary, component: String) -> Dictionary:
 			key[field] = key[field].get(component, 0.0)
 	return key
 
+static func _axis(value: Variant, component: String) -> float:
+	return number(value.get(component, 0.0) if value is Dictionary else value)
+
 static func _sample_components(keys: Array, time: float, components: Array[String], defaults: Array[float]) -> Array[float]:
 	if keys.is_empty():
 		return defaults
@@ -67,8 +70,32 @@ static func _sample_components(keys: Array, time: float, components: Array[Strin
 			if time > number(b.time):
 				continue
 			var a: Dictionary = keys[i]
+			if (int(a.get("weightedMode", 0)) & 2) or (int(b.get("weightedMode", 0)) & 1):
+				for component in components:
+					result.append(_sample_interval(_component_key(a, component), _component_key(b, component), time))
+				return result
+			var span := number(b.time) - number(a.time)
+			if span <= 0.0:
+				for component in components: result.append(_axis(b.value, component))
+				return result
+			var t := (time - number(a.time)) / span
+			var t2 := t * t
+			var t3 := t2 * t
+			var h0 := 2*t3 - 3*t2 + 1
+			var h1 := (t3 - 2*t2 + t) * span
+			var h2 := -2*t3 + 3*t2
+			var h3 := (t3 - t2) * span
+			var stepped := int(a.get("outTangentInfinity", 0)) != 0 or int(b.get("inTangentInfinity", 0)) != 0
+			var out_values: Variant = a.get("outSlope", a.get("outTangent", 0.0))
+			var in_values: Variant = b.get("inSlope", b.get("inTangent", 0.0))
 			for component in components:
-				result.append(_sample_interval(_component_key(a, component), _component_key(b, component), time))
+				var first := _axis(a.value, component)
+				var outgoing := _axis(out_values, component)
+				var incoming := _axis(in_values, component)
+				if stepped or is_inf(outgoing) or is_inf(incoming):
+					result.append(first)
+				else:
+					result.append(h0*first + h1*outgoing + h2*_axis(b.value, component) + h3*incoming)
 			return result
 	var value = keys[0].value if time <= number(keys[0].time) else keys[-1].value
 	for component in components:

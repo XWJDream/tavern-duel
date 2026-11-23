@@ -24,6 +24,9 @@ var audit:Dictionary={"limitations":["Godot source ParticleSystem solver, not Un
 
 func setup(host,source_assets,parent_world:Node3D)->void:
 	game=host;world=parent_world;rng.randomize()
+	if game.has_meta(&"opening_weld_library"):
+		assets=game.get_meta(&"opening_weld_library")
+		return
 	assets=Assets.new();assets.setup(source_assets.renderer)
 	assets.objects=assets.objects.duplicate()
 	var weld:Dictionary=Manifest.load_manifest("res://assets/original_opening/weld.json")
@@ -35,6 +38,8 @@ func setup(host,source_assets,parent_world:Node3D)->void:
 	for key in weld.objects:
 		var record:Dictionary=weld.objects[key]
 		if record.type=="AnimationClip":assets.clips[record.name]=record;assets.clips[key]=record
+
+	game.set_meta(&"opening_weld_library",assets)
 
 func prepare_instance_step() -> bool:
 	if _prepared_states.size() == 2:

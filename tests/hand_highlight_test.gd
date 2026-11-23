@@ -1,8 +1,7 @@
 extends SceneTree
 class Flow:
- func accepts_actions():return true
-class Rules:
- func needs_target(_key):return false
+ var accepting:=true
+ func accepts_actions():return accepting
 class Host extends Node:
  var native_card_renderer
  var definitions={"YETI":{"kind":"minion","cost":4},"FIREBALL":{"kind":"spell","cost":4}}
@@ -11,7 +10,8 @@ class Host extends Node:
  var busy=false
  var game_over=false
  var flow=Flow.new()
- var rules=Rules.new()
+ var rules=preload("res://scripts/dual_class_rules.gd").new()
+ func _init(): rules.game=self
  var pending_battlecry={}
  var mana=10
  var allies=[]
@@ -32,6 +32,16 @@ func run():
   if str(t.key).ends_with(":-3103092934676384505") or str(t.key).ends_with(":-6423977007338542110") or str(t.key).ends_with(":575926003976946273"):renderer.textures[t.key]=load("res://assets/native_cards/"+t.resource+".png")
  host.native_card_renderer=renderer
  var glow=load("res://scripts/native_hand_highlight.gd").new();host.add_child(glow);glow.setup(host)
+ host.busy=true;host.drag_index=0;host.hover_card=0
+ var yeti={"key":"YETI"}
+ assert(glow.state_for(yeti,0)==6)
+ assert(glow.state_for({"key":"YETI","drawing":true},0)==1 and glow.state_for({"key":"YETI","returning":true},0)==1)
+ host.allies.resize(7);assert(glow.state_for(yeti,0)==1);host.allies.clear()
+ host.pending_battlecry={"index":0};assert(glow.state_for(yeti,0)==1);host.pending_battlecry={}
+ host.flow.accepting=false;assert(glow.state_for(yeti,0)==1);host.flow.accepting=true
+ host.player_turn=false;assert(glow.state_for(yeti,0)==1);host.player_turn=true
+ host.game_over=true;assert(glow.state_for(yeti,0)==1);host.game_over=false
+ host.busy=false
  var piece={"root":Node3D.new()};host.add_child(piece.root)
  for key in ["YETI","FIREBALL"]:
   var card={"key":key}

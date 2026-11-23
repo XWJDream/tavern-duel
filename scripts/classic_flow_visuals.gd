@@ -16,6 +16,11 @@ var button_textures={"available":load("res://assets/original_flow_v20/end-turn-y
 var coin_texture = load("res://assets/original_flow_v20/coin_token.webp")
 var game
 var source_opening:Node
+static var prepare_android_opening := OS.has_feature("android")
+var _next_opening:Node
+var _next_coin:Node
+var _next_prepare_us := 0
+var _standby_ready := false
 var source_coin:Node
 var prepared_source_coin:Node
 var source_birth_sent=false
@@ -59,7 +64,7 @@ func tick(dt: float):
 	if state!=button_current:
 		button_previous=button_current;button_current=state;button_transition=0
 	button_transition=minf(1,button_transition+dt/0.30)
-	var hot=state in ["available","complete"] and button_contains(game.pointer)
+	var hot=state in ["available","complete"] and game.is_pointer_hover_allowed() and button_contains(game.pointer)
 	button_hover=move_toward(button_hover,1.0 if hot else 0.0,dt*7)
 	button_press_depth=move_toward(button_press_depth,1.0 if button_pressed and hot else 0.0,dt*14)
 	if not hot or game.help_visible or game.settings_visible: button_pressed=false
@@ -74,15 +79,14 @@ func button_hit_rect() -> Rect2: return BUTTON_RECT
 func has_available_actions() -> bool:
 	if not game.flow.accepts_actions() or not game.player_turn or game.game_over or game.busy: return false
 	if not game.power_used and game.mana>=2: return true
+	var target_options := {}
 	for card in game.cards:
-		if card.get("drawing",false) or card.get("returning",false): continue
-		var d=game.definitions[card.key]
-		if d.cost<=game.mana and (d.kind!="minion" or game.allies.size()<7): return true
-	var targets: Array=[{"type":"hero","side":1,"pos":game.ENEMY_HERO}]
-	for unit in game.enemies: targets.append({"type":"unit","unit":unit,"pos":unit.pos})
+		if game.rules.hand_card_has_play_option(card,target_options): return true
 	for unit in game.allies:
-		for target in targets:
-			if game.legal_attack(unit,target): return true
+		if not game.can_attack(unit): continue
+		if game.legal_attack(unit,{"type":"hero","side":1,"pos":game.ENEMY_HERO}): return true
+		for enemy in game.enemies:
+			if game.legal_attack(unit,{"type":"unit","unit":enemy,"pos":enemy.pos}): return true
 	return false
 
 func button_state() -> String:
@@ -97,7 +101,7 @@ func button_sample() -> Dictionary:
 	return {"state":button_current,"previous":button_previous,"hover":button_hover,"pressed":button_press_depth,"flip_scale":maxf(0.07,flip),"transition":button_transition,"switches_side":switches_side}
 
 func press_button() -> bool:
-	if button_state() not in ["available","complete"] or not button_contains(game.pointer): return false
+	if not button_contains(game.pointer) or button_state() not in ["available","complete"]: return false
 	button_pressed=true
 	return true
 
@@ -223,8 +227,35 @@ func _clear_source_opening():
 	if is_instance_valid(source_opening):source_opening.dispose();source_opening.queue_free()
 	source_opening=null
 
+func _acquire_opening() -> Node:
+	if not is_instance_valid(_next_opening): return game._create_opening_presentation()
+	var opening: Node = _next_opening
+	_next_opening=null
+	_standby_ready=false
+	opening.standby=false
+	if is_instance_valid(opening.hero_labels): opening.hero_labels.sample(0.0)
+	return opening
+
+func _prepare_next_opening() -> void:
+	if not prepare_android_opening or _standby_ready or game.busy or game.game_over or game.native_initial_loading: return
+	if not game.has_meta(&"opening_source_library") or game.flow.phase!="playing": return
+	var now:=Time.get_ticks_usec()
+	if now < _next_prepare_us: return
+	_next_prepare_us=now+650000
+	if not is_instance_valid(_next_opening):
+		_next_opening=game._create_opening_presentation()
+		_next_opening.standby=true
+		return
+	if not _next_opening.prepare_step(): return
+	if not _next_opening.weld.prepare_instance_step(): return
+	if not is_instance_valid(_next_coin):
+		_next_coin=_create_source_coin()
+		return
+	if game.native_card_renderer.cards.has("GAME_005") and _next_coin.prepare_source_card(): return
+	_standby_ready=true
+
 func prepare_opening_step()->bool:
-	if not is_instance_valid(source_opening):source_opening=game._create_opening_presentation()
+	if not is_instance_valid(source_opening):source_opening=_acquire_opening()
 	if not source_opening.prepare_step():return false
 	if not source_opening.prepare_card_step():return false
 	if not source_opening.prepare_deal_particle_step():return false
@@ -240,9 +271,10 @@ func _tick_source_opening(dt:float):
 	if game.headless:return
 	if not game.flow.phase in ["intro","deal","mulligan","replace","coin","gather"]:
 		if is_instance_valid(source_opening):_clear_source_opening()
+		_prepare_next_opening()
 		return
 	if not is_instance_valid(source_opening):
-		source_opening=game._create_opening_presentation()
+		source_opening=_acquire_opening()
 	source_opening.advance(dt)
 
 func _draw_spell_blueprint(pose: Dictionary,amount: float):
@@ -349,7 +381,16 @@ func _tick_source_coin(delta:float):
 		return
 	if not is_instance_valid(source_coin):
 		if phase=="deal" and t+delta<0.37:return
-		source_coin=prepared_source_coin if is_instance_valid(prepared_source_coin) else _create_source_coin()
+		if is_instance_valid(prepared_source_coin):
+			source_coin=prepared_source_coin
+		elif is_instance_valid(_next_coin) and (_next_coin.card_actor.is_empty() or _next_coin.card_renderer_id==game.native_card_renderer.get_instance_id()):
+			source_coin=_next_coin
+			_next_coin=null
+		else:
+			if is_instance_valid(_next_coin):
+				_next_coin.queue_free()
+				_next_coin=null
+			source_coin=_create_source_coin()
 		prepared_source_coin=null
 		source_coin.player.audio_enabled=game.sound_enabled
 		source_coin.begin_source_drop(game.flow.first_side==0)

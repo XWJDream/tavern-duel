@@ -90,6 +90,7 @@ var classic_ui: Dictionary = {}
 var reference_fixture = false
 var reference_secret = false
 var reference_hand_costs: Dictionary = {}
+var _synced_reference_hand_costs: Dictionary = {}
 var sculpted_frame: Texture2D
 var sculpted_shield: Texture2D
 var sculpted_glows: Array[Texture2D] = []
@@ -235,6 +236,7 @@ var source_phone_layout
 var native_phone_hand
 var source_logic_opposing_hand
 var board_gesture=false
+var _pressed_during_battlecry_entrance := false
 const RenderResolution = preload("res://scripts/render_resolution_policy.gd")
 var render_target_size := Vector2i(1600,900)
 var presentation_size := Vector2(1600,900)
@@ -379,10 +381,10 @@ func _cancel_match_tweens() -> void:
 
 func _ensure_card_face_textures():
 	if headless: return
-	# Rebuild when normal-match definitions replace practice definitions.
+	# Rule and target changes can reuse the fully baked face across match modes.
 	var changed=false
 	for key in card_face_textures:
-		if definitions.has(key) and native_definition_cache.get(key,"")!=JSON.stringify(definitions[key]):changed=true
+		if definitions.has(key) and native_definition_cache.get(key)!=native_card_renderer.face_signature(key, definitions[key]):changed=true
 	if changed:
 		if is_instance_valid(native_card_renderer):
 			retired_native_renderers.append({"renderer":native_card_renderer,"frames":4})
@@ -408,8 +410,8 @@ func _build_one_native_card(key:String):
 	native_startup_timing.begin("card_build_cpu",key)
 	native_startup_timing.begin("card_until_queue_release_wall",key)
 	var definition:Dictionary=definitions[key]
-	native_definition_cache[key]=JSON.stringify(definition)
 	card_face_textures[key]=native_card_renderer.build_card(key,definition,raw_portraits[definition.art])
+	native_definition_cache[key]=native_card_renderer.face_signature(key, definition)
 	var cost=int(reference_hand_costs.get(key,definition.cost))
 	native_card_renderer.update_cost(key,cost);native_cost_cache[key]=cost
 	native_startup_timing.end("card_build_cpu",key)
@@ -506,7 +508,8 @@ func _advance_initial_loading(dt:float):
 		if not was_done:
 			native_startup_timing.mark("effect_material_prepare_complete",effect_material_preparer.audit())
 			native_startup_timing.end("effect_material_prepare_wall")
-	if OS.has_feature("macos") and RenderingServer.get_current_rendering_method()=="mobile" and is_instance_valid(native_screen_effects) and not native_screen_effects.pipelines_prepared:
+	if effect_material_preparer!=null and not effect_material_preparer.prepare_match_pipelines(self):return
+	if (OS.has_feature("macos") or OS.has_feature("android")) and RenderingServer.get_current_rendering_method()=="mobile" and is_instance_valid(native_screen_effects) and not native_screen_effects.pipelines_prepared:
 		if not is_instance_valid(native_screen_effects.pipeline_preview):spatial_scene.sync_from_game()
 		if not native_screen_effects.prepare_pipelines(spatial_scene.camera):return
 		native_startup_timing.mark("screen_effects_pipeline_prepare",{"wall_usec":native_screen_effects.pipeline_prepare_usec})
@@ -558,10 +561,13 @@ func _sync_native_card_costs():
 		if native_cost_cache.get(key,-999)!=cost:
 			native_card_renderer.update_cost(key,cost)
 			native_cost_cache[key]=cost
+	_synced_reference_hand_costs = reference_hand_costs.duplicate()
 
 func _setup_spatial_presentation():
 	_ensure_card_face_textures()
 	presentation.setup_spatial(self)
+	if OS.has_feature("android") and presentation.shared_world:
+		get_node("/root/AndroidFrameRate").bind_match_view(spatial_view)
 
 func _load_portraits():
 	portrait_library.load_catalog(card_catalog)
@@ -574,6 +580,7 @@ func _define_cards():
 
 func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1):
 	if is_instance_valid(input_router): input_router.reset_pointer()
+	if native_phone_hand!=null: native_phone_hand.reset_for_match()
 	native_history_events.reset()
 	if is_instance_valid(source_mana_controller):source_mana_controller.reset()
 	source_mana_proposal_id=-1
@@ -585,6 +592,7 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 	game_tied=false;help_visible=false;settings_visible=false
 	SoundManager.stop_all_sfx()
 	board_gesture=false
+	_pressed_during_battlecry_entrance=false
 	if is_instance_valid(original_board_bridge):original_board_bridge.reset_for_match()
 	_audio_action_sequence = 0; _audio_selected_attack_id = -1; _audio_combat_pair.clear(); _audio_spell_preview.clear(); _audio_resolution.clear(); _audio_scope_sides.clear()
 	# Kill in-flight callbacks before replacing state: no old projectile may hit a new game.
@@ -629,6 +637,8 @@ func start_match(mode: String = "practice", seat: int = -1, match_seed: int = -1
 	else:
 		play_sound("turn"); play_sound("mana_refresh")
 		_show_native_turn_banner()
+	# A mode change can replace base costs while retaining previously built faces.
+	_sync_native_card_costs()
 
 func restart_match():
 	start_match(flow.mode if flow.mode!="menu" else "normal",flow.seat_choice)
@@ -647,6 +657,7 @@ func _begin_normal_turn(side: int):
 	rules.begin_turn(side)
 	if game_over: return
 	_draw_cards(1,side)
+	if game_over: return
 	banner="你的回合" if side==0 else "对手回合"
 	banner_sub="抽一张牌 · 法力水晶已充满";banner_time=2.1
 	if is_instance_valid(native_turn_banner):
@@ -692,14 +703,17 @@ func _process(dt):
 			stage_started=_profile_frame_stage("initial_loading",stage_started)
 			last_frame_stages["total_usec"]=Time.get_ticks_usec()-profile_started
 		return
-	_sync_native_card_costs()
+	if is_instance_valid(native_card_renderer) and reference_hand_costs != _synced_reference_hand_costs:
+		_sync_native_card_costs()
 	_retire_native_renderers()
 	indicator_time += maxf(dt, 0.0)
 	var unscaled_visual_delta: float=maxf(dt,0.0)
 	var visual_delta: float=unscaled_visual_delta*(native_endgame.visual_time_scale() if is_instance_valid(native_endgame) else 1.0)
 	source_visual_delta=visual_delta
 	if source_projection!=null and source_projection.is_enabled():
-		source_phone_layout.refresh();source_projection=source_phone_layout.context
+		# The shake sample is absolute. Keep the last pose until its replacement
+		# so the board isn't projected through a temporary unshaken camera.
+		source_phone_layout.refresh(true);source_projection=source_phone_layout.context
 		camera_shake.advance(visual_delta);camera_shake.present_source_camera(source_projection)
 		source_phone_layout.reproject()
 
@@ -728,8 +742,9 @@ func _process(dt):
 	flow.tick(dt)
 	flow.tick_clock(visual_delta)
 	if profile_frame_stages:stage_started=_profile_frame_stage("flow",stage_started)
-	_update_interaction()
-	_update_hover()
+	_update_interaction_state()
+	_update_hand_hover()
+	if not _phone_hand_enabled(): _update_desktop_unit_hover()
 	_sync_source_mana_proposal()
 	_update_hand(dt)
 	_update_units(dt)
@@ -758,10 +773,6 @@ func _process(dt):
 		ai_timer -= dt
 		if ai_timer <= 0: _ai_action()
 	if demo_mode: _demo()
-	if state_out != "" and elapsed - last_state_write > 0.3:
-		last_state_write = elapsed
-		var f = FileAccess.open(state_out, FileAccess.WRITE)
-		if f: f.store_string(JSON.stringify(get_state()))
 	# All request producers have updated. Sample one main-camera transform once.
 	var previous_camera_offset:Vector2=world_canvas.position
 	if source_projection==null:camera_shake.advance(visual_delta)
@@ -769,16 +780,25 @@ func _process(dt):
 	# Reproject geometry only: camera motion must not start/cancel a spell
 	# preview, replay hover audio or perform another input state transition.
 	if not demo_mode and not scripted_pointer and world_canvas.position!=previous_camera_offset:
-		_update_screen_pointer(screen_pointer);_update_interaction(false);_update_hover(false)
+		_update_screen_pointer(screen_pointer);_update_interaction_state(false);_update_hand_hover(false)
+		if not _phone_hand_enabled(): _update_desktop_unit_hover()
 	if profile_frame_stages:stage_started=_profile_frame_stage("tail_logic_camera",stage_started)
+	# Combat and camera updates may have moved a character since input was sampled.
+	target_feedback = _target_feedback_at(pointer) if _is_aiming() else {}
+	var hovered_character := _hovered_board_target(target_feedback)
+	if _phone_hand_enabled(): hover_unit = hovered_character.get("unit", {}).get("id", -1)
+	if state_out != "" and elapsed - last_state_write > 0.3:
+		last_state_write = elapsed
+		var f = FileAccess.open(state_out, FileAccess.WRITE)
+		if f: f.store_string(JSON.stringify(get_state()))
 	var presentation_boards: Array = _presentation_boards()
 	if is_instance_valid(spatial_scene): spatial_scene.sync_from_game(presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("spatial_sync",stage_started)
-	if is_instance_valid(native_targeting):native_targeting.sync_from_game(visual_delta)
+	if is_instance_valid(native_targeting):native_targeting.sync_from_game(visual_delta, target_feedback)
 	if profile_frame_stages:stage_started=_profile_frame_stage("targeting_sync",stage_started)
 	if is_instance_valid(native_status):native_status.sync_from_game(visual_delta, presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("status_sync",stage_started)
-	if is_instance_valid(native_highlight):native_highlight.sync_from_game(visual_delta, presentation_boards)
+	if is_instance_valid(native_highlight):native_highlight.sync_from_game(visual_delta, presentation_boards, hovered_character)
 	if profile_frame_stages:stage_started=_profile_frame_stage("highlight_sync",stage_started)
 	if is_instance_valid(native_damage):native_damage.sync(presentation_boards)
 	if profile_frame_stages:stage_started=_profile_frame_stage("damage_sync",stage_started)
@@ -810,15 +830,22 @@ func is_pointer_hover_allowed() -> bool:
 	return not touch_input_active or active_touch_index >= 0 or scripted_pointer or demo_mode
 
 func _update_hover(emit_hover_audio:bool=true):
-	hover_card = -1; hover_unit = -1
+	_update_hand_hover(emit_hover_audio)
+	if _phone_hand_enabled():
+		hover_unit = _hovered_board_target().get("unit", {}).get("id", -1)
+	else:
+		_update_desktop_unit_hover()
+
+func _update_hand_hover(emit_hover_audio:bool=true):
+	hover_card = -1
 	if not is_pointer_hover_allowed():
 		last_hover = -1
 		return
 	if help_visible or settings_visible or game_over or not flow.accepts_actions(): return
-	if drag_index < 0 and selected_unit < 0 and not targeting_power and pending_battlecry.is_empty() and (player_turn or _phone_hand_enabled()):
+	if drag_index < 0 and _hand_can_take_pointer() and (player_turn or _phone_hand_enabled()):
 		if _phone_hand_enabled():
-			hover_card=native_phone_hand.hit_card(pointer)
 			if native_phone_hand.touched_slot>=0: hover_card=native_phone_hand.focus
+			else: hover_card=native_phone_hand.hit_card(pointer,int(pending_battlecry.get("index",-1)))
 		else:
 			# Anchor the hover to the resting fan, so a lifted card does not lose
 			# the cursor and oscillate as its face leaves the bottom-edge hit box.
@@ -844,9 +871,12 @@ func _update_hover(emit_hover_audio:bool=true):
 	if hover_card != last_hover:
 		if hover_card >= 0 and emit_hover_audio: play_sound("hover")
 		last_hover = hover_card
+
+func _update_desktop_unit_hover():
+	hover_unit = -1
+	if not is_pointer_hover_allowed() or help_visible or settings_visible or game_over or not flow.accepts_actions(): return
 	for u in allies + enemies:
 		if (pointer - u.pos).length() < 70: hover_unit = u.id
-	# Original colliders replace the four synthetic corner circles.
 
 func _resting_hand_pose(index: int, count: int) -> Dictionary:
 	var off=float(index)-float(count)*0.5
@@ -1065,7 +1095,14 @@ func _on_pointer_released(pos: Vector2, touch: bool):
 func _on_pointer_cancelled(pos: Vector2, touch: bool):
 	if touch or not scripted_pointer: _update_screen_pointer(pos)
 	if touch and flow != null: flow.visuals.button_pressed = false
-	cancel_interaction()
+	var browse_only:bool=_phone_hand_enabled() and native_phone_hand.browse_only
+	var ignored_touch:bool=touch and _pressed_during_battlecry_entrance
+	_pressed_during_battlecry_entrance=false
+	if _phone_hand_enabled():native_phone_hand.release_touch()
+	if browse_only or ignored_touch:
+		pressed_card=-1
+	else:
+		cancel_interaction()
 	if touch: hover_card = -1;last_hover = -1;hover_unit = -1
 
 func _on_shortcut_requested(action: StringName):
@@ -1100,7 +1137,7 @@ func _update_touch_hand_preview(viewport_position: Vector2):
 	if _phone_hand_enabled():
 		if not mouse_down or drag_index>=0 or native_phone_hand.touched_slot<0:return
 		if not native_phone_hand.enlarged and native_phone_hand.mini_hand_play_enabled and native_phone_hand.touch_age<=0.10000000149011612:return
-		var slot:int=native_phone_hand.update_touch(_touch_window_position(viewport_position))
+		var slot:int=native_phone_hand.update_touch(_touch_window_position(viewport_position),int(pending_battlecry.get("index",-1)))
 		hover_card=slot
 		if slot>=0 and slot!=pressed_card:
 			pressed_card=slot;touch_press_window_pos.y=_touch_window_position(viewport_position).y
@@ -1124,8 +1161,16 @@ func _touch_card_grab_allowed(viewport_position: Vector2) -> bool:
 func _gesture_pointer()->Vector2:
 	return board_to_screen(pointer) if scripted_pointer or demo_mode else screen_pointer
 
+func _hand_can_take_pointer() -> bool:
+	return selected_unit < 0 and not targeting_power and (pending_battlecry.is_empty() or pending_battlecry.get("releasing",false))
+
+func _friendly_power_contains(point: Vector2) -> bool:
+	if _phone_hand_enabled(): return source_phone_layout.contains("friendly_power", point)
+	return point.distance_to(Vector2(948, 690)) < 55
+
 func _pointer_press():
 	board_gesture=false
+	_pressed_during_battlecry_entrance=false
 	if help_visible or settings_visible:return
 	press_pos = pointer;press_screen_pos=_gesture_pointer()
 	if flow.pointer_press(): return
@@ -1133,31 +1178,31 @@ func _pointer_press():
 		if is_instance_valid(native_endgame):native_endgame.request_continue()
 		return # Original result Death transition then the existing no-menu restart.
 	if drag_index >= 0:return
-	if selected_unit >= 0 or targeting_power or not pending_battlecry.is_empty():
+	if targeting_power and touch_input_active:
+		# A new finger starts its own gesture, even after a mouse click-to-aim.
+		cancel_interaction()
+	if not _hand_can_take_pointer():
 		_resolve_target(pointer); return
-	if busy or not flow.accepts_actions():
-		if flow.accepts_actions():_try_original_board_press()
-		return
+	if not flow.accepts_actions():return
+	# The chooser may open before this gesture ends. The hand can still browse.
+	_pressed_during_battlecry_entrance=pending_battlecry.get("releasing",false)
 	# Phone hand stand-ins are in front of the board actors. Claim the touch
 	# before overlapping hero-power/end-turn hitboxes can receive it.
 	if _phone_hand_enabled():
 		if hover_card >= 0:
 			if not native_phone_hand.enlarged and not native_phone_hand.mini_hand_play_enabled:return
-			native_phone_hand.begin_touch(hover_card,_touch_window_position(screen_pointer))
+			native_phone_hand.begin_touch(hover_card,_touch_window_position(screen_pointer),busy or not player_turn)
 			pressed_card=hover_card
-			if player_turn and definitions[cards[hover_card].key].cost > mana: show_toast("法力值不足"); play_sound("error")
+			if not native_phone_hand.browse_only and definitions[cards[hover_card].key].cost > mana: show_toast("法力值不足"); play_sound("error")
 			return
-		# Source HandleLeftMouseDown -> HidePhoneHand on a non-hand press;
-		# HidePhoneHand does not interrupt the enlargement transition.
-		if native_phone_hand.enlarged and native_phone_hand.enlarging_remaining<=0:
+		if native_phone_hand.enlarged:
 			native_phone_hand.set_enlarged(false)
-	# Browsing the phone hand does not grant permission to play out of turn.
-	# Dragging remains independently guarded by _begin_card_drag.
-	if not player_turn:
+	if _pressed_during_battlecry_entrance:return
+	if busy or not player_turn:
 		_try_original_board_press()
 		return
 	if flow.visuals.press_button(): return
-	if (source_phone_layout.contains("friendly_power",pointer) if _phone_hand_enabled() else (pointer - Vector2(948, 690)).length() < 55):
+	if _friendly_power_contains(pointer):
 		if power_used: show_toast("本回合已使用英雄技能"); return
 		if mana < 2: show_toast("法力值不足"); play_sound("error"); return
 		if hero_classes[0]=="WARLOCK":
@@ -1206,12 +1251,19 @@ func _hand_occludes_scenery(point:Vector2)->bool:
 	return false
 
 func _pointer_release():
+	var pressed_during_entrance:=_pressed_during_battlecry_entrance
+	_pressed_during_battlecry_entrance=false
 	if _phone_hand_enabled():
-		var small_touch=native_phone_hand.touched_slot>=0 and not native_phone_hand.enlarged
-		var released_on_hand=native_phone_hand.hit_card(pointer)>=0
+		var browse_only:bool=native_phone_hand.browse_only
+		var expand:bool=drag_index<0 and native_phone_hand.touched_slot>=0 and not native_phone_hand.enlarged and native_phone_hand.mini_hand_play_enabled
+		if expand:
+			expand=flow.accepts_actions() and not help_visible and not settings_visible and native_phone_hand.hit_card(pointer,int(pending_battlecry.get("index",-1)))>=0
 		native_phone_hand.release_touch()
-		if drag_index<0 and small_touch and released_on_hand and native_phone_hand.mini_hand_play_enabled:
+		if expand:
 			native_phone_hand.set_enlarged(true);pressed_card=-1;hover_card=-1;last_hover=-1;return
+		if browse_only:
+			pressed_card=-1;return
+	if pressed_during_entrance:return
 	if board_gesture:
 		board_gesture=false;mouse_down=false;get_viewport().set_input_as_handled();return
 	if help_visible or settings_visible: flow.visuals.button_pressed=false;cancel_interaction();return
@@ -1225,14 +1277,16 @@ func _pointer_release():
 			cancel_interaction(); return
 		if _phone_hand_enabled() and rules.needs_target(cards[index].key) and interaction_state!=Interaction.SPELL_AIM:
 			cancel_interaction();return # DropHeldSpellLikeCard targeted-without-target-mode cancels.
-		# Original DoNetworkOptionTarget rejects without destroying the arrow.
-		# Retain a latched targeted card until a legal target or explicit cancel.
-		if interaction_state==Interaction.SPELL_AIM:
-			var feedback: Dictionary=_target_feedback_at(pointer)
-			if feedback.status!="valid":
-				_reject_feedback(pointer,feedback.reason,_aim_origin())
-				if is_instance_valid(native_targeting):native_targeting.note_invalid_attempt(feedback.reason)
-				pressed_card=-1;return
+		if interaction_state == Interaction.SPELL_AIM and target_feedback.status != "valid":
+			if target_feedback.status == "invalid" or not touch_input_active:
+				_reject_feedback(pointer, target_feedback.reason, _aim_origin())
+			if touch_input_active:
+				cancel_interaction()
+			else:
+				# Mouse click-to-pick keeps the card held for the next click.
+				if is_instance_valid(native_targeting): native_targeting.note_invalid_attempt(target_feedback.reason)
+				pressed_card = -1
+			return
 		if is_instance_valid(native_targeting):native_targeting.clear("commit")
 		drag_index = -1; pressed_card = -1
 		play_card(index, pointer, place)
@@ -1248,13 +1302,15 @@ func _pointer_release():
 		_begin_card_drag(pressed_card)
 		pressed_card = -1
 		return
-	if (selected_unit >= 0 or targeting_power or not pending_battlecry.is_empty()) and _gesture_pointer().distance_to(press_screen_pos) > 20: _resolve_target(pointer)
+	if selected_unit >= 0 or targeting_power or not pending_battlecry.is_empty():
+		if (targeting_power and touch_input_active) or _gesture_pointer().distance_to(press_screen_pos) > 20:
+			_resolve_target(pointer)
 
 func _begin_card_drag(index: int):
 	if not flow.accepts_actions() or not player_turn or busy or help_visible or settings_visible: return
 	if index < 0 or index >= cards.size() or cards[index].get("returning",false): return
 	if _phone_hand_enabled():
-		if native_phone_hand.enlarging_remaining>0:return
+		if native_phone_hand.browse_only or native_phone_hand.enlarging_remaining>0:return
 		var card:Dictionary=cards[index]
 		var pose:Dictionary=card.get("source_phone_pose",native_phone_hand.source_pose(index,cards.size(),index==native_phone_hand.focus))
 		card.source_phone_grab_scale=pose.scale;card.source_phone_grab_rotation=pose.rotation
@@ -1340,7 +1396,10 @@ func _insertion_index(x):
 	return index
 
 func _update_interaction(allow_input_transitions:bool=true):
-	target_feedback={}
+	_update_interaction_state(allow_input_transitions)
+	target_feedback = _target_feedback_at(pointer) if _is_aiming() else {}
+
+func _update_interaction_state(allow_input_transitions:bool=true):
 	if not pending_battlecry.is_empty():
 		interaction_state=Interaction.BATTLECRY_AIM
 	elif drag_index>=0 and drag_index<cards.size():
@@ -1371,8 +1430,8 @@ func _update_interaction(allow_input_transitions:bool=true):
 				if allow_input_transitions:
 					var source_spell=preload("res://scripts/native_phone_spell_input.gd")
 					var over_field=source_spell.over_playfield(source_projection,pointer,native_phone_hand.targeting_mode)
-					var keep_region=source_spell.keep_targeting(source_projection,pointer)
-					var has_response=d.cost<=mana and _source_spell_has_target(cards[drag_index].key)
+					var keep_region=spell_aim_latched and not over_field and source_spell.keep_targeting(source_projection,pointer)
+					var has_response=not spell_aim_latched and over_field and d.cost<=mana and rules.has_legal_target(cards[drag_index].key,0)
 					var next=source_spell.next_aim(spell_aim_latched,over_field,keep_region,has_response)
 					if next and not spell_aim_latched:
 						native_phone_hand.enter_spell_target(rules.legal_target(cards[drag_index].key,{"type":"hero","side":0,"pos":PLAYER_HERO},0))
@@ -1396,15 +1455,6 @@ func _update_interaction(allow_input_transitions:bool=true):
 	elif targeting_power: interaction_state=Interaction.POWER_AIM
 	else:
 		interaction_state=Interaction.IDLE;tracked_drag=-1;preview_index=-1
-	if _is_aiming(): target_feedback=_target_feedback_at(pointer)
-
-func _source_spell_has_target(key:String)->bool:
-	# Local rules supply HasResponse/EntityHasTargets for this supported classic set.
-	for side in [0,1]:
-		if rules.legal_target(key,{"type":"hero","side":side,"pos":PLAYER_HERO if side==0 else ENEMY_HERO},0):return true
-		for unit in (allies if side==0 else enemies):
-			if rules.legal_target(key,{"type":"unit","unit":unit,"pos":unit.pos},0):return true
-	return false
 
 func _is_aiming() -> bool:
 	return interaction_state in [Interaction.SPELL_AIM,Interaction.ATTACK_AIM,Interaction.POWER_AIM,Interaction.BATTLECRY_AIM]
@@ -1419,9 +1469,10 @@ func _target_is_legal(t: Dictionary) -> bool:
 	return false
 
 func _target_feedback_at(pos: Vector2) -> Dictionary:
-	var t=target_at(pos,1)
-	if t.is_empty(): t=target_at(pos,0)
+	var t := _board_target_at(pos)
 	if t.is_empty(): return {"status":"none","reason":"请选择有效目标","pos":pos}
+	if interaction_state == Interaction.BATTLECRY_AIM and _battlecry_hand_cancel_at(pos):
+		return {"status":"none","reason":_battlecry_target_prompt(),"pos":pos}
 	if _target_is_legal(t): return {"status":"valid","reason":"","pos":t.pos,"target":t}
 	var reason="请选择一个角色"
 	if interaction_state==Interaction.ATTACK_AIM:
@@ -1431,7 +1482,8 @@ func _target_feedback_at(pos: Vector2) -> Dictionary:
 		elif not u.is_empty() and u.frozen: reason="随从已被冻结"
 		elif not u.is_empty() and not u.ready: reason="该随从还不能攻击"
 		else: reason="必须先攻击具有嘲讽的随从"
-	elif interaction_state==Interaction.SPELL_AIM and drag_index>=0 and definitions[cards[drag_index].key].cost>mana: reason="法力值不足"
+	elif interaction_state == Interaction.SPELL_AIM and drag_index >= 0:
+		reason = "法力值不足" if definitions[cards[drag_index].key].cost > mana else "该法术不能选择此目标"
 	return {"status":"invalid","reason":reason,"pos":t.pos,"target":t}
 
 func _aim_origin() -> Vector2:
@@ -1480,7 +1532,7 @@ func play_card(index: int, target: Vector2, insertion_override: int = -1, battle
 				pending_battlecry.pos=source_projection.source_to_screen(pose.position)
 				_publish_source_hand_pose(c,pose)
 			drag_index=-1;pressed_card=-1;_start_battlecry_release();_update_interaction()
-			if not is_instance_valid(native_targeting):show_toast("精灵弓箭手：选择战吼目标 · 右键取消")
+			if not is_instance_valid(native_targeting):show_toast("精灵弓箭手：" + _battlecry_target_prompt())
 			_event("battlecry_aim_begin");return true
 		if d.get("battlecry", "")=="damage1" and not _valid_character(battlecry_target): return false
 		pending_battlecry.clear()
@@ -1500,8 +1552,7 @@ func play_card(index: int, target: Vector2, insertion_override: int = -1, battle
 	else:
 		var t={}
 		if rules.needs_target(c.key):
-			t=target_at(target,1)
-			if t.is_empty(): t=target_at(target,0)
+			t=_board_target_at(target)
 			if not rules.legal_target(c.key,t,0): return _reject_card(index,target,"该法术不能选择此目标")
 		elif _phone_hand_enabled():
 			if not preload("res://scripts/native_phone_spell_input.gd").over_playfield(source_projection,target):return _reject_card(index,target,"将法术拖入战场施放")
@@ -1569,6 +1620,18 @@ func _announce_charge_ready(u: Dictionary):
 	_event("charge_ready")
 	if sound_enabled: SoundManager.play_ability_sound("charge_ready",u.key,u.id)
 
+func _board_target_at(pos: Vector2) -> Dictionary:
+	var target := target_at(pos, 1)
+	return target_at(pos, 0) if target.is_empty() else target
+
+func _hovered_board_target(feedback: Dictionary = {}) -> Dictionary:
+	if not is_pointer_hover_allowed() or game_over or help_visible or settings_visible or not flow.accepts_actions(): return {}
+	if _is_aiming():
+		if feedback.is_empty(): feedback = _target_feedback_at(pointer)
+		return feedback.get("target", {})
+	if _phone_hand_enabled() and hover_card >= 0: return {}
+	return _board_target_at(pointer)
+
 func target_at(pos: Vector2, side: int) -> Dictionary:
 	if source_projection!=null and source_projection.is_enabled():
 		var source_units=enemies if side==1 else allies
@@ -1588,30 +1651,42 @@ func target_at(pos: Vector2, side: int) -> Dictionary:
 	if (pos - hp).length() < 95: return {"type": "hero", "side": side, "pos": hp}
 	return {}
 
+func _battlecry_target_prompt() -> String:
+	if touch_input_active and _phone_hand_enabled(): return "请选择战吼目标，或点手牌取消"
+	return "请选择战吼目标，或右键取消"
+
+func _battlecry_hand_cancel_at(pos: Vector2) -> bool:
+	return _phone_hand_enabled() and native_phone_hand.hit_card(pos) >= 0
+
 func _resolve_target(pos):
 	if not pending_battlecry.is_empty():
 		if pending_battlecry.get("releasing",false):return
 		# Touch users have no right mouse button. Returning to the hand is an
 		# explicit cancel; retain card/mana and animate from its placed pose.
-		if _phone_hand_enabled() and native_phone_hand.hit_card(pos)>=0:
+		if _battlecry_hand_cancel_at(pos):
 			cancel_interaction();return
-		var target=target_at(pos,1)
-		if target.is_empty(): target=target_at(pos,0)
+		var target := _board_target_at(pos)
 		if target.is_empty():
-			_reject_feedback(pos,"请选择战吼目标，或右键取消",pending_battlecry.pos);return
+			_reject_feedback(pos,_battlecry_target_prompt(),pending_battlecry.pos);return
 		var pending=pending_battlecry.duplicate();pending_battlecry.clear()
 		_clear_selection(false,false,"commit")
 		if pending.has("unit"):_commit_battlecry_release(pending,target)
 		else:play_card(pending.index,pending.pos,pending.insertion,target)
 		return
 	_update_interaction()
-	var feedback=_target_feedback_at(pos)
-	var origin=_aim_origin()
+	var feedback: Dictionary = target_feedback if pos == pointer and not target_feedback.is_empty() else _target_feedback_at(pos)
+	if targeting_power and touch_input_active:
+		if feedback.status != "valid" or _friendly_power_contains(pos) or (_phone_hand_enabled() and native_phone_hand.hit_card(pos) >= 0):
+			cancel_interaction()
+			return
+	var t_item: Dictionary = feedback.get("target", {})
+	if touch_input_active and selected_unit >= 0 and t_item.get("type") == "unit" and t_item.unit.id == selected_unit:
+		cancel_interaction()
+		return
 	if feedback.status!="valid":
-		_reject_feedback(feedback.pos,feedback.reason,origin)
+		_reject_feedback(feedback.pos,feedback.reason,_aim_origin())
 		if is_instance_valid(native_targeting):native_targeting.note_invalid_attempt(feedback.reason)
 		return
-	var t_item=feedback.target
 	if targeting_power:
 		if power_used or mana<2 or busy:_clear_selection();return
 		_clear_selection(false,true,"commit")
@@ -1946,6 +2021,7 @@ func end_turn(timed_out: bool = false):
 	cancel_interaction();_thaw_at_end(0);side_turn[1]+=1; player_turn = false; banner_time = 1.7; banner = "对手回合"; banner_sub = "酒馆老友正在思考…"
 	enemy_max_mana = mini(10, enemy_max_mana + 1); enemy_mana = enemy_max_mana
 	_draw_cards(1,1)
+	if game_over: return
 	for u in enemies:
 		u.summoning_sick = false
 		u.attacks_used=0
@@ -2004,7 +2080,9 @@ func _begin_player_turn():
 		u.summoning_sick = false
 		u.attacks_used=0
 		u.ready = not u.frozen
-	_draw_cards(1); banner = "你的回合"; banner_sub = "抽一张牌 · 法力水晶已充满"; banner_time = 2.1
+	_draw_cards(1)
+	if game_over: return
+	banner = "你的回合"; banner_sub = "抽一张牌 · 法力水晶已充满"; banner_time = 2.1
 	_show_native_turn_banner()
 	play_sound("turn"); play_sound("mana_refresh")
 
@@ -2022,6 +2100,10 @@ func _check_victory():
 
 func _begin_endgame_presentation():
 	if not game_over:return
+	banner_time = 0
+	native_banner_pending = false
+	if is_instance_valid(native_turn_banner) and native_turn_banner.timeline.running:
+		native_turn_banner.cancel_original()
 	cancel_interaction()
 	help_visible=false;settings_visible=false;mouse_down=false;pressed_card=-1
 	if is_instance_valid(flow.audio):flow.audio.stop()
@@ -2465,17 +2547,9 @@ func _sync_source_mana_proposal():
 	var candidate=-1
 	var cost=0
 	if source_projection!=null and player_turn and not busy and not game_over and flow.accepts_actions() and drag_index<0 and selected_unit<0 and not targeting_power and pending_battlecry.is_empty() and hover_card>=0 and hover_card<cards.size():
-		var card=cards[hover_card];var definition=definitions[card.key]
-		var valid=int(definition.cost)<=mana and not card.get("drawing",false) and not card.get("returning",false) and not card.get("source_alternate_cost",false)
-		if definition.kind=="minion" or card.key=="CS2_027":valid=valid and allies.size()<7
-		if valid and rules.needs_target(card.key):
-			valid=false
-			for side in range(2):
-				if rules.legal_target(card.key,{"type":"hero","side":side,"pos":PLAYER_HERO if side==0 else ENEMY_HERO},0):valid=true
-			for unit in allies+enemies:
-				if rules.legal_target(card.key,{"type":"unit","unit":unit,"pos":unit.pos},0):valid=true
-		if valid and card.has("source_presentation_id"):
-			candidate=int(card.source_presentation_id);cost=int(definition.cost)
+		var card=cards[hover_card]
+		if card.has("source_presentation_id") and not card.get("source_alternate_cost",false) and rules.hand_card_has_play_option(card):
+			candidate=int(card.source_presentation_id);cost=int(definitions[card.key].cost)
 	# Original CardButton branch includes the local hero power; reserve a stable
 	# local presentation identity, not a fabricated server EntityID.
 	if candidate<0 and source_projection!=null and player_turn and not busy and not game_over and flow.accepts_actions() and drag_index<0 and selected_unit<0 and not targeting_power and pending_battlecry.is_empty() and not power_used and mana>=2 and is_pointer_hover_allowed() and source_phone_layout.contains("friendly_power",pointer):

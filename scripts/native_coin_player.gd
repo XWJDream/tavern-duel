@@ -14,6 +14,9 @@ var manifest: Dictionary={}
 var nodes: Dictionary={}
 var meshes: Dictionary={}
 var clips: Dictionary={}
+var _clip_durations: Dictionary = {}
+var _activation_times: Dictionary = {}
+var _target_paths: Dictionary = {}
 var sampled_properties: Dictionary={}
 var playing: Array=[]
 var unmatched_material_tracks:Dictionary={}
@@ -27,8 +30,14 @@ var coin_object_finished=false
 # Production stays hidden until projection and shader render tests are verified.
 var source_materials=preload("res://scripts/native_coin_materials.gd").new()
 
+static var _source_documents: Dictionary = {}
+static var _source_meshes: Dictionary = {}
+static var _coin_audio: AudioStreamWAV
+
 func _json(path: String) -> Dictionary:
-	return JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not _source_documents.has(path):
+		_source_documents[path] = JSON.parse_string(FileAccess.get_file_as_string(path))
+	return _source_documents[path]
 
 func setup() -> void:
 	if loaded:return
@@ -50,8 +59,13 @@ func setup() -> void:
 			# and source texture mip sampling still need graphical validation.
 			instance.set_meta("unported_shader_hidden",true);instance.visible=false
 
-	for clip_name in manifest.clips:clips[clip_name]=_json(DIR+manifest.clips[clip_name].file)
-	audio=AudioStreamPlayer.new();audio.bus=&"SFX";audio.stream=AudioStreamWAV.load_from_file(DIR+"the_coin_card.wav");add_child(audio)
+	for clip_name in manifest.clips:
+		clips[clip_name]=_json(DIR+manifest.clips[clip_name].file)
+		_index_clip(clip_name)
+	for id in nodes:
+		nodes[id].set_meta(&"coin_source_id", id)
+	if _coin_audio == null: _coin_audio=AudioStreamWAV.load_from_file(DIR+"the_coin_card.wav")
+	audio=AudioStreamPlayer.new();audio.bus=&"SFX";audio.stream=_coin_audio;add_child(audio)
 	drop_source.attach_runtime(self)
 	loaded=true
 
@@ -59,6 +73,7 @@ func _vec(v: Dictionary) -> Vector3:return Vector3(v.x,v.y,v.z)
 func _quat(v: Dictionary) -> Quaternion:return Quaternion(v.x,v.y,v.z,v.w).normalized()
 
 func _mesh(filename: String) -> ArrayMesh:
+	if _source_meshes.has(filename): return _source_meshes[filename]
 	var data=_json(DIR+filename);var arrays=[];arrays.resize(Mesh.ARRAY_MAX)
 	var vertices=PackedVector3Array();var uvs=PackedVector2Array();var normals=PackedVector3Array();var indices=PackedInt32Array()
 	for v in data.vertices:vertices.append(Vector3(v[0],v[1],v[2]))
@@ -73,6 +88,7 @@ func _mesh(filename: String) -> ArrayMesh:
 		indices=PackedInt32Array()
 		for tri in sub:indices.append_array(PackedInt32Array([int(tri[0]),int(tri[1]),int(tri[2])]))
 		arrays[Mesh.ARRAY_INDEX]=indices;mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+	_source_meshes[filename] = mesh
 	return mesh
 
 static func scalar(keys: Array, time: float, component: String="") -> float:
@@ -94,7 +110,11 @@ static func _value(v: Variant, component: String) -> float:
 	return float(v)
 
 func _target(owner_node: Node3D, path: String) -> Node3D:
-	return owner_node if path=="" else owner_node.get_node_or_null(NodePath(path))
+	if path.is_empty():return owner_node
+	if not _target_paths.has(owner_node):_target_paths[owner_node]={}
+	var paths:Dictionary=_target_paths[owner_node]
+	if not paths.has(path):paths[path]=owner_node.get_node_or_null(NodePath(path))
+	return paths[path]
 
 func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 	if coin_object_finished:return
@@ -122,8 +142,8 @@ func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 			sampled_properties[str(id)+"/"+track.path+":"+track.attribute]=value
 			if track.attribute=="m_IsActive":
 				node.visible=value>=0.5
-				for source_id in nodes:
-					if nodes[source_id]==node:drop_source.set_source_active(source_id,value>=0.5,clip_name,time);break
+				if node.has_meta(&"coin_source_id"):
+					drop_source.set_source_active(node.get_meta(&"coin_source_id"),value>=0.5,clip_name,time)
 			elif track.attribute=="m_Enabled":
 				var instance=node.get_node_or_null("OriginalMesh")
 				if instance!=null and not instance.get_meta("unported_shader_hidden",false):instance.visible=value>=0.5
@@ -183,6 +203,7 @@ func play_drop(friendly_goes_first: bool=false,play_sound:bool=true) -> void:
 	if not loaded:setup()
 	for id in ["6286280539688441038","-7538021581227256626","980181346625688782"]:nodes[id].visible=true
 	drop_source.begin_drop()
+	if friendly_goes_first: drop_source.prepare_trajectories()
 	play_clip("CoinSpawn1_edit")
 	play_clip("MulliganCoinDrop2_Edit" if friendly_goes_first else "MulliganCoinDropGo2Card")
 	play_clip("MulliganCoinDrop2Glow_Edit" if friendly_goes_first else "MulliganCoinDrop1Glow_Edit")
@@ -223,30 +244,36 @@ func advance(delta: float) -> void:
 		birth_age=next_birth_age
 
 func _sample_with_activation_boundaries(clip_name:String,previous:float,time:float) -> void:
-	var boundaries:Array=[]
-	for track in clips[clip_name].m_FloatCurves:
-		if track.attribute!="m_IsActive":continue
-		for key in track.curve.m_Curve:
-			var at=float(key.time)
-			if at>previous and at<time and not boundaries.has(at):boundaries.append(at)
-	boundaries.sort()
-	for at in boundaries:sample_clip(clip_name,at)
+	var boundaries:PackedFloat64Array=_activation_times[clip_name]
+	for i in range(boundaries.bsearch(previous,false),boundaries.bsearch(time)):
+		sample_clip(clip_name,boundaries[i])
 	sample_clip(clip_name,time)
 
-func clip_duration(clip_name:String) -> float:
+func _index_clip(clip_name:String) -> void:
 	var duration=0.0
+	var boundaries:=PackedFloat64Array()
 	for group in ["m_PositionCurves","m_ScaleCurves","m_RotationCurves","m_FloatCurves"]:
 		for track in clips[clip_name][group]:
-			for key in track.curve.m_Curve:duration=maxf(duration,float(key.time))
-	return duration
+			var activates:bool=group=="m_FloatCurves" and track.attribute=="m_IsActive"
+			for key in track.curve.m_Curve:
+				var at:=float(key.time)
+				duration=maxf(duration,at)
+				if activates and not boundaries.has(at):boundaries.append(at)
+	boundaries.sort()
+	_clip_durations[clip_name]=duration
+	_activation_times[clip_name]=boundaries
+
+func clip_duration(clip_name:String) -> float:
+	return _clip_durations[clip_name]
 
 func bind_source_scene_clock(scene_seconds:float) -> void:
 	# Unity _Time.x is time/20, not the individual clip age. Caller owns this clock.
+	var world_to_source:=global_transform.affine_inverse()
 	for instance in meshes.values():
 		var material:ShaderMaterial=instance.material_override
 		if material!=null:
 			material.set_shader_parameter("_UnityTimeX",scene_seconds/20.0)
-			material.set_shader_parameter("_GodotToSourceWorld",global_transform.affine_inverse())
+			material.set_shader_parameter("_GodotToSourceWorld",world_to_source)
 
 
 func source_spawn_bone() -> Dictionary:
@@ -294,7 +321,7 @@ func finish_coin_object() -> void:
 	var coin_root:Node3D=nodes.get("-6567163448337853234")
 	if is_instance_valid(coin_root):
 		coin_root.visible=false;coin_root.queue_free()
-	nodes.clear();meshes.clear()
+	_target_paths.clear();nodes.clear();meshes.clear()
 
 func drop_source_audit() -> Dictionary:
 	return drop_source.get_audit()

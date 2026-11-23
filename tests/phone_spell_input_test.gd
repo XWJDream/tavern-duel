@@ -10,8 +10,12 @@ class Flow:
  func opponent_draw(_key,_burned,_deck_count=0,_ticket=-1):pass
 class Rules:
  var needs=true
+ var option_checks=0
  func needs_target(_key):return needs
  func legal_target(_key,target,_side):return target.type=="hero"
+ func has_legal_target(_key,_side):
+  option_checks+=1
+  return true
 func _initialize():call_deferred("run")
 func run():
  var rows=Hits.source_rows()
@@ -39,10 +43,13 @@ func run():
   var slush=context.source_to_screen(Vector3(-15,.054217,-10))
   var outside=context.source_to_screen(Vector3(-30,.054217,-15))
   assert(Spell.over_playfield(context,field));assert(not Spell.over_playfield(context,slush));assert(Spell.keep_targeting(context,slush))
+  game.pointer=outside;game._update_interaction();assert(game.rules.option_checks==0)
   game.pointer=field;game._update_interaction();assert(game.spell_aim_latched and game.native_phone_hand.targeting_mode)
+  for i in 120:game._update_interaction()
   game.pointer=slush;game._update_interaction();assert(game.spell_aim_latched)
   game.pointer=outside;game._update_interaction();assert(not game.spell_aim_latched and not game.native_phone_hand.targeting_mode)
   game.mana=0;game.pointer=field;game._update_interaction();assert(not game.spell_aim_latched)
+  assert(game.rules.option_checks==1)
   game.rules.needs=false;game.mana=1
   assert(not game.play_card(0,outside));assert(game.cast_count==0)
   assert(game.play_card(0,field));assert(game.cast_count==1 and game.cards.is_empty())

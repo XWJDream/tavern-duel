@@ -1,8 +1,6 @@
 extends SceneTree
 class Flow:
  func accepts_actions():return true
-class Rules:
- func needs_target(_key):return false
 class Host extends Node:
  var native_card_renderer
  var definitions={"GAME_005":{"kind":"spell","cost":0,"name":"幸运币","desc":"在本回合中，获得一个法力水晶。","art":0,"atk":0,"hp":0}}
@@ -14,7 +12,8 @@ class Host extends Node:
  var busy=false
  var game_over=false
  var flow=Flow.new()
- var rules=Rules.new()
+ var rules=preload("res://scripts/dual_class_rules.gd").new()
+ func _init(): rules.game=self
  var pending_battlecry={}
  var mana=10
  var allies=[]
@@ -98,18 +97,24 @@ func check_hand_slot_remap(host: Host, renderer: Node, selector: Node, hand: Ref
   host.cards.append({"key": key, "source_presentation_id": index + 1, "source_phone_pose": hand.source_pose(index, 3)})
  renderer.sync()
  var coin_roots: Array = [renderer.pieces[1].root, renderer.pieces[2].root]
- var retained_seed: float = renderer.pieces[1].seed
+ var coin_seeds: Array = [renderer.pieces[1].seed, renderer.pieces[2].seed]
  assert(renderer.pieces[1].highlight.mesh == renderer.pieces[2].highlight.mesh)
  assert(renderer.pieces[1].highlight.material_override != renderer.pieces[2].highlight.material_override)
- var old_rng := RandomNumberGenerator.new()
- old_rng.seed = selector.seed_rng.seed
- old_rng.state = selector.seed_rng.state
- var shifted_seed := old_rng.randf()
+ var rng_state: int = selector.seed_rng.state
  host.cards.pop_front()
  renderer.sync()
  assert(renderer.pieces[0].root == coin_roots[0] and renderer.pieces[1].root == coin_roots[1])
- assert(renderer.pieces[0].seed == shifted_seed and renderer.pieces[1].seed == retained_seed)
- assert(selector.seed_rng.state == old_rng.state)
+ assert(renderer.pieces[0].seed == coin_seeds[0] and renderer.pieces[1].seed == coin_seeds[1])
+ assert(selector.seed_rng.state == rng_state)
+
+ # Inserting a third copy before two identical cards must not steal either actor.
+ host.cards.push_front({"key":"GAME_005", "source_presentation_id":5, "source_phone_pose":hand.source_pose(0,3)})
+ renderer.sync()
+ assert(renderer.pieces[0].root not in coin_roots)
+ assert(renderer.pieces[1].root == coin_roots[0] and renderer.pieces[2].root == coin_roots[1])
+ host.cards.pop_front()
+ renderer.sync()
+ assert(renderer.pieces[0].seed == coin_seeds[0] and renderer.pieces[1].seed == coin_seeds[1])
 
  host.cards.push_front({"key": "CS2_182", "source_presentation_id": 4, "source_phone_pose": hand.source_pose(0, 3)})
  renderer.sync()
@@ -121,4 +126,4 @@ func check_hand_slot_remap(host: Host, renderer: Node, selector: Node, hand: Ref
  renderer.sync()
  assert(renderer.pieces[0].root != stale_coin and renderer.pieces[0].template[1] == prior_cost + 1)
  assert(renderer.pieces[1].root == matching_slot and renderer.pieces[1].template[1] == prior_cost)
- print("PHONE_HAND_IDENTITY_REUSE_PASS duplicate identities, legacy slot seeds, shared selection geometry and changed template cost")
+ print("PHONE_HAND_IDENTITY_REUSE_PASS duplicate cards keep their own actors and glow phases, shared selection geometry and changed template cost")

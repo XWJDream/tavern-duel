@@ -17,13 +17,20 @@ var require_phone_camera_registration:=true
 var enlarged:=false
 var focus:=-1
 var touched_slot:=-1
+var browse_only:=false
 var touch_origin:=Vector2.ZERO
 var touch_age:=0.0
 var transitions:Dictionary={}
 var generation:=0
 var layout_duration:=0.5
 var enlarging_remaining:=0.0
+var _standin_transforms:Array[Transform3D]=[]
+var _standin_inverses:Array[Transform3D]=[]
+var _standin_count:=-1
+var _standin_enlarged:=false
+var _standin_targeting:=false
 func setup(host):
+ _standin_count=-1
  game=host;bounds=JSON.parse_string(FileAccess.get_file_as_string(BOUNDS_PATH))
  fields=JSON.parse_string(FileAccess.get_file_as_string(FIELDS_PATH))[0].data
  var standin=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/phone_hand_standin.json")).objects
@@ -38,6 +45,20 @@ func setup(host):
   if bone.name=="MouseOverCardHeight":
    var bp=bone.transform.m_LocalPosition;preview_bone_local=Vector3(bp.x,bp.y,bp.z)
 static func vector(a:Array)->Vector3:return Vector3(a[0],a[1],a[2])
+
+func reset_for_match() -> void:
+ enlarged=false
+ targeting_mode=false
+ restore_enlarged_after_target=false
+ touched_slot=-1
+ focus=-1
+ browse_only=false
+ touch_age=0.0
+ touch_origin=Vector2.ZERO
+ enlarging_remaining=0.0
+ layout_duration=0.5
+ generation+=1
+
 func center()->Vector3:
  return vector(bounds.phone_enlarged.center_world if enlarged else bounds.phone_collapsed.center_world)+Vector3(0,0,-float(fields.m_handHidingDistance) if enlarged and targeting_mode else 0.0)
 func width()->float:return float(bounds.phone_enlarged.size_world[0] if enlarged else bounds.phone_collapsed.size_world[0])-(float(fields.m_heroWidthInHand) if enlarged and targeting_mode else 0.0)
@@ -96,7 +117,17 @@ func layout_count()->int:
  for card in game.cards:
   if not card.get("drawing",false) or card.get("source_draw_phase","")=="seat":count+=1
  return count
-func hit_card(point:Vector2)->int:
+func _prepare_standins(slots:int,count:int):
+ if _standin_count==count and _standin_transforms.size()==slots and _standin_enlarged==enlarged and _standin_targeting==targeting_mode:return
+ _standin_count=count;_standin_enlarged=enlarged;_standin_targeting=targeting_mode
+ _standin_transforms.resize(slots);_standin_inverses.resize(slots)
+ for i in slots:
+  # Stand-ins use the resting fan. Focus and card-face animation move the art only.
+  var pose=source_pose(i,count)
+  var b=source_basis(pose.rotation)
+  var transform=Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)*standin_child
+  _standin_transforms[i]=transform;_standin_inverses[i]=transform.affine_inverse()
+func hit_card(point:Vector2,excluded_slot:int=-1)->int:
  var context=camera_context()
  if context.is_empty():return -1
  var screen=(point+game.presentation_offset)*context.size/game.presentation_size
@@ -104,17 +135,13 @@ func hit_card(point:Vector2)->int:
  var origin=camera.project_ray_origin(screen);origin.z=-origin.z
  var direction=camera.project_ray_normal(screen);direction.z=-direction.z
  var best=-1;var nearest=INF
+ _prepare_standins(game.cards.size(),layout_count())
  for i in range(game.cards.size()):
-  if game.cards[i].get("drawing",false) or game.cards[i].get("returning",false):continue
-  # Original Card_Collider_Standin prefab is a child OBB, not baked-face alpha
-  # or the moved/expanded preview. Pose comes from GetCardPosition/Rotation/Scale.
-  var pose=source_pose(i,layout_count())
-  var b=source_basis(pose.rotation)
-  var transform=Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)*standin_child
-  var inverse=transform.affine_inverse()
+  if i==excluded_slot or game.cards[i].get("drawing",false) or game.cards[i].get("returning",false):continue
+  var inverse=_standin_inverses[i]
   var hit=standin_box.intersects_ray(inverse*origin,inverse.basis*direction)
   if hit!=null:
-   var distance=origin.distance_squared_to(transform*hit)
+   var distance=origin.distance_squared_to(_standin_transforms[i]*hit)
    if distance<nearest:nearest=distance;best=i
  return best
 func card_width_window(count:int)->float:
@@ -156,29 +183,32 @@ static func phone_value(record:Dictionary)->float:
  for i in record.screens.size():
   if int(record.screens[i])==4:return float(record.values[i])
  return 0.0
-func begin_touch(slot:int,window_position:Vector2):
- touched_slot=slot;touch_origin=window_position;touch_age=0.0
+func begin_touch(slot:int,window_position:Vector2,preview_only:bool=false):
+ touched_slot=slot;touch_origin=window_position;touch_age=0.0;browse_only=preview_only
  if enlarged or not mini_hand_play_enabled:set_focus(slot)
-func release_touch():touched_slot=-1;set_focus(-1)
-func update_touch(window_position:Vector2)->int:
+func release_touch():touched_slot=-1;browse_only=false;set_focus(-1)
+func update_touch(window_position:Vector2,excluded_slot:int=-1)->int:
  var slot=current_slot(touched_slot,focus,window_position-touch_origin,card_width_window(layout_count()))
- if slot<0 or slot>=game.cards.size():slot=-1
+ if slot==excluded_slot or slot<0 or slot>=game.cards.size():slot=-1
  set_focus(slot)
  return slot
 static func source_ease(t:float)->float:return 1.0 if t>=1.0 else 1.0-pow(2.0,-10.0*maxf(t,0.0))
 func sample(index:int,count:int,dt:float)->Dictionary:
- var target=source_pose(index,count,index==focus)
  var card:Dictionary=game.cards[index]
  if not card.has("source_phone_transition"):
+  var target=source_pose(index,count,index==focus)
   card.source_phone_transition={"generation":generation,"count":count,"age":0.0,"from":target.duplicate(true),"pose":target.duplicate(true),"target":target.duplicate(true),"duration":layout_duration}
  var entry:Dictionary=card.source_phone_transition
  if entry.generation!=generation or entry.count!=count:
+  var target=source_pose(index,count,index==focus)
   entry.ease_type=16;entry.other_duration=0.25
   entry["from"]=entry.pose.duplicate(true);entry.age=0.0;entry.target=target;entry.generation=generation;entry.count=count;entry.duration=layout_duration
   if index==focus:
    # FocusCard immediately applies source scale/zero rotation and target Y/Z-.1.
    entry["from"].scale=target.scale;entry["from"].rotation=target.rotation
    entry["from"].position=Vector3(target.position.x if absf(target.position.x-source_pose(index,count).position.x)>0.00001 else entry.pose.position.x,target.position.y,target.position.z-0.10000000149011612)
+ elif entry.age>=maxf(entry.duration,float(entry.get("other_duration",0.25))):
+  return entry.pose
  entry.age+=dt
  var move_ease=source_ease(entry.age/entry.duration)
  var other_ease=source_ease(entry.age/float(entry.get("other_duration",0.25)))
@@ -203,7 +233,7 @@ static func lerp_source_angles(a:Vector3,b:Vector3,t:float)->Vector3:
 func advance(dt:float):
  if enlarging_remaining<=0:return
  enlarging_remaining=maxf(0.0,enlarging_remaining-dt)
- if enlarging_remaining==0 and game!=null and game.mouse_down and game.active_touch_index>=0:
-  var slot=hit_card(game.pointer)
+ if enlarging_remaining==0 and touched_slot>=0 and game!=null and game.mouse_down and game.active_touch_index>=0:
+  var slot=hit_card(game.pointer,int(game.pending_battlecry.get("index",-1)))
   if slot>=0:
-   begin_touch(slot,game._touch_window_position(game.screen_pointer));game.pressed_card=slot
+   begin_touch(slot,game._touch_window_position(game.screen_pointer),browse_only);game.pressed_card=slot

@@ -23,7 +23,7 @@ func setup(source_state: Dictionary,source_assets,seed_value: int):
 		for ref in go.get("refs",{}).values():
 			var source: Dictionary=assets.objects.get(ref,{})
 			if not CLASSES.has(source.get("class_name","")):continue
-			records.append({"source_key":source.key,"key":key,"class_name":source.class_name,"data":source.data.duplicate(true),"active":false,"started":false,"starts":0,"enables":0,"disables":0,"update_count":0,"offset":Vector2.ZERO,"previous_speed":1.0,"captured":{},"random_angles":[]})
+			records.append({"source_key":source.key,"key":key,"class_name":source.class_name,"data":source.data.duplicate(),"active":false,"started":false,"starts":0,"enables":0,"disables":0,"update_count":0,"offset":Vector2.ZERO,"previous_speed":1.0,"captured":{},"random_angles":[]})
 	_sync_lifecycle(0.0)
 
 func _is_active(record: Dictionary) -> bool:

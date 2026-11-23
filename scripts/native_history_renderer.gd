@@ -27,7 +27,8 @@ var entries:Dictionary={}
 var mesh_cache:Dictionary={}
 var texture_cache:Dictionary={}
 var blockers:Array=[]
-var last_serials:Array=[]
+var _synced_revision:=-1
+var _tiles_moving:=false
 var last_frame:=-1
 var displayed:Array=[]
 func setup(host):
@@ -189,16 +190,18 @@ func layout_events(events:Array)->Array:
  return visible_events
 func sync():
  visible=game.source_projection!=null
+ var history=game.native_history_events
  if not visible:
-  if game.native_history_events.entries.is_empty():
+  if history.entries.is_empty() and not entries.is_empty():
    for state in entries.values():state.root.queue_free()
-   entries.clear();displayed.clear();last_serials.clear()
+   entries.clear();displayed.clear();_tiles_moving=false
+   _synced_revision=history.entries_revision
   return
  var frame=Engine.get_process_frames();var delta=float(game.source_visual_delta) if frame!=last_frame else 0.0;last_frame=frame
- var wanted=game.native_history_events.entries
- var serials=wanted.map(func(e):return int(e.serial))
- if serials!=last_serials:
-  last_serials=serials;displayed=layout_events(wanted)
+ if _synced_revision!=history.entries_revision:
+  _synced_revision=history.entries_revision
+  displayed=layout_events(history.entries)
+  _tiles_moving=not displayed.is_empty()
   var offset=0.0;var top=top_position()
   for serial in displayed:
    var state:Dictionary=entries[serial]
@@ -206,11 +209,14 @@ func sync():
    offset+=float(state.size)+float(source.placement_gap)
   for serial in entries.keys():
    if not displayed.has(serial):entries[serial].root.queue_free();entries.erase(serial)
+ if not _tiles_moving or delta<=0.0:return
+ _tiles_moving=false
  for state in entries.values():
   state.age=minf(1.0,float(state.age)+delta)
   # iTween.Defaults.easeType=16 (easeOutExpo), exact endpoint at t=1.
   var amount=1.0 if state.age>=1.0 else 1.0-pow(2.0,-10.0*float(state.age))
   state.root.position=state.start.lerp(state.target,amount)
+  if state.age<1.0:_tiles_moving=true
 func get_audit()->Dictionary:
  var rows=[]
  for serial in displayed:

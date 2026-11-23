@@ -12,6 +12,12 @@ const WorkerKernel = preload("res://scripts/particle_kernel_board.gd")
 const ForceKernel = preload("res://scripts/particle_kernel_board_force.gd")
 const ParallelBillboards = preload("res://scripts/particle_parallel_billboards.gd")
 
+# The Android extension can calculate complete local-space quads for the phone
+# board’s ambient emitters. Keep the source emitter clock and spawn RNG.
+var _ambient_renderer: RefCounted
+var _ambient_kernel: RefCounted
+var _ambient_batch: AmbientBatch
+
 class BoardBillboardBatch extends RefCounted:
 	var draw := ParallelBillboards.new()
 	var chunk := ParallelBillboards.Chunk.new()
@@ -42,6 +48,20 @@ class BoardBillboardBatch extends RefCounted:
 			var factor := projection.scale_quad(center, x, y)
 			if not is_equal_approx(factor, 1.0): clamped += 1
 			chunk.write_quad(chunk.clamp_slots[i], center, x * factor, y * factor)
+
+class AmbientBatch extends BoardBillboardBatch:
+	var simulation_args: Array
+	var geometry_args: Array
+	var geometry: Array
+
+	func run_native() -> void:
+		var result: Array = kernel.callv(&"advance_board_states", simulation_args)
+		if result.size() != indices.size():
+			geometry = []
+			return
+		geometry_args[2] = result
+		geometry = kernel.callv(&"board_quad_geometry", geometry_args)
+		geometry_args[2] = null
 
 class ParticleScreenProjection extends RefCounted:
 	var view_origin: Vector3
@@ -116,6 +136,7 @@ var _constant_zero_linear: bool = false
 var _constant_zero_spatial: bool = false
 var source_renderer: Dictionary = {}
 var particles: Array = []
+var _next_expiry := INF
 var mesh := ArrayMesh.new()
 var elapsed_seconds := 0.0
 var active := false
@@ -229,6 +250,13 @@ func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int) -> vo
 	_load_renderer_mesh(spec, assets)
 	_build_emission_period()
 	_load_subemitters(spec)
+	if spec.get("native_ambient_quads", false) and RenderingServer.get_current_rendering_method() in ["mobile", "forward_plus"]:
+		var gpu := preload("res://original_board/scripts/ambient_birth_renderer.gd").new()
+		if gpu.setup(self): _ambient_renderer = gpu
+	if _ambient_renderer == null and spec.get("native_ambient_quads", false) and ClassDB.class_exists(&"TavernParticleKernel"):
+		var candidate: RefCounted = ClassDB.instantiate(&"TavernParticleKernel")
+		if candidate.has_method(&"prepare_board_quads") and candidate.has_method(&"prepare_board_simulation") and candidate.prepare_board_simulation(raw) and candidate.prepare_board_quads(raw):
+			_ambient_kernel = candidate
 	seek(0.0)
 
 func _unsupported(field: String) -> void:
@@ -477,13 +505,17 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 		var frame := _birth_frame(at, now, current)
 		var weight := 1.0 if now <= simulation_time + EPSILON else clampf((at - simulation_time) / (now - simulation_time), 0.0, 1.0)
 		var birth_scale := last_local_scale.lerp(local_scale, weight)
-		var living_at_birth := 0
-		for candidate_index in _particle_candidates(at):
-			var p: Dictionary = particles[candidate_index]
-			if float(p.birth) <= at and float(p.birth) + minf(float(p.life), float(p.get("kill_age", INF))) > at: living_at_birth += 1
-		var available := maxi(0, int(raw.get("InitialModule", {}).get("maxNumParticles", 1000)) - living_at_birth)
-		dropped_at_capacity += maxi(0, count - available)
-		for _index in range(mini(count, available)): _spawn_particle(at, frame, birth_scale)
+		var capacity := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
+		# Retained history bounds the living count, including on backward seeks.
+		if particles.size() + count > capacity:
+			var available := capacity
+			for candidate_index in _particle_candidates(at):
+				var p: Dictionary = particles[candidate_index]
+				if float(p.birth) <= at and float(p.birth) + minf(float(p.life), float(p.get("kill_age", INF))) > at: available -= 1
+			available = maxi(0, available)
+			dropped_at_capacity += maxi(0, count - available)
+			count = mini(count, available)
+		for _index in count: _spawn_particle(at, frame, birth_scale)
 	pending_events = remaining
 
 func _sample_shape() -> Dictionary:
@@ -594,6 +626,8 @@ func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3) -> voi
 		p.sub_cursors.append(1)
 		p.sub_probabilities.append(rng.randf() <= float(template.probability) if int(template.type) == 0 else true)
 	particles.append(p)
+	_next_expiry = minf(_next_expiry, float(p.birth) + float(p.life))
+	if _ambient_renderer != null: _ambient_renderer.birth(self, p)
 	emitted_count += 1
 
 static func gradient(d: Dictionary, t: float) -> Color:
@@ -847,7 +881,9 @@ func _quad_indices(count:int)->PackedInt32Array:
 
 func seek(seconds: float) -> void:
 	var sample := _advance_for_seek(seconds)
-	if not sample.is_empty(): _draw_seek(sample[0], sample[1], sample[2])
+	if sample.is_empty(): return
+	if _ambient_renderer != null: _ambient_renderer.present(self, sample[0], sample[1], sample[2])
+	else: _draw_seek(sample[0], sample[1], sample[2])
 
 func _advance_for_seek(seconds: float) -> Array:
 	elapsed_seconds = maxf(seconds, 0.0)
@@ -869,7 +905,35 @@ func _advance_for_seek(seconds: float) -> Array:
 	_update_subemitters(now)
 	return [now, frame, local_scale]
 
+## Only the monotonic board controller retires history. Direct seek callers can rewind.
+func retire_expired_particles() -> void:
+	if simulation_time < _next_expiry: return
+	var survivors: Array = []
+	_next_expiry = INF
+	for p in particles:
+		var expires := float(p.birth) + float(p.life)
+		if simulation_time < expires:
+			survivors.append(p)
+			_next_expiry = minf(_next_expiry, expires)
+	particles = survivors
+
 func begin_billboard_seek(seconds: float, overlaps_game: bool) -> BoardBillboardBatch:
+	if _ambient_renderer != null:
+		seek(seconds)
+		return null
+	if _ambient_kernel != null:
+		var sample := _advance_for_seek(seconds)
+		if sample.is_empty(): return null
+		var batch := _prepare_ambient_batch(sample[0], sample[1], sample[2])
+		if batch == null:
+			_draw_seek(sample[0], sample[1], sample[2])
+			return null
+		if overlaps_game and batch.indices.size() >= 12:
+			batch.task = WorkerThreadPool.add_task(batch.run_native)
+			return batch
+		batch.run_native()
+		_submit_ambient(batch)
+		return null
 	var mode := int(source_renderer.get("m_RenderMode", 0))
 	var minimum_count := 20
 	if overlaps_game: minimum_count = 6 if mode == 0 else 12
@@ -936,6 +1000,9 @@ func begin_billboard_seek(seconds: float, overlaps_game: bool) -> BoardBillboard
 
 func finish_billboard_seek(job: BoardBillboardBatch) -> void:
 	WorkerThreadPool.wait_for_task_completion(job.task)
+	if job is AmbientBatch:
+		_submit_ambient(job)
+		return
 	job.particles = []
 	var draw := job.draw
 	if not job.chunk.complete:
@@ -949,6 +1016,57 @@ func finish_billboard_seek(job: BoardBillboardBatch) -> void:
 	var arrays := draw.surface_arrays([job.chunk], _batch_topology, live_count)
 	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+func _prepare_ambient_batch(now: float, frame: Transform3D, local_scale: Vector3) -> AmbientBatch:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null: return null
+	if _ambient_batch == null: _ambient_batch = AmbientBatch.new()
+	var job := _ambient_batch
+	_collect_worker_indices(now)
+	var motion := _motion_basis(frame, local_scale)
+	var horizontal := int(source_renderer.m_RenderMode) == 2
+	var right := (compatibility_basis.x if horizontal else camera.global_basis.x).normalized()
+	var up := (compatibility_basis.z if horizontal else camera.global_basis.y).normalized()
+	var normal := right.cross(up).normalized()
+	var projection := camera.get_camera_projection()
+	job.draw.time = now
+	job.draw.frame = frame
+	job.draw.normal = normal
+	job.local_scale = local_scale
+	job.indices = _worker_indices
+	job.kernel = _ambient_kernel
+	job.simulation_args = [particles, job.indices, now, compatibility_basis, source_gravity, frame, motion]
+	job.geometry_args = [particles, job.indices, null, now, frame, motion, Basis(right, up, normal),
+		source_renderer, camera.get_camera_transform(), projection, camera.global_transform,
+		camera.get_viewport().get_visible_rect().size, camera.near, maxf(absf(projection.x.x), absf(projection.y.y)),
+		source_sort_mode and int(source_renderer.m_SortMode) == 2]
+	return job
+
+func _submit_ambient(job: AmbientBatch) -> void:
+	var geometry := job.geometry
+	if geometry.size() != 3:
+		_draw_seek(job.draw.time, job.draw.frame, job.local_scale)
+		return
+	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
+	live_count = _worker_indices.size()
+	collision_count = 0
+	screen_size_clamped = geometry[2]
+	_update_draw_state(job.draw.time)
+	if live_count == 0: return
+	if _batch_topology == null: _batch_topology = ParallelBillboards.Topology.new()
+	_batch_topology.reserve(live_count)
+	var normals := PackedVector3Array()
+	normals.resize(live_count * 4)
+	normals.fill(job.draw.normal)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = geometry[0]
+	arrays[Mesh.ARRAY_COLOR] = geometry[1]
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = _batch_topology.uvs.slice(0, live_count * 4)
+	arrays[Mesh.ARRAY_INDEX] = _batch_topology.indices.slice(0, live_count * 6)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return
 
 func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3) -> void:
 	_prepare_worker_states(now)

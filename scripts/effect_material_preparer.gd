@@ -68,6 +68,10 @@ const HISTORY_DEPTH_SHADERS=[
  "res://shaders/native_combat_diffuse_color.gdshader",
  "res://shaders/native_history_portrait.gdshader",
 ]
+var _warm_materials:Dictionary={}
+var _warming_android:=false
+var _warm_preview:Node3D
+var _preview_drawn:=false
 var done:bool=false
 var error:String=""
 var warnings:Array=[]
@@ -116,6 +120,7 @@ var _capture_sources:Dictionary={}
 var _capture_factory=CaptureMaterials.new()
 
 func setup(game:Node)->void:
+ _warming_android=OS.has_feature("android") and RenderingServer.get_current_rendering_method()=="mobile"
  _started_usec=Time.get_ticks_usec()
  _extended=extended
  _summon_enabled=summon_enabled
@@ -150,6 +155,14 @@ func setup(game:Node)->void:
  if BakedParticles.enabled(game):
   _jobs.append({"kind":"baked_particle_clips", "game":game})
  var endgame: Node = game.get("native_endgame")
+ if _warming_android:
+  # Compile immutable source curves while the loading screen already owns the
+  # frame. In particular HeroExplode must be ready before the first result.
+  for player in [game.native_combat, game.native_death, game.get("native_summon"), game.get("native_status"), endgame]:
+   if not is_instance_valid(player) or player.assets == null:continue
+   var clips: Array = player.assets.clips.values()
+   for first in range(0, clips.size(), 8):
+    _jobs.append({"kind":"animation_tracks", "sampler":player.assets._animation_tracks, "clips":clips.slice(first, first + 8)})
  if is_instance_valid(endgame) and is_instance_valid(endgame.screen) and bool(ProjectSettings.get_setting("render_quality/prepared_endgame_scenes", true)):
   for victory in [true, false]:
    _jobs.append({"kind":"endgame_screen", "owner":endgame.screen, "victory":victory})
@@ -178,6 +191,7 @@ func setup(game:Node)->void:
     _jobs.append({"kind":"damage_pipelines"})
   else:_warn("Extended preparation requires initialized damage assets.")
  if _summon_enabled:
+  if _warming_android:preload("res://scripts/baked_summon_burst.gd").prepare()
   if is_instance_valid(game.native_summon):
    var summon=game.native_summon.assets
    var summon_roots:Array=[]
@@ -330,6 +344,7 @@ func _queue_summon_actors(game:Node)->void:
   if game.definitions.get(card.key,{}).get("kind")=="minion":keys[card.key]=true
  for key in keys:
   _jobs.append({"kind":"minion_actor","owner":spatial,"key":key})
+  if _warming_android:_jobs.append({"kind":"played_hand","owner":owner,"key":key})
 
 func _queue_summon_assets(owner:Node,roots:Array)->void:
  var bindings=owner.get("hand_bindings")
@@ -348,6 +363,14 @@ func _queue_summon_assets(owner:Node,roots:Array)->void:
  if assets.objects.has(highlight_mesh) and not meshes.has(highlight_mesh):meshes.append(highlight_mesh)
  for key in meshes:
   if not assets.mesh_cache.has(key):_jobs.append({"kind":"summon_mesh","assets":assets,"key":key})
+ if _warming_android:
+  for key in nodes:
+   var system:Dictionary=assets.component(key,"ParticleSystem")
+   var shape:Dictionary=system.get("data",{}).get("ShapeModule",{})
+   var mesh_key:String=system.get("refs",{}).get(".ShapeModule.m_Mesh","")
+   if int(shape.get("type",-1))==6 and not mesh_key.is_empty():
+    var index:int=int(shape.m_MeshMaterialIndex) if shape.get("m_UseMeshMaterialIndex",false) else -1
+    _jobs.append({"kind":"summon_shape","assets":assets,"key":mesh_key,"index":index})
  for key in textures:
   if not assets.texture_cache.has(key):_jobs.append({"kind":"summon_texture","assets":assets,"key":key})
 
@@ -405,6 +428,8 @@ func advance()->bool:
  var job:Dictionary=_jobs[cursor]
  if job.kind=="prepared_scene":
   job.owner.get_prepared_pool().prepare_step()
+ elif job.kind=="animation_tracks":
+  for clip in job.clips:job.sampler.data_for(clip)
  elif job.kind=="spell_scene":
   if job.owner.prepare_spell_scene(job.key):prepared_spell_scenes+=1
  elif job.kind=="targeting":
@@ -442,6 +467,9 @@ func advance()->bool:
  elif job.kind=="spell_material_instance":
   if job.assets.prepare_material_instance(job.key):prepared_spell_materials+=1
   else:_warn("Spell material preparation returned null: "+str(job.key))
+ elif job.kind=="summon_shape":
+  var mesh:ArrayMesh=job.assets.geometry(job.key)
+  if mesh!=null:preload("res://scripts/native_summon_particles.gd").prepare_shape_surface(mesh,job.index)
  elif job.kind=="summon_mesh":
   if job.assets.geometry(job.key)!=null:prepared_summon_meshes+=1
  elif job.kind=="summon_texture":
@@ -452,6 +480,8 @@ func advance()->bool:
   if job.owner.prepare_hand_out(job.key):prepared_hand_out+=1
  elif job.kind=="friendly_hand_highlight":
   if job.owner.prepare_hand_highlight():prepared_hand_highlight+=1
+ elif job.kind=="played_hand":
+  job.owner.prepare_played_hand(job.key)
  elif job.kind=="minion_actor":
   if job.owner.prepare_minion_actor(job.key):prepared_minion_actors+=1
  elif job.kind=="status_mesh":
@@ -502,6 +532,16 @@ func advance()->bool:
   if material==null:_warn("Effect material preparation returned null: "+str(job.key))
   else:
    prepared_sources+=1
+   if _warming_android and material is ShaderMaterial:
+    _warm_materials[material.shader]=material
+    if job.scope=="summon" and material.shader.resource_path.get_file() in ["native_summon_scroll.gdshader","native_summon_dust.gdshader"]:
+     var bursts=preload("res://scripts/baked_summon_burst.gd")
+     var shader=bursts.shader_for(material.shader)
+     if shader!=null and not bursts.clips.is_empty() and not _warm_materials.has(shader):
+      var warm=material.duplicate();warm.shader=shader
+      # The warmup triangle samples particle zero, including its four trajectory texels.
+      warm.set_shader_parameter("burst_data",bursts.clips.values()[0][0].texture)
+      _warm_materials[shader]=warm
    if _extended or (_summon_enabled and job.get("scope","")=="summon"):
     if job.get("scope","")=="damage":_damage._compensate_reflected_culling(material)
     _prepare_transmission(material)
@@ -517,6 +557,7 @@ func advance()->bool:
    skipped_captures.append({"key":job.key,"kind":job.kind,"reason":"No compatible capture formula/pass"})
   else:
    prepared_captures+=1
+   if _warming_android and capture is ShaderMaterial:_warm_materials[capture.shader]=capture
    if job.scope=="spell" and capture is ShaderMaterial:
     RenderTexture.prepare_capture_shaders(capture.shader, job.assets.prepared_capture_shaders)
  cursor+=1
@@ -524,6 +565,41 @@ func advance()->bool:
  item_cpu_usec+=elapsed;max_item_usec=maxi(max_item_usec,elapsed)
  if cursor>=total:_finish()
  return done
+
+func prepare_match_pipelines(game:Node)->bool:
+ if not _warming_android or _warm_materials.is_empty():return true
+ if is_instance_valid(_warm_preview):
+  if not _preview_drawn:return false
+  _warm_preview.queue_free();_warm_preview=null;_warm_materials.clear()
+  return true
+ var camera:Camera3D=game.spatial_view.get_camera_3d()
+ if camera==null:return false
+ # Exercise the actual transparent particle vertex format and match framebuffer.
+ # A shader RID alone does not compile a Vulkan draw pipeline.
+ var arrays:Array=[];arrays.resize(Mesh.ARRAY_MAX)
+ arrays[Mesh.ARRAY_VERTEX]=PackedVector3Array([Vector3(-.01,-.01,0),Vector3(.01,-.01,0),Vector3(0,.01,0)])
+ arrays[Mesh.ARRAY_NORMAL]=PackedVector3Array([Vector3.BACK,Vector3.BACK,Vector3.BACK])
+ arrays[Mesh.ARRAY_COLOR]=PackedColorArray([Color.WHITE,Color.WHITE,Color.WHITE])
+ arrays[Mesh.ARRAY_TEX_UV]=PackedVector2Array([Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN])
+ arrays[Mesh.ARRAY_INDEX]=PackedInt32Array([0,1,2])
+ var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+ _warm_preview=Node3D.new()
+ game.spatial_scene.add_child(_warm_preview)
+ _warm_preview.global_transform=camera.global_transform.translated_local(Vector3(0,0,-camera.near-1))
+ for material in _warm_materials.values():
+  var instance:=MeshInstance3D.new();instance.mesh=mesh;instance.material_override=material
+  instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  _warm_preview.add_child(instance)
+ for pair in preload("res://scripts/firework_trail_renderer.gd").warm_draws.values():
+  var material: ShaderMaterial = pair[0].get_ref()
+  if material == null:continue
+  var instance := MeshInstance3D.new()
+  instance.mesh = pair[1]
+  instance.material_override = material
+  instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  _warm_preview.add_child(instance)
+ RenderingServer.frame_post_draw.connect(func():_preview_drawn=true,CONNECT_ONE_SHOT)
+ return false
 
 func _prepare_transmission(material:Material)->void:
  # Every source has its final shader before its single transmission call.
@@ -540,6 +616,8 @@ func _warn(message:String)->void:
   push_warning(message)
 
 func dispose()->void:
+ if is_instance_valid(_warm_preview):_warm_preview.queue_free()
+ _warm_materials.clear()
  # May be called on loading failure or scene exit before the queue completes.
  if done:return
  _finish()

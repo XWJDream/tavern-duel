@@ -9,6 +9,25 @@ const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "S
 static var skip_hidden_geometry := true
 static var profile_sources := false
 static var source_times:Dictionary = {}
+# These source systems have the same velocity integration as the compiled combat
+# kernel. Summons retain their own emission, birth transforms and animated atlas.
+const NATIVE_SYSTEMS := [
+	"cab-824a57d31e8915d6162164fd62a4305d:3033875876025097234",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:6590410617251757833",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:-7682783091912139648",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:7435642337723423872",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:-7228019221702331905",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:945848908897094935",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:-1379286785571501403",
+	"cab-824a57d31e8915d6162164fd62a4305d:494723872840901125",
+	"cab-69c88b234dfa427e02d1fcee9337ae34:8078353505935208959",
+]
+var _burst: RefCounted
+var _numeric_kernel: RefCounted
+var _atlas: RefCounted
+var _defer_mesh_births := false
+var _has_deferred_births := false
+var _triangle_limits := PackedFloat64Array()
 var constant_plan_enabled := true
 var _constant_plan:RefCounted
 var _resident:RefCounted
@@ -49,6 +68,8 @@ var mesh_area := 0.0
 var emitted_count := 0
 var live_count := 0
 var dropped_at_capacity := 0
+var _known_expired := 0
+var _expiry_scan_time := -INF
 var shape_mesh_key := ""
 var source_destroyed := false
 
@@ -82,7 +103,15 @@ func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, defer
 			enabled_modules.append(module)
 			if not SUPPORTED_MODULES.has(module): _unsupported(module)
 	_validate_used_fields()
+	if OS.has_feature("android") and get_script().get_base_script() == null:
+		var burst := preload("res://scripts/baked_summon_burst.gd").new()
+		if burst.setup(self, seed_value):
+			_burst = burst
+			seek(0.0, not defer_initial_geometry)
+			return
+		if source_key in NATIVE_SYSTEMS: _prepare_native()
 	_load_shape_mesh(spec, assets)
+	_defer_mesh_births = (source_key == NATIVE_SYSTEMS[3] or source_key == NATIVE_SYSTEMS[4]) and _numeric_kernel != null and not mesh_triangles.is_empty() and int(raw.ShapeModule.type) == 6 and int(raw.ShapeModule.placementMode) == 2
 	_build_emission_period()
 	# The caller can submit geometry after the rest of the same schedule sample.
 	# Births still use the emitter pose at this point in the schedule.
@@ -133,8 +162,20 @@ func _load_shape_mesh(spec: Dictionary, assets) -> void:
 		_unsupported("missing original shape mesh " + shape_mesh_key)
 		return
 	var shape: Dictionary = raw.ShapeModule
+	var index: int = int(shape.m_MeshMaterialIndex) if shape.get("m_UseMeshMaterialIndex", false) else -1
+	var compiled := prepare_shape_surface(source_mesh, index)
+	mesh_area = compiled.area
+	mesh_triangles = compiled.triangles
+	_triangle_limits = compiled.limits
+
+static func prepare_shape_surface(source_mesh: ArrayMesh, material_index: int) -> Dictionary:
+	var cache: Dictionary = source_mesh.get_meta(&"summon_emitter_shapes", {})
+	if cache.has(material_index): return cache[material_index]
+	var triangles: Array = []
+	var limits := PackedFloat64Array()
+	var area_total := 0.0
 	for surface in range(source_mesh.get_surface_count()):
-		if bool(shape.get("m_UseMeshMaterialIndex", false)) and surface != int(shape.get("m_MeshMaterialIndex", 0)): continue
+		if material_index >= 0 and surface != material_index: continue
 		var arrays: Array = source_mesh.surface_get_arrays(surface)
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 		var normals = arrays[Mesh.ARRAY_NORMAL]
@@ -149,13 +190,18 @@ func _load_shape_mesh(spec: Dictionary, assets) -> void:
 			var cross := (b - a).cross(c - a)
 			var area := cross.length() * 0.5
 			if area <= EPSILON: continue
-			mesh_area += area
+			area_total += area
+			limits.append(area_total)
 			var ns: Array = [cross.normalized(), cross.normalized(), cross.normalized()]
 			var cs: Array = [Color.WHITE, Color.WHITE, Color.WHITE]
 			for j in range(3):
 				if normals != null and normals.size() == points.size(): ns[j] = normals[ids[j]]
 				if colors != null and colors.size() == points.size(): cs[j] = colors[ids[j]]
-			mesh_triangles.append({"points": [a, b, c], "normals": ns, "colors": cs, "area_end": mesh_area})
+			triangles.append({"points": [a, b, c], "normals": ns, "colors": cs, "area_end": area_total})
+	var compiled := {"area":area_total, "triangles":triangles, "limits":limits}
+	cache[material_index] = compiled
+	source_mesh.set_meta(&"summon_emitter_shapes", cache)
+	return compiled
 
 func _build_emission_period() -> void:
 	var emission: Dictionary = raw.get("EmissionModule", {})
@@ -183,6 +229,8 @@ func stop_emitting(seconds: float = -1.0, defer_geometry: bool = false) -> void:
 	var requested := elapsed_seconds if seconds < 0.0 else maxf(seconds, 0.0)
 	stop_time = minf(stop_time, requested * float(raw.get("simulationSpeed", 1.0)))
 	# Also handle a caller delivering a source stop event after a coarse seek.
+	_known_expired = 0
+	_expiry_scan_time = -INF
 	particles = particles.filter(func(p): return float(p.birth) <= stop_time)
 	pending_events = pending_events.filter(func(event): return float(event.at) < stop_time)
 	seek(elapsed_seconds, not defer_geometry or preload("res://scripts/summon_resident.gd").enabled)
@@ -211,12 +259,11 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 			item.at = base + float(event.at)
 			if float(item.at) < stop_time: pending_events.append(item)
 		next_cycle += 1
-	var remaining: Array = []
+	var consumed := 0
 	for event in pending_events:
 		var at: float = event.at
-		if at > now + EPSILON:
-			remaining.append(event)
-			continue
+		if at > now + EPSILON: break
+		consumed += 1
 		if at >= stop_time: continue
 		var count: int = event.get("count", 0)
 		if event.has("burst"):
@@ -225,13 +272,24 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 		var frame := _birth_frame(at, now, current)
 		var weight := 1.0 if now <= simulation_time + EPSILON else clampf((at - simulation_time) / (now - simulation_time), 0.0, 1.0)
 		var birth_scale := last_local_scale.lerp(local_scale, weight)
-		var living_at_birth := 0
-		for p in particles:
-			if float(p.birth) <= at and float(p.birth) + float(p.life) > at: living_at_birth += 1
-		var available := maxi(0, int(raw.get("InitialModule", {}).get("maxNumParticles", 1000)) - living_at_birth)
+		var capacity := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
+		var available := capacity
+		# Rewinding the display retains birth history. A particle already
+		# expired at an earlier event can never occupy a later emission slot.
+		if at < _expiry_scan_time:
+			_known_expired = 0
+		if particles.size() - _known_expired + count > capacity:
+			_expiry_scan_time = at
+			_known_expired = 0
+			for p in particles:
+				if float(p.birth) + float(p.life) <= at:
+					_known_expired += 1
+				elif float(p.birth) <= at:
+					available -= 1
+			available = maxi(0, available)
 		dropped_at_capacity += maxi(0, count - available)
 		for _index in range(mini(count, available)): _spawn_particle(at, frame, birth_scale)
-	pending_events = remaining
+	if consumed > 0: pending_events = pending_events.slice(consumed)
 
 func _sample_shape() -> Dictionary:
 	var shape: Dictionary = raw.get("ShapeModule", {})
@@ -245,9 +303,7 @@ func _sample_shape() -> Dictionary:
 			6:
 				if mesh_triangles.is_empty() or int(shape.get("placementMode", 0)) != 2: return {}
 				var area_choice := rng.randf() * mesh_area
-				var triangle: Dictionary = mesh_triangles[-1]
-				for candidate in mesh_triangles:
-					if area_choice <= float(candidate.area_end): triangle = candidate; break
+				var triangle: Dictionary = mesh_triangles[mini(_triangle_limits.bsearch(area_choice), mesh_triangles.size() - 1)]
 				var root_u := sqrt(rng.randf())
 				var weights := Vector3(1.0 - root_u, root_u * (1.0 - rng.randf()), 0.0)
 				weights.z = 1.0 - weights.x - weights.y
@@ -283,19 +339,51 @@ func _motion_basis(frame: Transform3D, local_scale: Vector3) -> Basis:
 	return frame.basis
 
 func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3) -> void:
+	# EdgeMotes has an authored disabled renderer. Keep the birth RNG state and
+	# transform so enabling it later reconstructs the exact same particles.
+	if _defer_mesh_births and not source_renderer.m_Enabled:
+		var saved := rng.state
+		for i in 3: rng.randf() # Area-weighted triangle and barycentric coordinates.
+		var phase := fposmod(maxf(0.0, at - start_delay), duration) / duration
+		var life := Curves.minmax(raw.InitialModule.startLifetime, phase, rng.randf())
+		if life <= 0.0: return
+		for i in 17: rng.randf() # Remaining initial attributes and random curve mixes.
+		particles.append({"birth":at, "life":life, "birth_frame":frame, "birth_scale":local_scale, "birth_rng":saved})
+		_has_deferred_births = true
+	else:
+		var particle := _make_particle(at, frame, local_scale)
+		if particle.is_empty(): return
+		particles.append(particle)
+	emitted_count += 1
+
+func _restore_deferred_births() -> void:
+	var saved := rng.state
+	for index in particles.size():
+		var p: Dictionary = particles[index]
+		if p.has("birth_rng"):
+			rng.state = p.birth_rng
+			particles[index] = _make_particle(p.birth, p.birth_frame, p.birth_scale)
+	rng.state = saved
+	_has_deferred_births = false
+
+func _make_particle(at: float, frame: Transform3D, local_scale: Vector3) -> Dictionary:
 	var sample := _sample_shape()
-	if sample.is_empty(): return
+	if sample.is_empty(): return {}
 	var initial: Dictionary = raw.get("InitialModule", {})
 	var phase := fposmod(maxf(0.0, at - start_delay), duration) / duration
 	var life := maxf(0.0, Curves.minmax(initial.get("startLifetime", {}), phase, rng.randf()))
-	if life <= 0.0: return
+	if life <= 0.0: return {}
 	var rot := Curves.minmax(initial.get("startRotation", {}), phase, rng.randf())
 	if rng.randf() < float(initial.get("randomizeRotationDirection", 0.0)): rot *= -1.0
 	var speed := Curves.minmax(initial.get("startSpeed", {}), phase, rng.randf())
 	var p: Dictionary = {"birth": at, "life": life, "size": Curves.minmax(initial.get("startSize", {}), phase, rng.randf()), "shape_point": sample.point, "start": frame * sample.point, "birth_frame": frame, "birth_scale": local_scale, "motion_basis": _motion_basis(frame, local_scale), "velocity": sample.direction * speed, "color": sample.color * sample_color(initial.get("startColor", {}), phase, rng.randf()), "rotation": rot, "size_mix": rng.randf(), "color_mix": rng.randf(), "limit_mix": rng.randf(), "tile_mix": rng.randf(), "tile_start_mix": rng.randf(), "rotation_mix": rng.randf(), "velocity_mix": Vector3(rng.randf(), rng.randf(), rng.randf()), "row_mix": rng.randf(), "flip_u": rng.randf(), "flip_v": rng.randf(), "sim_age": 0.0, "displacement": Vector3.ZERO, "sim_rotation": rot}
 	p.sim_velocity = p.velocity + _velocity_over_life(p, 0.0)
-	particles.append(p)
-	emitted_count += 1
+	if _numeric_kernel != null:
+		p.sim_render_velocity = p.sim_velocity
+		p.kill_age = INF
+		p.collision_loss = 0.0
+		p.collision_hits = 0
+	return p
 
 static func gradient(d: Dictionary, t: float) -> Color:
 	var result := Color.WHITE
@@ -416,6 +504,72 @@ func _uv_corners(p: Dictionary, age: float, speed: float) -> Array:
 		corners.append(origin + corner / Vector2(cols, rows))
 	return corners
 
+func _prepare_native() -> void:
+	if not ClassDB.class_exists(&"TavernParticleKernel"): return
+	var kernel: RefCounted = ClassDB.instantiate(&"TavernParticleKernel")
+	if not kernel.has_method(&"prepare_effect_draw") or not kernel.prepare_effect_simulation(raw, 0): return
+	var draw_data := raw.duplicate()
+	draw_data.UVModule = {"enabled":false}
+	var renderer := source_renderer.duplicate()
+	# The summon reference uses world-space sizes without a screen-size clamp.
+	renderer.m_MinParticleSize = 0.0
+	renderer.m_MaxParticleSize = 1e20
+	if not kernel.prepare_effect_draw(draw_data, renderer): return
+	var uv: Dictionary = raw.UVModule
+	if uv.enabled or float(uv.flipU) != 0.0 or float(uv.flipV) != 0.0:
+		_atlas = preload("res://scripts/particle_uv_sampler.gd").new()
+		if not _atlas.setup(uv): return
+	_numeric_kernel = kernel
+
+func _native_seek(now: float, frame: Transform3D, local_scale: Vector3, render_geometry: bool) -> bool:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null: return false
+	var indices: Array[int] = []
+	for index in particles.size():
+		var particle: Dictionary = particles[index]
+		var age: float = now - particle.birth
+		if age >= 0.0 and age < float(particle.life) and float(particle.birth) <= stop_time:
+			indices.append(index)
+	var motion := _motion_basis(frame, local_scale)
+	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
+	live_count = indices.size()
+	active = live_count > 0 or (not period_events.is_empty() and now < stop_time and (raw.looping or now <= start_delay + duration))
+	mesh_instance.visible = source_renderer.m_Enabled and source_node.is_visible_in_tree()
+	if live_count == 0 or not render_geometry: return true
+	var states: Array = _numeric_kernel.advance_effect_states(particles, indices, now, compatibility_basis, Vector3.ZERO, frame, motion, [], false)
+	if states.size() != live_count: return false
+	var axes := camera.global_basis.orthonormalized()
+	if int(source_renderer.m_RenderMode) == 2:
+		var right := compatibility_basis.x.normalized()
+		var up := compatibility_basis.z.normalized()
+		axes = Basis(right, up, right.cross(up).normalized())
+	var projection := camera.get_camera_projection()
+	var geometry: Array = _numeric_kernel.pack_effect_geometry(particles, indices, states, now, stop_time,
+		frame, motion, axes, camera.get_camera_transform(), projection, camera.global_transform,
+		camera.get_viewport().get_visible_rect().size, camera.near, maxf(absf(projection.x.x), absf(projection.y.y)))
+	if geometry.size() != 6 or geometry[5] != live_count: return false
+	if _topology == null: _topology = Topology.new()
+	_topology.reserve(live_count)
+	var uvs := PackedVector2Array()
+	if _atlas == null:
+		uvs = _topology.uvs.slice(0, live_count * 4)
+	else:
+		for i in live_count:
+			var particle: Dictionary = particles[indices[i]]
+			uvs.append_array(_atlas.sample(particle, now - float(particle.birth), states[i].velocity.length()))
+	var normals := PackedVector3Array()
+	normals.resize(live_count * 4)
+	normals.fill(axes.z)
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = geometry[0]
+	arrays[Mesh.ARRAY_COLOR] = geometry[1]
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = _topology.indices.slice(0, live_count * 6)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return true
+
 func seek(seconds: float, submit_geometry: bool = true) -> void:
 	if not profile_sources:
 		_seek_impl(seconds, submit_geometry)
@@ -429,6 +583,9 @@ func seek(seconds: float, submit_geometry: bool = true) -> void:
 	source_times[key]=row
 
 func _seek_impl(seconds: float, submit_geometry: bool) -> void:
+	if _burst != null:
+		_burst.seek(self,seconds,submit_geometry)
+		return
 	_prepare_constant_steps()
 	elapsed_seconds = maxf(seconds, 0.0)
 	# The wrapper is not the original emitter GO. Destroying that GO must also
@@ -458,6 +615,8 @@ func _seek_impl(seconds: float, submit_geometry: bool) -> void:
 	if preload("res://scripts/summon_compute.gd").enabled and _constant_step_valid:
 		preload("res://scripts/summon_compute.gd").apply(particles,raw,now,stop_time)
 	var render_geometry := submit_geometry and (not skip_hidden_geometry or (bool(source_renderer.get("m_Enabled",true)) and source_node.is_visible_in_tree()))
+	if _has_deferred_births and (render_geometry or not is_instance_valid(get_viewport().get_camera_3d())): _restore_deferred_births()
+	if _numeric_kernel != null and _native_seek(now, frame, local_scale, render_geometry): return
 	if mesh.get_surface_count() > 0: mesh.clear_surfaces()
 	live_count = 0
 	var vertices := PackedVector3Array()
@@ -567,7 +726,12 @@ func _seek_impl(seconds: float, submit_geometry: bool) -> void:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 func get_audit() -> Dictionary:
-	return {"source_key": source_key, "original_count": emitted_count, "live_count": live_count, "elapsed": elapsed_seconds, "active": active, "emission_enabled": raw.get("EmissionModule", {}).get("enabled", false), "stop_seconds": stop_time / maxf(EPSILON, float(raw.get("simulationSpeed", 1.0))) if is_finite(stop_time) else -1.0, "start_delay": start_delay, "simulation_space": raw.get("moveWithTransform", 0), "scaling_mode": raw.get("scalingMode", 0), "shape_type": raw.get("ShapeModule", {}).get("type"), "shape_mesh_key": shape_mesh_key, "source_mesh_triangles": mesh_triangles.size(), "render_mode": source_renderer.get("m_RenderMode"), "enabled_modules": enabled_modules.duplicate(), "original_modules": unsupported.is_empty(), "unsupported": unsupported.duplicate(), "dropped_at_capacity": dropped_at_capacity, "source_destroyed": source_destroyed, "solver": "Godot compatibility: fixed 1/120 velocity/limit/rotation integration; source curves and module enable flags", "birth_transform_sampling": "source emitter transforms interpolated between seek calls; not native Unity frame scheduling", "renderer_compatibility": "source billboard/horizontal/stretch modes; Godot camera, triangle rasterization, and screen-size clamp are not Unity-native", "rng": "instance-local Godot PCG; not Unity RNG; never game.rng", "native_pixel_equivalence": false}
+	var backend := "Godot compatibility: fixed 1/120 velocity/limit/rotation integration; source curves and module enable flags"
+	var random_source := "instance-local Godot PCG; not Unity RNG; never game.rng"
+	if _burst != null:
+		backend = "GPU playback of source particle samples baked at 120 Hz"
+		random_source = "three baked PCG variations selected by instance seed"
+	return {"source_key": source_key, "original_count": emitted_count, "live_count": live_count, "elapsed": elapsed_seconds, "active": active, "emission_enabled": raw.get("EmissionModule", {}).get("enabled", false), "stop_seconds": stop_time / maxf(EPSILON, float(raw.get("simulationSpeed", 1.0))) if is_finite(stop_time) else -1.0, "start_delay": start_delay, "simulation_space": raw.get("moveWithTransform", 0), "scaling_mode": raw.get("scalingMode", 0), "shape_type": raw.get("ShapeModule", {}).get("type"), "shape_mesh_key": shape_mesh_key, "source_mesh_triangles": mesh_triangles.size(), "render_mode": source_renderer.get("m_RenderMode"), "enabled_modules": enabled_modules.duplicate(), "original_modules": unsupported.is_empty(), "unsupported": unsupported.duplicate(), "dropped_at_capacity": dropped_at_capacity, "source_destroyed": source_destroyed, "solver": backend, "birth_transform_sampling": "source emitter transforms interpolated between seek calls; not native Unity frame scheduling", "renderer_compatibility": "source billboard/horizontal/stretch modes; Godot camera, triangle rasterization, and screen-size clamp are not Unity-native", "rng": random_source, "native_pixel_equivalence": false}
 
 # Rebuilt each seek: no cross-frame module or curve assumptions. All unsupported
 # signatures use the original integrator, including their fractional steps.

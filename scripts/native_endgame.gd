@@ -31,6 +31,9 @@ var pending_hero_voice: Dictionary={}
 var death_voice_history: Array=[]
 const HERO_DEATH_ROUTES := ["endgame_win/root", "endgame_lose/root", "endgame_draw_opponent/root"]
 var _hero_preparation_index := 0
+var _refill_index := HERO_DEATH_ROUTES.size()
+var _refilling := false
+var _next_refill_us := 0
 var _audio_to_prepare: Array = []
 
 func setup(owner_game: Node):
@@ -61,7 +64,8 @@ func advance_preparation() -> bool:
 
 func prepare_next_match() -> void:
  if game.headless or not source_ready:return
- for route_id in HERO_DEATH_ROUTES:effects.prepare_hero_scene(route_id)
+ _refill_index=0
+ _refilling=true
 
 func request(snapshot: Dictionary) -> bool:
  request_count+=1
@@ -131,6 +135,14 @@ func visual_time_scale() -> float:return source_time_scale
 
 func advance(delta: float):
  frame_id+=1
+ if _refilling and state=="idle" and not game.busy and not game.game_over and game.flow.phase=="playing":
+  var now:=Time.get_ticks_usec()
+  if now>=_next_refill_us:
+   _next_refill_us=now+125000
+   if _refill_index<HERO_DEATH_ROUTES.size():
+    if effects.prepare_hero_step(HERO_DEATH_ROUTES[_refill_index]):_refill_index+=1
+   else:
+    _refilling=is_instance_valid(screen) and not screen.refill_screen_step()
  var wall: float=maxf(delta,0.0);clock_seconds+=wall
  var scaled: float=wall*source_time_scale;scaled_seconds+=scaled
  if is_instance_valid(effects):

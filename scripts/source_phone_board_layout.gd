@@ -26,13 +26,13 @@ static func contains(snapshot:Dictionary,key:String,logical_point:Vector2)->bool
  if not snapshot.get("ready",false) or not snapshot.items.has(key):return false
  var item=snapshot.items[key]
  return item.get("interactive",true) and item.get("enabled",true) and item.hit_polygon.size()>=3 and Geometry2D.is_point_in_polygon(logical_point,item.hit_polygon)
-static func build(source_items:Dictionary,camera:Camera3D,viewport_size:Vector2,canvas:Vector2,offset:Vector2)->Dictionary:
+static func build(source_items:Dictionary,camera:Camera3D,viewport_size:Vector2,canvas:Vector2,offset:Vector2,item_keys:Array=REQUIRED)->Dictionary:
  var result={"ready":false,"blockers":[],"items":{},"camera":camera,"viewport_size":viewport_size,"canvas_size":canvas,"presentation_offset":offset,"coordinate_space":"game logical canvas; source-world Z reflected exactly once"}
  if not is_instance_valid(camera) or not camera.get_meta("native_phone_registered",false):
   result.blockers.append("Source phone camera is not registered");return result
  if viewport_size.x<=0 or viewport_size.y<=0:
   result.blockers.append("Invalid camera viewport size");return result
- for key in REQUIRED:
+ for key in item_keys:
   if not source_items.has(key):
    result.blockers.append("Missing verified source item: "+key);continue
   var row:Dictionary=source_items[key]

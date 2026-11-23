@@ -12,6 +12,16 @@ func _run() -> void:
 	root.add_child(actor)
 	var mesh := MeshInstance3D.new()
 	actor.add_child(mesh)
+	var pivot := Node3D.new()
+	var silhouette := Node3D.new()
+	actor.add_child(pivot)
+	pivot.add_child(silhouette)
+	pivot.transform = Transform3D(Basis(Vector3.UP, 0.4), Vector3.RIGHT)
+	silhouette.position = Vector3(0.5, 1.0, 2.0)
+	mesh.scale = Vector3(0.75, 1.25, 0.5)
+	var expected := pivot.transform * silhouette.transform
+	assert(renderer.relative_transform(silhouette, actor) == expected)
+	assert(renderer.relative_transform(silhouette, mesh) == mesh.transform.affine_inverse() * expected)
 	var stack := Node.new()
 	renderer.add_child(stack)
 	var pipeline := {"signature": "actor", "users": 1, "textures": [], "passes": [], "root": stack}

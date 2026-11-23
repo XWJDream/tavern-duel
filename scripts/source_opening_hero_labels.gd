@@ -11,9 +11,15 @@ var blockers: Array = []
 var fade_out_start: float = 0.6
 var last_age: float = 0.0
 
-func setup(host, assets, source_world: Node3D) -> void:
+func setup(host, assets, source_world: Node3D, attach := true) -> void:
  game = host
  world = source_world
+ if game.has_meta(&"opening_hero_label_library"):
+  var library: Dictionary = game.get_meta(&"opening_hero_label_library")
+  source_assets=library.assets
+  contract=library.contract
+  if attach: sample(0.0)
+  return
  source_assets = Assets.new()
  source_assets.setup(assets.renderer)
  # Independent shallow object map: do not mutate the immutable cached manifest.
@@ -24,7 +30,8 @@ func setup(host, assets, source_world: Node3D) -> void:
  source_assets.manifest["root_labels"] = source_assets.manifest.root_labels.duplicate()
  source_assets.manifest.root_labels.merge(extra.root_labels, true)
  contract = JSON.parse_string(FileAccess.get_file_as_string("res://assets/original_opening/data/hero_label_contract.json"))
- sample(0.0)
+ game.set_meta(&"opening_hero_label_library",{"assets":source_assets,"contract":contract})
+ if attach: sample(0.0)
 
 func _attach_available() -> void:
  if game == null or not is_instance_valid(game.spatial_scene.phone_board_actors): return

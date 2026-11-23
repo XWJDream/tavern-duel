@@ -1,6 +1,6 @@
 extends Node3D
 enum NativeNumericMode { DISABLED, DEATH_ONLY, DEATH_AND_COMBAT }
-static var native_numeric_mode: NativeNumericMode = NativeNumericMode.DISABLED
+static var native_numeric_mode: NativeNumericMode = NativeNumericMode.DEATH_AND_COMBAT if OS.has_feature("android") else NativeNumericMode.DISABLED
 static var profile_setup:=false
 static var profile_seek:bool=false
 var _worker_profile:Dictionary={}
@@ -15,10 +15,67 @@ static var setup_rows:Array=[]
 ## Source ParticleSystem modules, with an explicit Godot compatibility solver.
 ## Unity's native RNG, integration and billboard rasterization are not recovered.
 const Curves = preload("res://scripts/native_summon_curves.gd")
+const FIREBALL_BLAST_MARK := "cab-69c88b234dfa427e02d1fcee9337ae34:1308604011999688433"
 const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "ColorModule", "UVModule", "VelocityModule", "ClampVelocityModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]
+const TrailRenderer = preload("res://scripts/firework_trail_renderer.gd")
+static var gpu_fireworks := OS.has_feature("android")
+var _firework: TrailRenderer
+static var retire_trail_history_async := OS.has_feature("android")
+
+# The long victory trails own thousands of plain numerical dictionaries.
+# Release our references after the last presentation, on a worker. No live
+# solver, material, scene node or rendering resource is sent to this task.
+class RetiredTrailHistory extends RefCounted:
+	var arrays: Array = []
+	var task := -1
+
+	func enqueue() -> void:
+		var tree := Engine.get_main_loop() as SceneTree
+		if tree != null: tree.process_frame.connect(_start.bind(self),CONNECT_ONE_SHOT)
+
+	func _start(_owner: RefCounted) -> void:
+		task = WorkerThreadPool.add_task(_release.bind(self),false,"Release retired particle history")
+
+	func _release(_owner: RefCounted) -> void:
+		arrays.clear()
+		_join.call_deferred(self)
+
+	func _join(_owner: RefCounted) -> void:
+		WorkerThreadPool.wait_for_task_completion(task)
+
+func _retire_trail_history(clearing: bool) -> void:
+	if not retire_trail_history_async or source_key not in TrailRenderer.SOURCES: return
+	var stream: RefCounted = _firework.stream if _firework != null else null
+	if particles.size() < 256 and stream == null: return
+	var retired := RetiredTrailHistory.new()
+	if particles.size() >= 256:
+		# Clear is observable through aliases. Keep the individual records
+		# alive while the original Array synchronously becomes empty.
+		retired.arrays.append(particles.duplicate() if clearing else particles)
+	if stream != null:
+		for batch in [stream.current,stream.next]:
+			if batch != null and batch.ready: retired.arrays.append(batch.rows)
+	if not retired.arrays.is_empty(): retired.enqueue()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and not source_destroyed:
+		_retire_trail_history(false)
 const CapacityBatch = preload("res://scripts/particle_capacity_batch.gd")
+const NativeBillboards = preload("res://scripts/particle_native_billboards.gd")
+const BASIC_QUAD_UVS := [
+	[Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)],
+	[Vector2(1, 0), Vector2(0, 0), Vector2(0, 1), Vector2(1, 1)],
+	[Vector2(0, 1), Vector2(1, 1), Vector2(1, 0), Vector2(0, 0)],
+	[Vector2(1, 1), Vector2(0, 1), Vector2(0, 0), Vector2(1, 0)],
+]
+var _draw_samplers: Dictionary = {}
+
+static var native_billboards := OS.has_feature("android")
+var _native_billboards: NativeBillboards
+var _checked_billboards := false
+var _native_quads := 0
 const BillboardBounds = preload("res://scripts/particle_billboard_size_bound.gd")
 const ParallelBillboards = preload("res://scripts/particle_parallel_billboards.gd")
 const ColorSampler = preload("res://scripts/particle_color_sampler.gd")
@@ -140,6 +197,44 @@ class QueuedSeek extends RefCounted:
 	var draw: ParallelBillboards
 	var chunks: Array[ParallelBillboards.Chunk] = []
 
+class BlastMarkSurface extends RefCounted:
+	var previous: Array = []
+
+	# The impact mark is a single stationary quad after its initial expansion.
+	# Keep its real vertices and AABB. During the fade only COLOR changes.
+	func submit(target: ArrayMesh, arrays: Array) -> void:
+		if not previous.is_empty() and target.get_surface_count() == 1 \
+				and arrays[Mesh.ARRAY_VERTEX] == previous[Mesh.ARRAY_VERTEX] \
+				and arrays[Mesh.ARRAY_NORMAL] == previous[Mesh.ARRAY_NORMAL] \
+				and arrays[Mesh.ARRAY_TEX_UV] == previous[Mesh.ARRAY_TEX_UV] \
+				and arrays[Mesh.ARRAY_INDEX] == previous[Mesh.ARRAY_INDEX]:
+			if arrays[Mesh.ARRAY_COLOR] != previous[Mesh.ARRAY_COLOR]:
+				target.surface_update_attribute_region(0, 0, _attributes(arrays[Mesh.ARRAY_COLOR], arrays[Mesh.ARRAY_TEX_UV]))
+			previous = arrays
+			return
+		if target.get_surface_count() > 0: target.clear_surfaces()
+		target.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
+		previous = []
+		if arrays[Mesh.ARRAY_VERTEX].size() != 4 or arrays[Mesh.ARRAY_COLOR].size() != 4 or arrays[Mesh.ARRAY_TEX_UV].size() != 4: return
+		var format := target.surface_get_format(0)
+		if (format & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES) == 0 \
+				and RenderingServer.mesh_surface_get_format_attribute_stride(format, 4) == 12 \
+				and RenderingServer.mesh_surface_get_format_offset(format, 4, Mesh.ARRAY_COLOR) == 0 \
+				and RenderingServer.mesh_surface_get_format_offset(format, 4, Mesh.ARRAY_TEX_UV) == 4:
+			previous = arrays
+
+	static func _attributes(colors: PackedColorArray, uvs: PackedVector2Array) -> PackedByteArray:
+		var bytes := PackedByteArray()
+		bytes.resize(48)
+		for i in 4:
+			var offset := 12 * i
+			# Godot stores clamped RGBA8 by truncation and uncompressed UV as two floats.
+			for channel in 4:
+				bytes[offset + channel] = clampi(int(colors[i][channel] * 255.0), 0, 255)
+			bytes.encode_float(offset + 4, uvs[i].x)
+			bytes.encode_float(offset + 8, uvs[i].y)
+		return bytes
+
 var _candidate_indices: Array[int] = []
 var _candidate_source: Array = []
 var _candidate_seen: int = 0
@@ -164,6 +259,7 @@ var _constant_zero_spatial: bool = false
 var source_renderer: Dictionary = {}
 var particles: Array = []
 var mesh := ArrayMesh.new()
+var _blast_mark_surface: BlastMarkSurface
 var elapsed_seconds := 0.0
 var active := false
 var emission_playing := true
@@ -223,6 +319,10 @@ var playback_speed := 1.0
 var speed_segments: Array = []
 var warmup_seconds := 0.0
 var subemitter_templates: Array = []
+var _event_source: Array
+var _event_indices: Array[int] = []
+var _event_seen := 0
+var _event_time := -INF
 var subemitter_emitted := 0
 var source_scope_root: Node3D
 var source_assets
@@ -249,6 +349,10 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 	if not _resources_prepared:
 		raw = _instance_source_data(spec.system, assets)
 		source_key = spec.system.key
+		if source_key == FIREBALL_BLAST_MARK and RenderingServer.get_rendering_device() != null:
+			_blast_mark_surface = BlastMarkSurface.new()
+		else:
+			_blast_mark_surface = null
 		source_node = spec.node
 		source_scope_root = spec.get("source_scope_root", parent_root)
 		source_assets = assets
@@ -287,6 +391,7 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 		if profile_setup:stages.renderer=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
 	if preparing:
 		_load_subemitters(spec, true)
+		_prepare_firework_renderer()
 		_resources_prepared = true
 		return
 	playback_speed = float(raw.get("simulationSpeed", 1.0))
@@ -315,6 +420,7 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 	_skip_initial_geometry=prepare_simulation_only or (defer_initial_geometry and death_initial_geometry_defer_enabled and get_script().resource_path=="res://scripts/native_death_particles.gd" and subemitter_ancestry.size()==1)
 	if bool(spec.get("defer_impact_geometry", false)) and _uses_standard_sampling() and subemitter_templates.is_empty():
 		_skip_initial_geometry = true
+	_prepare_firework_renderer()
 	seek(0.0)
 	_skip_initial_geometry=false
 	defer_initial_geometry=false
@@ -322,10 +428,17 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 		stages.initial_seek=Time.get_ticks_usec()-stage
 		setup_rows.append({"frame":Engine.get_process_frames(),"source_key":source_key,"depth":subemitter_ancestry.size(),"usec":Time.get_ticks_usec()-profile_start,"stages":stages})
 
+func _prepare_firework_renderer() -> void:
+	if _firework == null and gpu_fireworks and source_key in TrailRenderer.SOURCES and _uses_standard_sampling():
+		var trail := TrailRenderer.new()
+		if trail.setup(self): _firework = trail
+
 func activate_prepared_renderer(renderer_record: Dictionary) -> void:
+	if is_instance_valid(mesh_instance): return
 	_load_particle_material(renderer_record, source_assets)
 	mesh = ArrayMesh.new()
 	_attach_particle_mesh()
+	_prepare_firework_renderer()
 
 func _load_particle_material(renderer_record: Dictionary, assets) -> void:
 	material = assets.material(str(renderer_record.get("refs", {}).get(".m_Materials[0]", "")))
@@ -338,12 +451,17 @@ func _attach_particle_mesh() -> void:
 	add_child(mesh_instance)
 
 func _instance_source_data(record: Dictionary, _assets) -> Dictionary:
-	return record.data.duplicate(true)
+	# Particle modules and authored curves are immutable during playback.
+	# Keep top-level per-instance overrides isolated from the manifest.
+	return record.data.duplicate()
 
 func _uses_standard_sampling() -> bool:
 	# Subclasses can hook the integration and draw stages. Only exact adapters
 	# that keep these semantics may use the batched sampling paths.
 	return get_script().get_base_script() == null
+
+func _can_snapshot_draw() -> bool:
+	return _uses_standard_sampling()
 
 func _unsupported(field: String) -> void:
 	if not unsupported.has(field): unsupported.append(field)
@@ -519,7 +637,11 @@ func stop(seconds: float = -1.0) -> void:
 	stop_emitting(seconds)
 
 func source_destroy() -> void:
+	if not source_destroyed: _retire_trail_history(true)
 	source_destroyed = true
+	if _firework != null and is_instance_valid(mesh_instance):
+		mesh_instance.mesh = mesh
+	_firework = null
 	active = false
 	live_count = 0
 	stop_time = 0.0
@@ -672,13 +794,16 @@ func _emit_births(count: int, at: float, now: float, current: Transform3D, local
 		birth_batch.motion = _motion_basis(frame, birth_scale)
 		birth_batch.phase = fposmod(maxf(0.0, at - start_delay), duration) / duration
 		birth_batch.initial = raw.get("InitialModule", {})
-		var shape: Dictionary = raw.get("ShapeModule", {})
-		if bool(shape.get("enabled", false)):
-			# Keep the source's multiply/rotate/translate order for each point.
-			birth_batch.shape_basis = Basis.from_euler(Curves.vec(shape.get("m_Rotation", {})) * PI / 180.0, EULER_ORDER_YXZ)
-			birth_batch.shape_scale = Curves.vec(shape.get("m_Scale", {"x": 1, "y": 1, "z": 1}))
-			birth_batch.shape_position = Curves.vec(shape.get("m_Position", {}))
+		_snapshot_birth_shape(birth_batch)
 	for _index in range(births): _spawn_particle(at, frame, birth_scale, birth_batch)
+
+func _snapshot_birth_shape(birth_batch: Dictionary) -> void:
+	var shape: Dictionary = raw.get("ShapeModule", {})
+	if bool(shape.get("enabled", false)):
+		# Keep the source's multiply/rotate/translate order for each point.
+		birth_batch.shape_basis = Basis.from_euler(Curves.vec(shape.get("m_Rotation", {})) * PI / 180.0, EULER_ORDER_YXZ)
+		birth_batch.shape_scale = Curves.vec(shape.get("m_Scale", {"x": 1, "y": 1, "z": 1}))
+		birth_batch.shape_position = Curves.vec(shape.get("m_Position", {}))
 
 func _sample_shape() -> Dictionary:
 	return _sample_shape_with_pose({})
@@ -777,6 +902,9 @@ func _motion_basis(frame: Transform3D, local_scale: Vector3) -> Basis:
 	return frame.basis
 
 func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3, birth_batch: Dictionary = {}) -> void:
+	if _firework != null and _firework.stream != null:
+		var motion: Basis = birth_batch.motion if birth_batch.has("motion") else _motion_basis(frame,local_scale)
+		if _firework.stream.take(self,at,frame,local_scale,motion): return
 	var sample := _sample_shape_with_pose(birth_batch) if birth_batch.has("shape_basis") else _sample_shape()
 	if sample.is_empty(): return
 	var initial: Dictionary = birth_batch.initial if birth_batch.has("initial") else raw.get("InitialModule", {})
@@ -1031,7 +1159,7 @@ func seek(seconds: float) -> void:
 func queue_leaf_seek(seconds: float) -> QueuedSeek:
 	# Child events may sample or alter other emitters. Only independent base
 	# solvers with an existing workload can enter the same-frame queue.
-	if particles.size() < 16 or not subemitter_templates.is_empty():
+	if _firework != null or particles.size() < 16 or not subemitter_templates.is_empty():
 		return null
 	if not _uses_standard_sampling() or source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
 		return null
@@ -1077,6 +1205,13 @@ func _sample_seek(seconds: float, pending: QueuedSeek) -> void:
 	if profile_seek:
 		seek_times.subemitters_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
+	if _firework != null:
+		if _firework.present(self, now, frame, local_scale):
+			_finish_seek(now)
+			if profile_seek: _record_seek_profile(seek_started, seek_times, Time.get_ticks_usec()-seek_stage)
+			return
+		_firework.restore(self)
+		_firework = null
 	_prepare_worker_states(now, frame, local_scale, pending)
 	if pending != null:
 		pending.time = now
@@ -1091,9 +1226,15 @@ func _sample_seek(seconds: float, pending: QueuedSeek) -> void:
 		seek_stage=Time.get_ticks_usec()
 	_draw_seek(now, frame, local_scale, seek_started, seek_stage, seek_times)
 
+func _submit_particle_surface(arrays: Array) -> void:
+	if _blast_mark_surface != null:
+		_blast_mark_surface.submit(mesh, arrays)
+	else:
+		if mesh.get_surface_count() > 0: mesh.clear_surfaces()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
 func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_started: int, seek_stage: int, seek_times: Dictionary) -> void:
 	var state_usec:int=0
-	if mesh.get_surface_count()>0:mesh.clear_surfaces()
 	live_count = 0
 	screen_size_clamped = 0
 	collision_count = 0
@@ -1106,11 +1247,12 @@ func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_start
 			seek_times.loop_usec = Time.get_ticks_usec() - seek_stage
 			seek_times.state_usec = 0
 			seek_stage = Time.get_ticks_usec()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _parallel_surface)
+		_submit_particle_surface(_parallel_surface)
 		_parallel_surface = []
 		if profile_seek: _record_seek_profile(seek_started, seek_times, Time.get_ticks_usec() - seek_stage)
 		return
 	if particles.is_empty() or (_worker_filtered and _worker_indices.is_empty()):
+		if mesh.get_surface_count() > 0: mesh.clear_surfaces()
 		_finish_seek(now)
 		if profile_seek:
 			seek_times.loop_usec=Time.get_ticks_usec()-seek_stage
@@ -1141,28 +1283,16 @@ func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_start
 		normals.resize(vertices.size())
 		normals.fill(horizontal_normal if mode == 2 else view_normal)
 	# No subclass callback can mutate these module/renderer snapshots mid-seek.
-	var frame_modules: bool = _uses_standard_sampling()
+	var frame_modules: bool = _can_snapshot_draw()
 	var size_module: Dictionary = raw.get("SizeModule", {})
 	var color_module: Dictionary = raw.get("ColorModule", {})
 	var size_enabled: bool = bool(size_module.get("enabled", false))
-	var size_sampler: RefCounted
-	if frame_modules and size_enabled:
-		size_sampler=preload("res://scripts/particle_size_sampler.gd").new();size_sampler.setup(size_module.curve,Curves)
+	var size_sampler: RefCounted = _draw_sampler(size_module.curve, CurveSampler) if frame_modules and size_enabled else null
 	var color_enabled: bool = bool(color_module.get("enabled", false))
-	var color_sampler: RefCounted
-	if frame_modules and color_enabled:
-		color_sampler = ColorSampler.new(); color_sampler.setup(color_module.gradient, Curves)
+	var color_sampler: RefCounted = _draw_sampler(color_module.gradient, ColorSampler) if frame_modules and color_enabled else null
 	var uv_module: Dictionary = raw.get("UVModule", {})
 	var atlas_rows := ParallelBillboards.prepare_atlas_rows(uv_module) if frame_modules and mode != 4 else null
-	var basic_uvs: Array = []
-	if frame_modules and (not bool(uv_module.get("enabled", false)) or int(uv_module.get("mode", 0)) != 0):
-		for variant in range(4):
-			var corners: Array = []
-			for corner in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,1)]:
-				if variant & 1: corner.x = 1.0 - corner.x
-				if variant & 2: corner.y = 1.0 - corner.y
-				corners.append(Vector2.ZERO + corner / Vector2.ONE)
-			basic_uvs.append(corners)
+	var basic_uvs: bool = frame_modules and (not bool(uv_module.get("enabled", false)) or int(uv_module.get("mode", 0)) != 0)
 	var flip_u: float = float(uv_module.get("flipU", 0.0))
 	var flip_v: float = float(uv_module.get("flipV", 0.0))
 	# Base-only local motion is a pure function of these frame snapshots.
@@ -1250,9 +1380,9 @@ func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_start
 		else:
 			for offset in [-x + y, x + y, x - y, -x - y]: vertices.append(center + offset); colors.append(color); normals.append(normal)
 		var particle_uvs: Array
-		if not basic_uvs.is_empty():
+		if basic_uvs:
 			var variant: int = (1 if float(p.flip_u) < flip_u else 0) + (2 if float(p.flip_v) < flip_v else 0)
-			particle_uvs = basic_uvs[variant]
+			particle_uvs = BASIC_QUAD_UVS[variant]
 		elif atlas_rows != null: particle_uvs = atlas_rows.sample(p)
 		else: particle_uvs = _uv_corners(p, age, state.get("render_velocity", state.velocity).length())
 		if indexed_quads:
@@ -1280,11 +1410,12 @@ func _draw_seek(now: float, frame: Transform3D, local_scale: Vector3, seek_start
 		seek_times.state_usec=state_usec
 		seek_stage=Time.get_ticks_usec()
 	if vertices.is_empty():
+		if mesh.get_surface_count() > 0: mesh.clear_surfaces()
 		if profile_seek:_record_seek_profile(seek_started,seek_times,0)
 		return
 	var arrays: Array = []; arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices; arrays[Mesh.ARRAY_TEX_UV] = uvs; arrays[Mesh.ARRAY_COLOR] = colors; arrays[Mesh.ARRAY_INDEX] = indices; arrays[Mesh.ARRAY_NORMAL] = normals
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_submit_particle_surface(arrays)
 	if retain_screen_depth_surface:
 		# The screen mask copies this surface once when its mirror sees the mesh.
 		# Publish the latest submitted arrays to avoid a synchronous readback.
@@ -1323,6 +1454,7 @@ func _finish_seek(now: float) -> void:
 func _record_seek_profile(started:int,times:Dictionary,upload_usec:int)->void:
 	var row:Dictionary=times.duplicate()
 	if _native_numeric_samples > 0: row.native_numeric_samples = _native_numeric_samples
+	if _native_quads > 0: row.native_billboard_quads = _native_quads
 	row.source_key=source_key;row.script=get_script().resource_path
 	row.frame=Engine.get_process_frames();row.instance=get_instance_id()
 	row.total_usec=Time.get_ticks_usec()-started;row.upload_usec=upload_usec
@@ -1681,9 +1813,24 @@ func _update_subemitters(now: float) -> void:
 				if age >= 0.0 and age <= float(particle.life):
 					_native_expiry_indices.append(index)
 			native_expiry = _advance_native_numeric(_native_expiry_indices, now, frame, motion, planes, false)
-	for particle_index in particles.size():
+	# Collisionless parents cannot acquire new events after their lifetime.
+	# Keep expired records for diagnostics and rewinds without revisiting
+	# all earlier fireworks on every frame of a long result screen.
+	var indexed := can_reuse_expiry and gpu_fireworks
+	var next_indices: Array[int] = []
+	if indexed:
+		if not is_same(_event_source,particles) or particles.size() < _event_seen or now < _event_time:
+			_event_indices = []
+			_event_seen = 0
+			_event_source = particles
+		for i in range(_event_seen,particles.size()): _event_indices.append(i)
+		_event_seen = particles.size()
+		_event_time = now
+	for slot in (_event_indices.size() if indexed else particles.size()):
+		var particle_index := _event_indices[slot] if indexed else slot
 		var parent: Dictionary = particles[particle_index]
 		var until := minf(now - float(parent.birth), float(parent.life))
+		if indexed and until < float(parent.life): next_indices.append(particle_index)
 		if until < 0.0: continue
 		# Resolve parent collisions before deciding which lifetime events exist.
 		# A live collisionless parent cannot expire early. Do not integrate it
@@ -1737,6 +1884,7 @@ func _update_subemitters(now: float) -> void:
 				var age := delay + float(parent.sub_cursors[index]) / float(template.rate)
 				events.append({"at": float(parent.birth) + age, "age": age, "parent": parent, "template": template})
 				parent.sub_cursors[index] += 1
+	if indexed: _event_indices = next_indices
 	events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 	if use_collision_snapshot and kernel == null and not events.is_empty():
 		kernel = _new_worker_kernel(CollisionKernel, false)
@@ -1797,6 +1945,16 @@ func emit_death_from_parent(pos: Vector3, wall_seconds: float) -> int:
 
 func emit_from_parent(pos: Vector3, wall_seconds: float, count: int = 1) -> int:
 	if source_destroyed or not is_instance_valid(source_node): return 0
+	if _firework != null and count > 0:
+		var batch := {}
+		var emitted := 0
+		for index in count:
+			var before := dropped_at_capacity
+			emitted += _emit_from_parent_batch(pos,wall_seconds,batch)
+			if dropped_at_capacity > before:
+				dropped_at_capacity += count-index-1
+				break
+		return emitted
 	var at := _to_sim_time(wall_seconds)
 	var living := 0
 	for p in particles:
@@ -1837,12 +1995,14 @@ func _emit_from_parent_batch(pos: Vector3, wall_seconds: float, batch: Dictionar
 	# Stored particles bound the live count regardless of seek order. Trace
 	# lifetime intervals only after the emitter could have reached capacity.
 	var check_capacity := particles.size() >= maximum
+	# These collisionless leaves retain immutable lifetimes across parent frames.
+	var capacity_state := _firework.capacity_history if _firework != null else batch
 	var living := 0
 	if check_capacity:
-		living = CapacityBatch.count(batch, particles, at)
-		batch.at = at
-		batch.source = particles
-		batch.seen = particles.size()
+		living = CapacityBatch.count(capacity_state, particles, at)
+		capacity_state.at = at
+		capacity_state.source = particles
+		capacity_state.seen = particles.size()
 		if living >= maximum:
 			dropped_at_capacity += 1
 			return 0
@@ -1852,6 +2012,8 @@ func _emit_from_parent_batch(pos: Vector3, wall_seconds: float, batch: Dictionar
 		batch.frame = source_frame
 		batch.scale = source_scale
 		batch.motion = _motion_basis(source_frame, source_scale)
+		batch.initial = raw.InitialModule
+		_snapshot_birth_shape(batch)
 		batch.local_space = int(raw.get("moveWithTransform", 0)) != 1
 	var emission_frame: Transform3D = batch.frame
 	emission_frame.origin = pos
@@ -1869,9 +2031,9 @@ func _emit_from_parent_batch(pos: Vector3, wall_seconds: float, batch: Dictionar
 	if check_capacity:
 		var expiry := float(particle.birth) + minf(float(particle.life), float(particle.get("kill_age", INF)))
 		if float(particle.birth) <= at and expiry > at:
-			batch.living = living + 1
-			CapacityBatch.add_expiry(batch, expiry)
-		batch.seen = particles.size()
+			capacity_state.living = living + 1
+			CapacityBatch.add_expiry(capacity_state, expiry)
+		capacity_state.seen = particles.size()
 	return 1
 
 func _subemitter_audits() -> Array:
@@ -1945,14 +2107,35 @@ func _prepare_parallel_billboards(now: float, frame: Transform3D, local_scale: V
 	draw.flip_v = flip_v
 	var size_module: Dictionary = raw.get("SizeModule", {})
 	if bool(size_module.get("enabled", false)):
-		draw.size_sampler = CurveSampler.new()
-		draw.size_sampler.setup(size_module.curve, Curves)
+		draw.size_sampler = _draw_sampler(size_module.curve, CurveSampler)
 	var color_module: Dictionary = raw.get("ColorModule", {})
 	if bool(color_module.get("enabled", false)):
-		draw.color_sampler = ColorSampler.new()
-		draw.color_sampler.setup(color_module.gradient, Curves)
+		draw.color_sampler = _draw_sampler(color_module.gradient, ColorSampler)
 	return draw
 
+
+# Manifest curves are recursively frozen. Mutable inputs can change between
+# seeks and must be sampled again, including nested keys of read-only owners.
+func _draw_sampler(data: Dictionary, sampler_script: GDScript) -> RefCounted:
+	var cached: Dictionary = _draw_samplers.get(sampler_script, {})
+	if not cached.is_empty() and is_same(cached.source, data):
+		return cached.sampler
+	var sampler: RefCounted = sampler_script.new()
+	sampler.setup(data, Curves)
+	if _is_frozen_curve(data):
+		_draw_samplers[sampler_script] = {"source": data, "sampler": sampler}
+	return sampler
+
+static func _is_frozen_curve(value: Variant) -> bool:
+	if value is Array:
+		if not value.is_read_only(): return false
+		for child in value:
+			if not _is_frozen_curve(child): return false
+	elif value is Dictionary:
+		if not value.is_read_only(): return false
+		for child in value.values():
+			if not _is_frozen_curve(child): return false
+	return true
 
 func _new_worker_kernel(kernel_script: GDScript, allow_curve_limit_and_birth_velocity: bool) -> RefCounted:
 	var kernel: RefCounted = kernel_script.new()
@@ -1994,7 +2177,7 @@ func _try_native_draw_states(now: float, frame: Transform3D, local_scale: Vector
 	if now < STEP or _worker_indices.is_empty():
 		return false
 	var collision_mesh: bool = not collision_planes.is_empty() and get_script().resource_path == "res://scripts/native_death_particles.gd"
-	var combat: bool = native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT and get_script().get_base_script() == null
+	var combat: bool = native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT and _uses_standard_sampling()
 	if not collision_mesh and not combat:
 		return false
 	var constant_steps := collision_planes.is_empty() and _can_constant_step()
@@ -2005,7 +2188,23 @@ func _try_native_draw_states(now: float, frame: Transform3D, local_scale: Vector
 	_worker_states.assign(states)
 	return true
 
+func _try_native_billboards(now: float, frame: Transform3D, local_scale: Vector3) -> bool:
+	if not native_billboards or _worker_indices.is_empty() or _skip_initial_geometry or retain_screen_depth_surface: return false
+	if not _checked_billboards:
+		_checked_billboards = true
+		var packer := NativeBillboards.new()
+		if packer.setup(raw,source_renderer): _native_billboards = packer
+	if _native_billboards == null: return false
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null: return false
+	if not _try_native_draw_states(now,frame,local_scale): return false
+	_parallel_surface = _native_billboards.pack(self,_worker_indices,_worker_states,now,frame,_motion_basis(frame,local_scale),camera)
+	if not _parallel_surface.is_empty(): _native_quads = _worker_indices.size()
+	# A near-plane or screen-size fallback still uses the exact computed states.
+	return true
+
 func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3, pending: QueuedSeek = null) -> void:
+	_native_quads = 0
 	var worker_started := Time.get_ticks_usec() if profile_seek else 0
 	if profile_seek:
 		_worker_profile = {"prepare_usec":0, "build_usec":0, "enqueue_usec":0, "wait_usec":0, "collect_usec":0, "jobs":0}
@@ -2025,6 +2224,8 @@ func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3
 		if float(particle.birth) > stop_time and not bool(particle.get("manual_emit", false)):
 			continue
 		_worker_indices.append(index)
+	if native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT and _try_native_billboards(now,frame,local_scale):
+		return
 	var draw: ParallelBillboards
 	if _worker_indices.size() >= 16:
 		draw = _prepare_parallel_billboards(now, frame, local_scale, pending != null)

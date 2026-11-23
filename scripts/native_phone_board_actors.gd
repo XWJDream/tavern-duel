@@ -30,9 +30,11 @@ func sync():
     entry.root.visible=false;blockers.append({"actor":key,"unresolved":state.unresolved_materials});continue
    var source_key=("friendly_" if side==0 else "opposing_")+kind
    var item:Dictionary=game.source_phone_layout.snapshot.items[source_key]
-   entry.root.transform=item.source_pose
+   if entry.root.transform!=item.source_pose:entry.root.transform=item.source_pose
    entry.root.visible=not is_instance_valid(game.native_endgame) or game.native_endgame.hero_body_visible[side]
-   if kind=="hero":game.native_card_renderer.update_world_character_stats(state,{"hp":game.health[side],"atk":0})
+   if kind=="hero":
+    if state.stats.get("health")!=game.health[side] or state.stats.get("attack")!=0:
+     game.native_card_renderer.update_world_character_stats(state,{"hp":game.health[side],"atk":0})
    else:
     var exhausted=bool(game.get("power_used")) if side==0 else bool(game.flow.enemy_power_used)
     # OnActorChanged -> ActivateStateSpells also plays Restore on initial false.

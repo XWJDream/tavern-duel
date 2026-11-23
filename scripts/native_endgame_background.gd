@@ -4,6 +4,8 @@ extends Node
 ## This owns only the result view. It never changes the game's viewport/material,
 ## shared glow manager, rules, or other source effect handles.
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
+const BackgroundPasses=preload("res://scripts/native_endgame_background_passes.gd")
+const Transmission=preload("res://scripts/native_combat_transmission.gd")
 const DURATION: float=0.5
 const SHADER_PATH="res://shaders/native_endgame_background.gdshader"
 var game: Node
@@ -25,9 +27,12 @@ var transmission
 var dimensions:=Vector2i(1600,900)
 var allocated: int=0
 var retired: int=0
+var _bound_passes_id := 0
+var _bound_amount := -1.0
 
 func setup(owner_game: Node):
  game=owner_game;set_process(false)
+ if not game.headless:BackgroundPasses.prepare_mask()
 
 func begin() -> Node3D:
  blockers.clear()
@@ -49,7 +54,7 @@ func _ensure_canvas():
  board_view.world_2d=game.get_viewport().world_2d;board_view.canvas_cull_mask=1
  board_view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS;board_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS;add_child(board_view)
  board_view.canvas_transform=Transform2D(Vector2(float(dimensions.x)/game.presentation_size.x,0),Vector2(0,float(dimensions.y)/game.presentation_size.y),Vector2.ZERO)
- passes=preload("res://scripts/native_endgame_background_passes.gd").new();passes.setup(self,board_view.get_texture(),dimensions)
+ passes=BackgroundPasses.new();passes.setup(self,board_view.get_texture(),dimensions)
  layer=CanvasLayer.new();layer.name="OriginalEndGameBackgroundScope";layer.layer=1;add_child(layer)
  overlay=ColorRect.new();overlay.name="FullScreenFXThenOriginalResult";overlay.size=game.presentation_size;overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE;overlay.visibility_layer=2
  var material:=ShaderMaterial.new();material.shader=load(SHADER_PATH);overlay.material=material;layer.add_child(overlay)
@@ -63,7 +68,7 @@ func refresh_layout():
  overlay.size=game.presentation_size
  if passes!=null:
   retired+=passes.views.size();passes.dispose()
- passes=preload("res://scripts/native_endgame_background_passes.gd").new();passes.setup(self,board_view.get_texture(),dimensions)
+ passes=BackgroundPasses.new();passes.setup(self,board_view.get_texture(),dimensions)
  allocated+=passes.views.size()
  if is_instance_valid(result_view):result_view.size=dimensions
  if is_instance_valid(result_camera):_copy_camera(game.spatial_scene.camera)
@@ -82,13 +87,15 @@ func _make_result_view():
  result_scene=Node3D.new();result_scene.name="OriginalResultSceneOnly";result_view.add_child(result_scene)
  var environment:=WorldEnvironment.new();environment.environment=Environment.new()
  environment.environment.background_mode=Environment.BG_COLOR;environment.environment.background_color=Color(0,0,0,0)
- environment.environment.tonemap_mode=Environment.TONE_MAPPER_LINEAR;result_scene.add_child(environment)
+ environment.environment.tonemap_mode=Environment.TONE_MAPPER_LINEAR
+ # This private result environment stays fixed while the camera and lights animate.
+ result_scene.add_child(environment)
  # Existing host lighting is compatibility input, not recovered Unity globals.
  for child in game.spatial_scene.get_children():
   if child is DirectionalLight3D:result_scene.add_child(child.duplicate())
  result_camera=Camera3D.new();result_camera.name="OriginalResultRegistrationCamera";result_scene.add_child(result_camera);result_camera.current=true
  _copy_camera(source_camera)
- transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(result_view,result_scene)
+ transmission=Transmission.new();add_child(transmission);transmission.setup(result_view,result_scene,environment.environment)
  overlay.size=game.presentation_size
  overlay.material.set_shader_parameter("_ResultColor",transmission.get_color_texture())
  overlay.material.set_shader_parameter("_ResultTransmission",transmission.get_texture())
@@ -138,8 +145,11 @@ func _shaders_ready() -> bool:
 
 func _update_uniforms():
  if not is_instance_valid(overlay) or passes==null:return
+ if _bound_passes_id==passes.get_instance_id() and _bound_amount==amount:return
  passes.update(amount)
  overlay.material.set_shader_parameter("_FilteredBackground",passes.get_texture())
+ _bound_passes_id=passes.get_instance_id()
+ _bound_amount=amount
 
 func release():
  if phase=="idle":return

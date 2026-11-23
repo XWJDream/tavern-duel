@@ -7,22 +7,16 @@ var _shader_uniforms: Dictionary={}
 func setup(host):
  super.setup(host)
  source_materials=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/hand_highlight_materials.json"))
-func state_for(card:Dictionary,index:int)->int:
- if not game.player_turn or game.busy or game.game_over or not game.flow.accepts_actions() or not game.pending_battlecry.is_empty():return 1
- if card.get("drawing",false) or card.get("returning",false):return 1
- var d:Dictionary=game.definitions[card.key]
- if int(d.cost)>game.mana:return 1
- if (d.kind=="minion" or card.key=="CS2_027") and game.allies.size()>=7:return 1
- if game.rules.needs_target(card.key):
-  var valid=false
-  for side in [0,1]:
-   for target in game.rules._characters(side):
-    if game.rules.legal_target(card.key,target,0):valid=true;break
-  if not valid:return 1
+func state_for(card:Dictionary,index:int,target_options:Dictionary={})->int:
+ if not game.player_turn or game.game_over or not game.flow.accepts_actions() or not game.pending_battlecry.is_empty():return 1
+ if not game.rules.hand_card_has_play_option(card,target_options):return 1
+ # During resolution the hand still shows current options. Hover/drop feedback
+ # resumes when the action controller accepts another play.
+ if game.busy:return 6
  # Source flag is over playfield, not simply held. Existing gameplay region
  # supplies the bounded friendly-playfield adapter; no new play rules here.
  if index==game.drag_index:
-  if d.kind=="spell" and not game.rules.needs_target(card.key) and game.has_method("_phone_hand_enabled") and game._phone_hand_enabled():
+  if game.definitions[card.key].kind=="spell" and not game.rules.needs_target(card.key) and game.has_method("_phone_hand_enabled") and game._phone_hand_enabled():
    # PositionHeldCard sets ordinary untargeted Card.m_overPlayfield on layer12.
    if preload("res://scripts/native_phone_spell_input.gd").over_playfield(game.source_projection,game.pointer,game.native_phone_hand.targeting_mode):return 8
   elif game._source_play_contains(game.pointer) if game.has_method("_source_play_contains") else game.PLAY_RECT.has_point(game.pointer):return 8

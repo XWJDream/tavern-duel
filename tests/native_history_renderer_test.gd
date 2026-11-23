@@ -75,8 +75,24 @@ func run():
  for i in range(24):
   s=host.native_history_events.begin_attack({"entity_id":i+50,"key":"CS2_172","side":i%2},{"entity_id":i+80,"key":"CS2_172","side":1-i%2});host.native_history_events.complete(s)
  renderer.sync();assert(renderer.displayed.size()==11)
+ # An older pending action may complete after a newer tile is already visible.
+ var outer=host.native_history_events.begin_play({"key":"EX1_015","side":0})
+ var inner=host.native_history_events.begin_play({"key":"CS2_172","side":0})
+ host.native_history_events.complete(inner);renderer.sync()
+ assert(renderer.displayed[0]==inner and not renderer.entries.has(outer))
+ host.native_history_events.complete(outer);renderer.sync()
+ assert(renderer.displayed[0]==inner and renderer.displayed[1]==outer)
+ host.source_visual_delta=0.25
+ var moving:Dictionary=renderer.entries[outer]
+ for i in 4:
+  var previous_frame:=Engine.get_process_frames()
+  while Engine.get_process_frames()==previous_frame:await process_frame
+  renderer.sync();var age:float=moving.age;renderer.sync()
+  assert(is_equal_approx(age,(i+1)*0.25) and moving.age==age,"Tile age %s on animation step %d"%[age,i+1])
+  var ease:float=1.0 if age>=1.0 else 1.0-pow(2.0,-10.0*age)
+  assert(moving.root.position.is_equal_approx(moving.start.lerp(moving.target,ease)))
  host.source_projection=null;renderer.sync();assert(not renderer.visible);assert(not renderer.entries.is_empty())
- host.native_history_events.reset();renderer.sync();assert(renderer.entries.is_empty());assert(renderer.last_serials.is_empty())
+ host.native_history_events.reset();renderer.sync();assert(renderer.entries.is_empty() and renderer.displayed.is_empty())
  host.source_projection=true;renderer.sync();assert(renderer.visible)
  s=host.native_history_events.begin_play({"entity_id":100,"key":"EX1_015","side":0});host.native_history_events.complete(s)
  renderer.sync();assert(renderer.displayed==[s]);assert(renderer.entries[s].event.key=="EX1_015")

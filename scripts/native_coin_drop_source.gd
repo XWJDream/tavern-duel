@@ -2,8 +2,11 @@ extends RefCounted
 ## Original activation adapter and gated, numerically verified Noise source port.
 ## Legacy missing bindings stay inert. Native scheduling/raster parity not claimed.
 const PATH="res://assets/native_coin/drop_source_policy.json"
+static var _emitter_specs: Dictionary = {}
 var source:Dictionary={}
 var state:Dictionary={}
+var _source_nodes:Dictionary={}
+var _activation_initialized:=false
 var effective:Dictionary={}
 var requests:Array=[]
 var rejected_bindings:Dictionary={}
@@ -14,6 +17,7 @@ var runtime_emitters:Dictionary={}
 var completed_audits:Array=[]
 var injected_seeds:Array=[]
 var injected_seed_index=0
+var _trajectory_jobs := {}
 func attach_runtime(owner:Node3D) -> void:runtime_owner=owner
 func set_source_ports_enabled(enabled:bool) -> void:runtime_enabled=enabled
 func inject_source_seeds(seeds:Array) -> void:
@@ -21,10 +25,11 @@ func inject_source_seeds(seeds:Array) -> void:
 	injected_seeds=seeds.duplicate();injected_seed_index=0
 func _start_runtime(emitter:Dictionary,clip_name:String,time:float) -> bool:
 	if not runtime_enabled or runtime_owner==null:return false
-	var data=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_coin/drop_particles.json"))
-	for original in data.emitters:
+	if _emitter_specs.is_empty():
+		_emitter_specs=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_coin/drop_particles.json"))
+	for original in _emitter_specs.emitters:
 		if original.system.key!=emitter.id:continue
-		var spec=original.duplicate(true)
+		var spec=original.duplicate()
 		spec.node=runtime_owner.nodes[original.node_id];spec.autoplay=true
 		var seed_value:int
 		if injected_seed_index<injected_seeds.size():
@@ -35,13 +40,21 @@ func _start_runtime(emitter:Dictionary,clip_name:String,time:float) -> bool:
 			spec.source_seed_provenance="original auto-seed xorshift; Godot Crypto initial entropy, not Unity same-session seed"
 		var solver=preload("res://scripts/native_coin_drop_particles.gd").new()
 		solver.setup(spec,runtime_owner.source_materials,runtime_owner,seed_value)
-		runtime_emitters[emitter.id]={"solver":solver,"clip":clip_name,"start":time}
+		var entry: Dictionary={"solver":solver,"clip":clip_name,"start":time}
+		var job = _trajectory_jobs.get(emitter.id)
+		if job!=null and job.system_seed==seed_value:entry.job=job
+		_trajectory_jobs.erase(emitter.id)
+		runtime_emitters[emitter.id]=entry
 		return true
 	return false
 func sample_time(clip_name:String,time:float) -> void:
 	if finished:return
 	for item in runtime_emitters.values():
-		if item.clip==clip_name:item.solver.seek(maxf(0.0,time-float(item.start)))
+		if item.clip!=clip_name:continue
+		if item.has("job") and item.job.ready:
+			item.job.bind(item.solver.particles)
+			item.erase("job")
+		item.solver.seek(maxf(0.0,time-float(item.start)))
 func _stop_runtime(id:String) -> void:
 	if not runtime_emitters.has(id):return
 	var solver=runtime_emitters[id].solver
@@ -53,14 +66,14 @@ func runtime_audits() -> Array:
 
 func setup() -> void:
 	source=JSON.parse_string(FileAccess.get_file_as_string(PATH))
-	for node in source.nodes:state[node.id]=node.active
+	for node in source.nodes:
+		state[node.id]=node.active
+		_source_nodes[node.id]=node
 	# Initial activation is applied by the actual DoAnim call, not loading data.
 	for emitter in source.emitters:effective[emitter.node_id]=false
 
 func _node(id:String) -> Dictionary:
-	for node in source.nodes:
-		if node.id==id:return node
-	return {}
+	return _source_nodes.get(id,{})
 
 func _active_in_hierarchy(id:String) -> bool:
 	var visited={}
@@ -75,14 +88,32 @@ func _active_in_hierarchy(id:String) -> bool:
 
 func set_source_active(id:String,active:bool,clip_name:String,time:float) -> void:
 	if finished:return
+	if _activation_initialized and state.get(id)==active:return
 	state[id]=active
 	_resolve_activation(clip_name,time)
+
+func prepare_trajectories() -> void:
+	if not runtime_enabled or not preload("res://scripts/native_coin_drop_particles.gd").optimized_drop: return
+	if _emitter_specs.is_empty():
+		_emitter_specs=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_coin/drop_particles.json"))
+	var emitters: Array=_emitter_specs.emitters
+	var injected_count := mini(emitters.size(),maxi(0,injected_seeds.size()-injected_seed_index))
+	var seeds: Array = injected_seeds.slice(injected_seed_index,injected_seed_index+injected_count)
+	if seeds.size()<emitters.size():
+		seeds.append_array(preload("res://scripts/native_coin_source_random.gd").peek_auto_seeds(emitters.size()-seeds.size()))
+	for i in emitters.size():
+		var spec: Dictionary=emitters[i]
+		var job=preload("res://scripts/native_coin_drop_trajectory.gd").new()
+		var seed_value: int=seeds[i]
+		job.start(spec,seed_value)
+		_trajectory_jobs[spec.system.key]=job
 
 func begin_drop() -> void:
 	if finished:return
 	_resolve_activation("CoinEffect.DoAnim",0.0)
 
 func _resolve_activation(clip_name:String,time:float) -> void:
+	_activation_initialized=true
 	for emitter in source.emitters:
 		var now=_active_in_hierarchy(emitter.node_id)
 		var before:bool=effective[emitter.node_id]

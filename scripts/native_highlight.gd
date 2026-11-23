@@ -54,7 +54,7 @@ func _attachments(subject: String,actor: Dictionary) -> Array:
  if not is_instance_valid(game.native_status):return result
  for effect in game.native_status.effects.effects:
   if effect.get("subject","")==subject and not effect.get("cached_none",false) and not effect.state.is_empty():
-   var attachment: Dictionary=effect.state.duplicate()
+   var attachment: Dictionary={"renderers":effect.state.get("renderers",{})}
    # Minion status projection is assigned the exact Actor transform each frame.
    # Hero status uses the existing registration before the original hero root's
    # authored local scale1.11; cancel only that constant local root transform.
@@ -129,12 +129,14 @@ func _hero_node(key: String,parent: Node3D,actor: Dictionary,is_root: bool=false
    var child: Dictionary=hero_assets.objects[xform.refs[field]]
    _hero_node(str(child.refs[".m_GameObject"]),node,actor)
 
-func sync_from_game(delta: float=0.0, boards: Array=[]):
+func sync_from_game(delta: float=0.0, boards: Array=[], pointer_target: Variant=null):
  if not is_instance_valid(renderer):return
  renderer.advance(delta)
  state_audit={}
  if game.game_over or game.help_visible or game.settings_visible or not game.flow.accepts_actions():clear("not_action_surface");return
  var aiming: bool=game._is_aiming() and game.player_turn and not game.busy
+ var hover_target: Dictionary=game._hovered_board_target() if pointer_target==null else pointer_target
+ var hover_unit_id: int=hover_target.get("unit",{}).get("id",-1) if game._phone_hand_enabled() else game.hover_unit
  var live: Dictionary={}
  for board in (game._presentation_boards() if boards.is_empty() else boards):
   for unit in board:
@@ -142,7 +144,7 @@ func sync_from_game(delta: float=0.0, boards: Array=[]):
    var state: int=1
    var visible: bool=not unit.get("dead",true) and not unit.get("hidden",false) and not unit.get("native_summon_hidden",false) and int(unit.hp)>0
    if visible:
-    var hovered: bool=game.hover_unit==unit.id
+    var hovered: bool=hover_unit_id==unit.id
     if aiming:
      # Original response mode3 does NOT fall through to ordinary options.
      if game._target_is_legal({"type":"unit","unit":unit,"pos":unit.pos}):state=27 if hovered else 26
@@ -156,8 +158,7 @@ func sync_from_game(delta: float=0.0, boards: Array=[]):
  for side in [0,1]:
   var id: String="hero:%d"%side;live[id]=true
   var pos: Vector2=game.PLAYER_HERO if side==0 else game.ENEMY_HERO
-  var target: Dictionary=game.target_at(game.pointer,side)
-  var hovered: bool=target.get("type","")=="hero"
+  var hovered: bool=hover_target.get("type")=="hero" and hover_target.side==side
   var state: int=27 if hovered else 26
   if not aiming or not game._target_is_legal({"type":"hero","side":side,"pos":pos}):state=2 if hovered else 1
   if game.headless:state_audit[id]={"state":state,"kind":"hero","gpu":false};continue

@@ -6,6 +6,7 @@ class Flow extends RefCounted:
 class SourceLayout extends RefCounted:
  var mana_events:Array=[]
  var mana_tray={"shown":false,"position":Vector3.ZERO}
+ var layout_resource:Resource
 class Host extends Node:
  var flow=Flow.new()
  var source_phone_layout=SourceLayout.new()
@@ -112,6 +113,23 @@ func run():
  assert(control.permanent.size()==4 and control.permanent[0].player==survivor)
  assert(control.permanent[0].state==1 and control.permanent[1].state==1 and control.permanent[2].state==1 and control.permanent[3].state==0)
  assert(control.blockers.is_empty(),str(control.blockers))
+ var profile=Layout.DEFAULT_LAYOUT.duplicate(true)
+ host.source_phone_layout.layout_resource=profile
+ control.update(snapshot,0.0,{},32)
+ var original_pose:Transform3D=renderer.live_crystals[0].pose
+ var binding:int=control._binding_revision
+ profile.find_zone(&"Zone_Friendly_Play").pose.origin.x+=1.0
+ control.update(snapshot,0.0,{},33)
+ assert(control._binding_revision==binding and renderer.live_crystals[0].pose==original_pose)
+ var replacement=profile.mana.duplicate(true)
+ replacement.gem_pose.origin.x+=1.0
+ assert(replacement.get_revision()==profile.mana.get_revision())
+ profile.mana=replacement
+ control.update(snapshot,0.0,{},34)
+ assert(renderer.live_crystals[0].pose.origin.is_equal_approx(original_pose.origin+Vector3.RIGHT))
+ replacement.gem_pose.origin.z+=2.0
+ control.update(snapshot,0.0,{},35)
+ assert(renderer.live_crystals[0].pose.origin.is_equal_approx(original_pose.origin+Vector3(1,0,2)))
  print("PHONE_MANA_CONTROLLER_PASS source prime/no Birth, stable reverse-list identities, temp-first destroy, deferred ordinary spend, queued Birth/restore, proposal lifecycle, source Flip/text alpha, localized counter, once-per-frame clock")
  await process_frame;await process_frame;await process_frame
  host.queue_free();root.get_node("SoundManager").stop_all_sfx();await create_timer(.2).timeout;quit()

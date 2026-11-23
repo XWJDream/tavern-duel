@@ -58,6 +58,18 @@ func run():
    assert(hand.hit_card(hand.project(hand.source_pose(0,1).position))==0)
    hand.set_focus(0)
    assert(hand.hit_card(hand.project(hand.source_pose(0,1).position))==0)
+   var center=hand.project(hand.source_pose(0,1).position)
+   assert(hand.hit_card(center,0)==-1)
+   host.cards[0].returning=true
+   assert(hand.hit_card(center)==-1)
+   host.cards[0].returning=false
+   host.cards[0].drawing=true
+   assert(hand.hit_card(center)==-1)
+   host.cards[0].drawing=false
+   hand.targeting_mode=true
+   assert(hand.hit_card(hand.project(hand.source_pose(0,1).position))==0)
+   hand.targeting_mode=false
+   assert(hand.hit_card(center)==0)
    assert(hand.hit_card(Vector2(-10000,-10000))==-1)
    hand.release_touch();host.cards=all_cards
    var arrays=[];arrays.resize(Mesh.ARRAY_MAX)

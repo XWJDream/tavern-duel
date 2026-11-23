@@ -3,6 +3,20 @@ extends "res://scripts/native_combat_assets.gd"
 ## All unchanged source shaders keep the already verified combat translation.
 var endgame_materials
 var endgame_textures=preload("res://scripts/native_endgame_textures.gd").new()
+
+func queue_result_prefab(key: String, parent: Node3D, pending: Array) -> Dictionary:
+ var state := _new_prefab_state(key)
+ pending.append({"key":key, "parent":parent, "path":"", "state":state})
+ return state
+
+func build_result_node(pending: Array) -> void:
+ var work: Dictionary = pending.pop_back()
+ var children: Array = []
+ _build_node(work.key, work.parent, work.path, work.state, [], children)
+ # Match the synchronous prefab's depth-first traversal and particle insertion order.
+ children.reverse()
+ pending.append_array(children)
+
 func setup(card_renderer: Node=null,source_base: String="res://assets/original_endgame_v33/") -> void:
  super.setup(card_renderer,source_base)
  # UberText assigns both renderer.sortingOrder and a relative material queue.

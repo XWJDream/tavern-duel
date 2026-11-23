@@ -1,6 +1,8 @@
 extends Node
 static var profile_begin:bool=false
 var profile_rows:Array=[]
+const MaterialFrame = preload("res://scripts/native_combat_material_frame.gd")
+var _shader_uniforms: Dictionary = {}
 ## Source-driven 37.0 generic summon actor/effect player; rule state stays in game.
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const SourceRotation=preload("res://scripts/source_itween_rotation.gd")
@@ -26,6 +28,7 @@ var _prepared_opponent_hand:Dictionary={}
 var _prepared_hand_renderer_id:int=0
 var _prepared_friendly_renderer_id := 0
 var _prepared_hand_out: Dictionary = {}
+var _prepared_played_hands: Dictionary = {}
 var _prepared_hand_highlight: MeshInstance3D
 
 func prepare_hand_out(label: String) -> bool:
@@ -41,6 +44,22 @@ func prepare_hand_out(label: String) -> bool:
 	staging.free()
 	_prepared_hand_out[key] = state
 	return true
+
+func prepare_played_hand(key: String) -> void:
+	if not OS.has_feature("android") or not is_instance_valid(game.native_card_renderer): return
+	_prepare_friendly_renderer()
+	var source: Dictionary = game.native_card_renderer.cards.get(key, {})
+	if source.is_empty() or not is_instance_valid(source.get("viewport")): return
+	if not _prepared_played_hands.has(key):
+		_prepared_played_hands[key] = {"viewport":source.viewport,"actor":game.native_card_renderer.clone_world_hand(key)}
+
+func _take_played_hand(key: String) -> Dictionary:
+	if _prepared_played_hands.has(key):
+		var item:Dictionary=_prepared_played_hands[key]
+		_prepared_played_hands.erase(key)
+		if is_instance_valid(item.viewport) and game.native_card_renderer.cards[key].viewport == item.viewport:return item.actor
+		item.actor.root.free()
+	return game.native_card_renderer.clone_world_hand(key)
 
 func prepare_hand_highlight() -> bool:
 	if game.headless or not is_instance_valid(game.native_card_renderer):
@@ -59,6 +78,8 @@ func _prepare_friendly_renderer() -> void:
 		_prepared_friendly_renderer_id = renderer_id
 
 func _free_prepared_friendly() -> void:
+	for item in _prepared_played_hands.values(): item.actor.root.free()
+	_prepared_played_hands.clear()
 	for state in _prepared_hand_out.values():
 		state.root.free()
 	_prepared_hand_out.clear()
@@ -188,7 +209,7 @@ func _exit_tree() -> void:
 
 func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 	var profile_stage:int=Time.get_ticks_usec() if profile_begin else 0
-	game.spatial_scene.sync_from_game()
+	game.spatial_scene.sync_summon_actor(entry.unit)
 	if profile_begin:profile_row.spatial_sync_usec=Time.get_ticks_usec()-profile_stage
 	var container:=Node3D.new();container.name="OriginalSummon_%d"%entry.serial;game.spatial_scene.add_child(container);entry.container=container
 	var projection:=Node3D.new();projection.name="BoardProjectionCompatibility";container.add_child(projection)
@@ -202,7 +223,7 @@ func _build_visual(entry: Dictionary,profile_row:Dictionary={}):
 		else:
 			if profile_begin:profile_stage=Time.get_ticks_usec()
 			_prepare_friendly_renderer()
-			entry.hand=game.native_card_renderer.clone_world_hand(entry.key);projection.add_child(entry.hand.root)
+			entry.hand=_take_played_hand(entry.key);projection.add_child(entry.hand.root)
 			if profile_begin:
 				profile_row.clone_hand_usec=Time.get_ticks_usec()-profile_stage
 				profile_stage=Time.get_ticks_usec()
@@ -367,11 +388,13 @@ func _sample(entry: Dictionary):
 
 
 		for state in [entry.hand,entry.out,entry["in"]]:
-			for mats in state.get("materials",{}).values():
-				for mat in mats:
-					if mat is ShaderMaterial:
-						mat.set_shader_parameter("_UnityTimeX",source_clock*0.05)
-						mat.set_shader_parameter("_ShaderTime",fmod(source_clock*0.05,65535.0))
+			if state.is_empty():continue
+			var clocks: MaterialFrame = state.get(MaterialFrame.STATE_KEY)
+			if clocks == null:
+				clocks = MaterialFrame.new()
+				clocks.bind(state, false, _shader_uniforms)
+				state[MaterialFrame.STATE_KEY] = clocks
+			clocks.set_clock(source_clock * 0.05)
 		if entry.has("hand_highlight_material"):
 			entry.hand_highlight_material.set_shader_parameter("_Intensity",maxf(0.0,1.0-age))
 

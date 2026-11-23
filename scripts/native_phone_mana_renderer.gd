@@ -37,7 +37,11 @@ func setup(card_renderer:Node):
 func _block(reason:String):
  if not blockers.has(reason):blockers.append(reason)
 func _material(key:String)->ShaderMaterial:
- if materials.has(key):return materials[key].duplicate()
+ # Live crystal animations own their mutable material parameters.
+ var base:=_base_material(key)
+ return base.duplicate() if base!=null else null
+func _base_material(key:String)->ShaderMaterial:
+ if materials.has(key):return materials[key]
  var record:Dictionary=assets.objects.get(key,{})
  if record.is_empty():_block("Missing source material "+key);return null
  if not str(record.refs.get(".m_Shader","")).ends_with(":9099378368919310605"):
@@ -60,23 +64,37 @@ func _material(key:String)->ShaderMaterial:
    var settings:Dictionary=texture_record.data.get("m_TextureSettings",{})
    material.set_shader_parameter("main_repeat",int(settings.get("m_WrapU",1))==0)
  material.set_meta("source_material",key);materials[key]=material
- return material.duplicate()
+ return material
 func _piece(key:String,profile:String):
  var root=Node3D.new();root.name=key;add_child(root)
  var spec:Dictionary=profiles[profile];var mesh=MeshInstance3D.new();root.add_child(mesh)
  mesh.transform=source_transform(spec.local_transform);mesh.mesh=assets.geometry(spec.mesh)
  if mesh.mesh==null:_block("Missing mana mesh "+str(spec.mesh));return
  for i in range(mesh.mesh.get_surface_count()):
-  var material=_material(spec.materials[mini(i,spec.materials.size()-1)])
+  var material=_base_material(spec.materials[mini(i,spec.materials.size()-1)])
   if material==null:return
   mesh.set_surface_override_material(i,material)
  pieces[key]={"root":root,"mesh":mesh,"profile":profile};root.visible=false
+var _last_live_layout:Array=[]
+func sync_live(snapshot:Dictionary,values:Dictionary,revision:int):
+ # Live actors advance independently, including particles and retiring objects.
+ # Only the static crystal slots and counter text/flip bindings are reusable.
+ var key=[revision,snapshot.items.friendly_mana.source_pose,snapshot.items.opposing_mana.source_pose,
+  snapshot.items.friendly_mana.tray_endpoints.shown,values]
+ if rendering_ready and key==_last_live_layout and retiring_crystals.is_empty():
+  var ready:=true
+  for player in live_crystals.values():
+   if not player.blockers.is_empty():ready=false;break
+  if ready:return
+ sync(snapshot,values)
+ _last_live_layout=key
+
 func sync(snapshot:Dictionary,values:Dictionary):
  # values supplies counter strings when the original localized format is needed;
  # states/clip samples remain explicit rather than invented darkened materials.
- blockers.clear();rendering_ready=false;visible=false
- if not geometry_ready:_block("Mana geometry/material initialization incomplete");return
- if not snapshot.get("ready",false):_block("Source layout snapshot is not rendering_ready");return
+ blockers.clear();rendering_ready=false
+ if not geometry_ready:hide();_block("Mana geometry/material initialization incomplete");return
+ if not snapshot.get("ready",false):hide();_block("Source layout snapshot is not rendering_ready");return
  for side in ["friendly","opposing"]:
   pieces[side+"_counter"].root.transform=snapshot.items[side+"_mana"].source_pose
   pieces[side+"_counter"].root.visible=true
@@ -97,14 +115,15 @@ func sync(snapshot:Dictionary,values:Dictionary):
   if i<crystals.size():
    piece.root.transform=crystals[i].source_pose
    var material_key="cab-3563ba8b89db13ca6eb196aa111591f1:1211368574384928431" if crystals[i].kind=="temporary" else profiles.crystal.materials[0]
-   var mat=_material(material_key)
-   if mat!=null:piece.mesh.set_surface_override_material(0,mat)
    var samples:Array=values.get("crystal_samples",[])
-   if live_crystals.has(i):
+   var live:=live_crystals.has(i)
+   var sample:Dictionary=samples[i] if not live and i<samples.size() else {}
+   _bind_crystal_material(piece.mesh,material_key,sample)
+   if live:
     piece.mesh.visible=false;live_crystals[i].transform=Transform3D.IDENTITY
     live_crystals[i].set_source_active(true)
     for reason in live_crystals[i].blockers:_block(str(reason))
-   elif i<samples.size():piece.mesh.visible=true;_sample_crystal(piece,samples[i])
+   elif i<samples.size():piece.mesh.visible=true;_sample_crystal(piece,sample)
    else:_block("Missing explicit crystal sample "+str(i))
 
  for key in text_specs:
@@ -117,17 +136,31 @@ func sync(snapshot:Dictionary,values:Dictionary):
  for player in retiring_crystals:
   for reason in player.blockers:_block(str(reason))
  rendering_ready=blockers.is_empty();visible=rendering_ready
+
+func _bind_crystal_material(mesh:MeshInstance3D,key:String,sample:Dictionary):
+ var base:=_base_material(key)
+ if base==null:return
+ var current:ShaderMaterial=mesh.get_surface_override_material(0)
+ var material:=base
+ # Only an explicitly sampled static gem writes tint and fade on this mesh.
+ if not sample.is_empty() and sample.get("state","")!="ready":
+  if current!=null and current!=base and current.get_meta("source_material","")==key:return
+  material=base.duplicate()
+ if current!=material:mesh.set_surface_override_material(0,material)
+
 func _text(key:String,text:String,snapshot:Dictionary,values:Dictionary):
  var spec:Dictionary=text_specs[key];var d:Dictionary=spec.data
  if int(d.m_Font.m_PathID)!=4766376857981636630:_block("Unsupported mana font identity");return
  if d.m_ResizeToFit or d.m_ResizeToFitAndGrow:_block("Mana dynamic font layout not ported");return
+ var tray=values.get("mana_tray_position",snapshot.items.friendly_mana.tray_endpoints.shown)
+ if text_nodes.has(key) and text_nodes[key].text==text and text_nodes[key].get("tray")==tray:return
  var pose=Transform3D.IDENTITY
  for row in spec.counter_relative_chain:
   var local=source_transform(row.transform)
   if row.name=="ManaTrayPhone":local.origin=Layout.vector(values.get("mana_tray_position",snapshot.items.friendly_mana.tray_endpoints.shown))
   pose=pose*local
  if text_nodes.has(key) and text_nodes[key].text==text:
-  text_nodes[key].root.transform=pose;return
+  text_nodes[key].tray=tray;text_nodes[key].root.transform=pose;return
  if text_nodes.has(key):text_nodes[key].root.queue_free()
  var root=Node3D.new();add_child(root);root.transform=pose
  var bundle:Dictionary=glyph_bundle
@@ -146,7 +179,7 @@ func _text(key:String,text:String,snapshot:Dictionary,values:Dictionary):
  # SetupTextMeshAlignment maps this pair to Unity TextAnchor.MiddleCenter=4.
  # The direct glyph bridge already uses MiddleCenter; no extra vertical shift.
  if int(d.m_Anchor)!=1 or int(d.m_Alignment)!=1:_block("Unsupported mana text alignment")
- text_nodes[key]={"root":root,"text":text,"glyph":glyph.node}
+ text_nodes[key]={"root":root,"text":text,"glyph":glyph.node,"tray":tray}
 func get_audit()->Dictionary:
  return {"ready":rendering_ready,"geometry_ready":geometry_ready,"runtime_complete":true,"runtime_missing":[],"live_supported":["birth", "temporary birth", "used", "restore", "proposed", "cancel", "temporary destroy", "normal destroy"],"live_count":live_crystals.size(),"retiring_count":retiring_crystals.size(),"blockers":blockers.duplicate(),"pieces":pieces.size(),"texts":text_nodes.size(),"source":"original prefab mesh/materials, UberText fields and zhCN FontTable resolved GLEI font; no painted panel","compatibility":"Original zhCN GLEI font hhea/hmtx metrics; localized font46 with modifier1.15; FreeType raster at4x, not Unity raster. Original source-material backend bridge, not GPU parity. Hidden Legacy Animation clock and time-zero audio use explicit Godot continuation; Unity inactive equivalence unverified"}
 

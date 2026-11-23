@@ -10,10 +10,11 @@ const SHADERS={
 	"-2418971604062054018":"native_combat_endgame_scrolling_manual",
 	"-666151408197827071":"native_summon_scroll"
 }
-var records:Dictionary={}
-var textures:Dictionary={}
+static var records:Dictionary={}
+static var textures:Dictionary={}
 var missing:Array=[]
-func setup():records=JSON.parse_string(FileAccess.get_file_as_string(DIR+"materials.json"))
+func setup():
+	if records.is_empty():records=JSON.parse_string(FileAccess.get_file_as_string(DIR+"materials.json"))
 func build(material_name:String) -> ShaderMaterial:
 	if records.is_empty():setup()
 	if not records.has(material_name):missing.append(material_name);return null

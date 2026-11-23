@@ -117,8 +117,9 @@ func apply_camera_source_offset(source_offset:Vector3)->bool:
   block("Source camera base transform was not registered by CameraPolicy");return false
  var base:Transform3D=camera.get_meta("source_unshaken_global_transform")
  # CameraShakeMgr uses Transform.position (WORLD), not local camera axes.
- camera.global_transform=Transform3D(base.basis,base.origin+source_to_render(source_offset))
- camera.set_meta("source_camera_shake_offset",source_offset)
+ var pose:=Transform3D(base.basis,base.origin+source_to_render(source_offset))
+ if camera.global_transform!=pose:camera.global_transform=pose
+ if camera.get_meta("source_camera_shake_offset",Vector3.INF)!=source_offset:camera.set_meta("source_camera_shake_offset",source_offset)
  return true
 
 func restore_camera_base()->bool:

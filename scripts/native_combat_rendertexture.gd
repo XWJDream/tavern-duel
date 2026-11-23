@@ -9,6 +9,11 @@ const BLOOM = preload("res://shaders/native_combat_r2t_bloom.gdshader")
 const BLUR = preload("res://shaders/native_combat_r2t_blur.gdshader")
 const COMBINE = preload("res://shaders/native_combat_r2t_combine.gdshader")
 const PASS_SHADERS = [COMBINE, BLOOM, BLUR]
+const PASS_PARAMETERS := [
+	"m_BlurAmount", "m_BlurAlphaOnly", "m_BloomBlur", "m_BloomRenderType",
+	"m_RenderMaterial", "m_BloomThreshold", "m_BloomIntensity", "m_AlphaClip",
+	"m_BloomAlphaIntensity", "m_AlphaClipAlphaIntensity"
+]
 const PLANE_SHADERS = {
 	"transparent": preload("res://shaders/native_combat_r2t_transparent.gdshader"),
 	"additive": preload("res://shaders/native_combat_r2t_additive.gdshader"),
@@ -42,6 +47,58 @@ var _capture_shader_cache: Dictionary = {}
 var _prepared_capture_shaders: Dictionary = {}
 var _capture_uniform_cache: Dictionary = {}
 var _frame_capture_materials: Dictionary = {}
+var _pose_cache: Dictionary = {}
+var _uniform_bindings: RefCounted = ClassDB.instantiate(&"TavernTransmissionBindings") if ClassDB.class_exists(&"TavernTransmissionBindings") else null
+
+# Each capture owns its source subtree and any independently parented particle
+# players it captures. Poses and materials are still sampled from the live meshes.
+class CaptureGeometry extends RefCounted:
+	var dirty := true
+	var roots: Array[Node] = []
+	var next_roots: Array[Node] = []
+	var meshes: Array[MeshInstance3D] = []
+	var watched: Dictionary = {}
+
+	func invalidate() -> void:
+		dirty = true
+
+	func collect(plane: Node, bloom_plane: Node) -> Array[MeshInstance3D]:
+		if not dirty and roots == next_roots:
+			return meshes
+		roots.assign(next_roots)
+		var previous := watched
+		watched = {}
+		meshes = []
+		for node in roots:
+			_visit(node, plane, bloom_plane, previous)
+		_disconnect(previous)
+		dirty = false
+		return meshes
+
+	func _visit(node: Node, plane: Node, bloom_plane: Node, previous: Dictionary) -> void:
+		if node is SubViewport or node.get_meta(&"r2t_generated", false): return
+		var id := node.get_instance_id()
+		if watched.has(id): return
+		watched[id] = node
+		if not previous.erase(id):
+			node.child_order_changed.connect(invalidate)
+		if node is MeshInstance3D and node != plane and node != bloom_plane:
+			meshes.append(node)
+		for child in node.get_children():
+			_visit(child, plane, bloom_plane, previous)
+
+	func _disconnect(nodes: Dictionary) -> void:
+		for node in nodes.values():
+			if is_instance_valid(node):
+				node.child_order_changed.disconnect(invalidate)
+
+	func clear() -> void:
+		_disconnect(watched)
+		watched.clear()
+		meshes.clear()
+		roots.clear()
+		next_roots.clear()
+		dirty = true
 
 func setup(effect_state: Dictionary, source_assets, source_projection: Node3D, serial: int) -> void:
 	state = effect_state; assets = source_assets; projection = source_projection; owner_serial = serial
@@ -107,6 +164,9 @@ func _build_entry(record: Dictionary, owner_key: String, source_key: String) -> 
 	var owner_node: Node3D = state.nodes[owner_key]; var source: Node3D = state.nodes[source_key]
 	var entry: Dictionary = {"key":record.key,"owner_key":owner_key,"source_key":source_key,"data":d,"record":record,"owner":owner_node,"source":source,"captures":[],"passes":[],"plane":null,"bloom_plane":null,"mirrors":{},"updates":0,"dirty":true,"original_materials":[],"original_textures":[],"generated":false}
 	entry.offscreen=offscreen
+	entry.geometry = CaptureGeometry.new()
+	entry.updating = false
+	entry.pass_parameters_dirty = true
 	entry.world_scale = _source_scale(owner_node, bool(d.get("m_UniformWorldScale", false)))
 	entry.size = texture_size(d, entry.world_scale, quality)
 	if offscreen:
@@ -173,7 +233,7 @@ func _capture(entry: Dictionary, size: Vector2i, clear: Color, label: String) ->
 	for kind in ["color","alpha"]:
 		var view := SubViewport.new(); ColorDomain.configure_capture(view); view.name=label+"_"+kind
 		view.size=size; view.own_world_3d=true; view.transparent_bg=false
-		view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+		view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 		view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
 		view.msaa_3d=Viewport.MSAA_DISABLED
 		root.add_child(view)
@@ -195,7 +255,9 @@ func _capture(entry: Dictionary, size: Vector2i, clear: Color, label: String) ->
 
 func _pass(entry: Dictionary, size: Vector2i, shader: Shader, input: Texture2D, label: String) -> Dictionary:
 	var view:=SubViewport.new(); view.name=label; view.size=size; view.disable_3d=true
-	view.transparent_bg=true; view.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+	view.transparent_bg=true
+	# A blur pass can be added to an already running capture by a source action.
+	view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if entry.updating else SubViewport.UPDATE_DISABLED
 	view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS
 	root.add_child(view)
 	var quad:=ColorRect.new(); quad.size=Vector2(size); quad.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -316,38 +378,49 @@ func _bind_capture_material(base: Material, pair: Dictionary, kind: String, surf
 	if not pair.has("materials"):pair.materials={}
 	var material: ShaderMaterial=pair.materials.get(key)
 	var reverse_cull:=mirror.transform.basis.determinant()<0
-	if material==null or material.get_meta("capture_base",0)!=base.get_instance_id() or material.get_meta("capture_reverse_cull",false)!=reverse_cull:
+	if material==null or material.get_meta("capture_base",0)!=base.get_instance_id() or material.get_meta("capture_reverse_cull",false)!=reverse_cull or material.get_meta(&"capture_source_shader",0)!=base.shader.get_instance_id():
 		material=ShaderMaterial.new();material.shader=_capture_shader(base.shader,reverse_cull,ColorDomain.enabled())
+		material.set_meta(&"capture_source_shader",base.shader.get_instance_id())
+		material.set_meta(&"capture_uniform_values",{})
 		material.set_meta("capture_base",base.get_instance_id());material.set_meta("capture_reverse_cull",reverse_cull);pair.materials[key]=material
 	var shader_id: int=base.shader.get_instance_id()
 	if not _capture_uniform_cache.has(shader_id):
 		# Shader introspection can be empty until the backend compiles its first
 		# frame. Parse declared names so first-frame captures keep all overrides.
-		var names: Array=[]
+		var copied: Array[StringName] = []
+		var camera_uniforms: Array[StringName] = []
 		var regex:=RegEx.new();regex.compile("uniform\\s+\\w+\\s+([A-Za-z_][A-Za-z_0-9]*)")
-		for match_value in regex.search_all(base.shader.code):names.append({"name":match_value.get_string(1)})
-		_capture_uniform_cache[shader_id]=names
+		for match_value in regex.search_all(base.shader.code):
+			var uniform := StringName(match_value.get_string(1))
+			if uniform in [&"_SourceViewProjection", &"_GodotToSourceWorld", &"_SourceCameraObject",&"_GodotToSourceObject"]:
+				camera_uniforms.append(uniform)
+			else:
+				copied.append(uniform)
+		_capture_uniform_cache[shader_id]={"copied":copied,"camera":camera_uniforms}
 	if material.render_priority!=base.render_priority:material.render_priority=base.render_priority
 	# Camera-dependent formulas must see this local source capture, not the
 	# final board camera copied from the production material.
-	var uniforms: Array=_capture_uniform_cache[shader_id]
-	for uniform in uniforms:
-		match uniform.name:
+	var uniforms: Dictionary = _capture_uniform_cache[shader_id]
+	if _uniform_bindings != null:
+		_uniform_bindings.sync_uniforms(base,material,uniforms.copied,material.get_meta(&"capture_uniform_values"))
+	else:
+		for uniform in uniforms.copied:
+			_copy_uniform(material,uniform,base.get_shader_parameter(uniform))
+	for uniform in uniforms.camera:
+		match uniform:
 			"_SourceViewProjection":
-				_copy_uniform(material,uniform.name,camera.get_camera_projection()*Projection(camera.global_transform.affine_inverse()))
+				_copy_uniform(material,uniform,camera.get_camera_projection()*Projection(camera.global_transform.affine_inverse()))
 			"_GodotToSourceWorld":
 				# URP lighting remains in board world while the mesh is isolated.
 				var world:=Transform3D.IDENTITY
 				if base.shader.resource_path.contains("urp_simple_lit") and absf(mirror.global_basis.determinant())>EPSILON:
 					world=pair.source.global_transform*mirror.global_transform.affine_inverse()
-				_copy_uniform(material,uniform.name,world)
+				_copy_uniform(material,uniform,world)
 			"_SourceCameraObject":
 				var local_camera:=mirror.to_local(camera.global_position) if absf(mirror.global_basis.determinant())>EPSILON else Vector3.ZERO
-				_copy_uniform(material,uniform.name,local_camera)
+				_copy_uniform(material,uniform,local_camera)
 			"_GodotToSourceObject":
-				_copy_uniform(material,uniform.name,Transform3D.IDENTITY)
-			_:
-				_copy_uniform(material,uniform.name,base.get_shader_parameter(uniform.name))
+				_copy_uniform(material,uniform,Transform3D.IDENTITY)
 	return material
 
 func _bind_texture(material: Material, property: String, texture: Texture2D) -> void:
@@ -424,28 +497,71 @@ func sync(seconds: float) -> void:
 		if bool(pending.record.data.get("m_Enabled",true)) and owner_node.is_visible_in_tree():
 			_build_entry(pending.record,pending.owner_key,pending.source_key)
 			pending_offscreen.erase(pending)
+	var hidden_count := 0
 	for entry in entries:
 		if not is_instance_valid(entry.owner) or not is_instance_valid(entry.source):
-			for capture in entry.captures:
-				for kind in ["color","alpha"]:capture[kind].view.render_target_update_mode=SubViewport.UPDATE_DISABLED
-			for pass_state in entry.passes:pass_state.view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+			var geometry_cache: CaptureGeometry = entry.geometry
+			if not geometry_cache.watched.is_empty(): geometry_cache.clear()
+			_set_capture_updating(entry, false)
 			if is_instance_valid(entry.plane):entry.plane.visible=false
 			if is_instance_valid(entry.bloom_plane):entry.bloom_plane.visible=false
 			continue
 		var enabled: bool=bool(entry.data.get("m_Enabled",true)) and entry.owner.is_visible_in_tree()
 		var refresh: bool=enabled and (bool(entry.data.get("m_RealtimeRender",false)) or bool(entry.dirty) or entry.updates==0)
+		# Captured emitters can live outside the source subtree. Even while paused,
+		# newly spawned meshes must stay hidden from the board and keep their capture axes.
 		var geometry := _collect_geometry(entry)
-		for capture in entry.captures:
-			_sync_camera(entry,capture)
-			_sync_capture(entry,capture,geometry,refresh)
-		for pass_state in entry.passes:pass_state.view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if refresh else SubViewport.UPDATE_DISABLED
-		_update_parameters(entry)
+		if refresh:
+			_pose_cache.clear()
+			_sync_cameras(entry)
+			for capture in entry.captures:
+				_sync_capture(entry, capture, geometry)
+			if entry.pass_parameters_dirty and not entry.offscreen:
+				_update_pass_parameters(entry)
+				entry.pass_parameters_dirty = false
+			entry.updates += 1
+			entry.dirty = false
+		if bool(entry.data.get("m_HideRenderObject", false)):
+			for source in geometry:
+				if source.mesh == null: continue
+				var id: int = source.get_instance_id()
+				if not hidden.has(id):
+					hidden[id] = {"node":source, "layers":source.layers, "last_sync":-1}
+				var mask: Dictionary = hidden[id]
+				if mask.last_sync != sync_count:
+					mask.last_sync = sync_count
+					hidden_count += 1
+				if source.layers != 0: source.layers = 0
+		_set_capture_updating(entry, refresh)
+		# Output materials also receive live animation writes in the main scene.
+		if not entry.offscreen:
+			if is_instance_valid(entry.plane):
+				var plane: MeshInstance3D = entry.plane
+				var material: Material = plane.material_override if plane.material_override != null else plane.get_active_material(0)
+				_update_plane_parameters(material, entry, false)
+			if is_instance_valid(entry.bloom_plane):
+				_update_plane_parameters(entry.bloom_plane.material_override, entry, true)
 		if is_instance_valid(entry.plane) and entry.generated:entry.plane.visible=enabled
 		if is_instance_valid(entry.bloom_plane):entry.bloom_plane.visible=enabled and float(entry.data.get("m_BloomIntensity",0))!=0.0
-		if refresh:entry.updates+=1
-		entry.dirty=false
+	if hidden_count < hidden.size():
+		# A mesh may move between two capture owners during a single sync.
+		for id in hidden.keys():
+			var mask: Dictionary = hidden[id]
+			if mask.last_sync == sync_count: continue
+			if is_instance_valid(mask.node): mask.node.layers = mask.layers
+			hidden.erase(id)
 
-func _sync_camera(entry: Dictionary, capture: Dictionary) -> void:
+func _set_capture_updating(entry: Dictionary, updating: bool) -> void:
+	if entry.updating == updating: return
+	entry.updating = updating
+	var mode := SubViewport.UPDATE_ALWAYS if updating else SubViewport.UPDATE_DISABLED
+	for capture in entry.captures:
+		capture.color.view.render_target_update_mode = mode
+		capture.alpha.view.render_target_update_mode = mode
+	for pass_state in entry.passes:
+		pass_state.view.render_target_update_mode = mode
+
+func _sync_cameras(entry: Dictionary) -> void:
 	var d: Dictionary=entry.data
 	var world_scale: Vector3=_source_scale(entry.owner,bool(d.get("m_UniformWorldScale",false)))
 	var height:=absf(float(d.get("m_Height",1))*world_scale.y)
@@ -457,11 +573,16 @@ func _sync_camera(entry: Dictionary, capture: Dictionary) -> void:
 	if bool(entry.get("offscreen",false)):
 		camera_height=entry.offscreen_height
 		near_source=-float(d.get("AboveClip",1));far_source=float(d.get("BelowClip",1))
-	for kind in ["color","alpha"]:
-		var camera: Camera3D=capture[kind].camera
-		camera.size=maxf(EPSILON,camera_height); camera.near=0.01
-		camera.far=maxf(0.02,far_source-near_source+0.01)
-		camera.position=Vector3(0,0,-near_source+0.01)
+	var extent := maxf(EPSILON,camera_height)
+	var far_clip := maxf(0.02,far_source-near_source+0.01)
+	var offset := Vector3(0,0,-near_source+0.01)
+	for capture in entry.captures:
+		for kind in ["color","alpha"]:
+			var camera: Camera3D=capture[kind].camera
+			if not is_equal_approx(camera.size,extent): camera.size=extent
+			if not is_equal_approx(camera.near,0.01): camera.near=0.01
+			if not is_equal_approx(camera.far,far_clip): camera.far=far_clip
+			if camera.position!=offset: camera.position=offset
 
 func prepare_particle_axes(players: Dictionary) -> void:
 	# With a single established capture, use its final basis in the first
@@ -485,7 +606,7 @@ func _particle_capture_basis(entry: Dictionary) -> Basis:
 	var rotation := (projection.global_basis * capture_pose.basis).orthonormalized()
 	return Basis(rotation.x, rotation.z, rotation.y)
 
-func _captures_particle(source: Node, player: Node) -> bool:
+func _captures_particle(source: Node, player: Variant) -> bool:
 	if not is_instance_valid(player) or not is_instance_valid(player.source_node):
 		return false
 	return player.source_node == source or source.is_ancestor_of(player.source_node)
@@ -498,24 +619,21 @@ func _set_particle_axes(player: Node, basis: Basis) -> bool:
 	return true
 
 func _collect_geometry(entry: Dictionary) -> Array:
-	var result: Array = []
-	_collect_tree(entry.source, result)
+	var geometry: CaptureGeometry = entry.geometry
+	geometry.next_roots.clear()
+	geometry.next_roots.append(entry.source)
 	var basis := _particle_capture_basis(entry)
 	for record in state.get("particle_players", {}).values():
 		var player = record.get("node") if record is Dictionary else record
 		if not _captures_particle(entry.source, player):
 			continue
-		_collect_tree(player, result)
+		geometry.next_roots.append(player)
 		if _set_particle_axes(player, basis):
 			player.seek(player.elapsed_seconds)
-	return result.filter(func(mesh): return mesh != entry.plane and mesh != entry.bloom_plane)
+	return geometry.collect(entry.plane if is_instance_valid(entry.plane) else null,
+		entry.bloom_plane if is_instance_valid(entry.bloom_plane) else null)
 
-func _collect_tree(node: Node, result: Array) -> void:
-	if node is SubViewport or node.get_meta("r2t_generated",false):return
-	if node is MeshInstance3D and not result.has(node):result.append(node)
-	for child in node.get_children():_collect_tree(child,result)
-
-func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refresh: bool) -> void:
+func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array) -> void:
 	var seen: Dictionary={}
 	for source in geometry:
 		if source.mesh==null:continue
@@ -529,7 +647,11 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refr
 			capture.mirrors[id]=pair_entry
 		var visible: bool=source.is_visible_in_tree()
 		var pair_item: Dictionary=capture.mirrors[id]
-		var pose := _capture_transform(entry,source)
+		var pose := Transform3D.IDENTITY
+		if visible:
+			if not _pose_cache.has(id):
+				_pose_cache[id] = _capture_transform(entry,source)
+			pose = _pose_cache[id]
 		for kind in ["color","alpha"]:
 			var mirror: MeshInstance3D=pair_item[kind]
 			if mirror.visible!=visible:mirror.visible=visible
@@ -544,14 +666,10 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array, refr
 				var bound := _bind_capture_material(capture_material,pair_item,kind,surface,mirror,capture[kind].camera)
 				if mirror.get_surface_override_material(surface)!=bound:
 					mirror.set_surface_override_material(surface,bound)
-		if bool(entry.data.get("m_HideRenderObject",false)):
-			if not hidden.has(id):hidden[id]={"node":source,"layers":source.layers}
-			if source.layers!=0:source.layers=0 # Keep the animator and capture active.
 	for id in capture.mirrors.keys():
 		if not seen.has(id):
 			for kind in ["color","alpha"]:capture.mirrors[id][kind].queue_free()
 			capture.mirrors.erase(id)
-	for kind in ["color","alpha"]:capture[kind].view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if refresh else SubViewport.UPDATE_DISABLED
 
 func _frame_capture_material(source: Material, kind: String) -> Material:
 	# Keep the full instance ID and use one entry across normal and bloom passes.
@@ -575,18 +693,12 @@ func _frame_capture_material(source: Material, kind: String) -> Material:
 		entry[kind]=material
 	return entry[kind]
 
-func _update_parameters(entry: Dictionary) -> void:
-	if bool(entry.get("offscreen",false)):return # OffScreenRenderFX does not rewrite the output material.
+func _update_pass_parameters(entry: Dictionary) -> void:
 	var d: Dictionary=entry.data
 	if not entry.blur.is_empty():
 		entry.blur.material.set_shader_parameter("_BlurOffsets",Vector4.ONE*float(d.get("m_BlurAmount",0)))
 		entry.blur.material.set_shader_parameter("_MainTex_TexelSize",Vector4(1.0/entry.size.x,1.0/entry.size.y,0,0))
 		entry.blur.material.set_shader_parameter("_AlphaOnly",bool(d.get("m_BlurAlphaOnly",false)))
-	var plane: MeshInstance3D=entry.plane
-	if is_instance_valid(plane):
-		var material: Material=plane.material_override if plane.material_override!=null else plane.get_active_material(0)
-		_update_plane_parameters(material,entry,false)
-	if is_instance_valid(entry.bloom_plane):_update_plane_parameters(entry.bloom_plane.material_override,entry,true)
 	for i in range(entry.get("bloom_steps",[]).size()):
 		var material: ShaderMaterial=entry.bloom_steps[i].material
 		var offsets:=bloom_offsets(entry.bloom_size,float(d.get("m_BloomBlur",0)),i+1)
@@ -621,6 +733,10 @@ func set_source_property(component_key: String, property: String, value) -> bool
 	for entry in entries:
 		if str(entry.key)!=component_key and str(entry.key).get_slice(":",1)!=component_key:continue
 		if not entry.data.has(property):return false
+		# A source write requests a fresh capture even when it repeats a value.
+		# Only these settings feed the private blur and bloom pass materials.
+		if property in PASS_PARAMETERS and entry.data[property] != value:
+			entry.pass_parameters_dirty = true
 		entry.data[property]=value; entry.dirty=true
 		if property=="m_BlurAmount" and entry.blur.is_empty() and float(value)>0:
 			entry.blur=_pass(entry,entry.size,BLUR,entry.main_capture.combined,"SourceBlurDynamic")
@@ -633,10 +749,9 @@ func dispose() -> void:
 	_last_audit=get_audit(); disposed=true
 	# Disable before queue_free: no later GPU frame or callback may revive an old scope.
 	for entry in entries:
+		entry.geometry.clear()
 		if bool(entry.get("offscreen",false)) and is_instance_valid(entry.plane):entry.plane.visible=entry.original_plane_visible
-		for capture in entry.captures:
-			for kind in ["color","alpha"]:capture[kind].view.render_target_update_mode=SubViewport.UPDATE_DISABLED
-		for pass_state in entry.passes:pass_state.view.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		_set_capture_updating(entry, false)
 		if is_instance_valid(entry.bloom_plane):entry.bloom_plane.visible=false; entry.bloom_plane.queue_free()
 		if entry.generated and is_instance_valid(entry.plane):
 			entry.plane.visible=false; entry.plane.queue_free()

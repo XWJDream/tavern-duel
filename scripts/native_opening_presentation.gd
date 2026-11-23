@@ -19,9 +19,10 @@ const PREFIX="cab-69c88b234dfa427e02d1fcee9337ae34:"
 const OPENING_PHASES=["intro","deal","mulligan","replace","coin","gather"]
 const WELD_LINE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-2139291312852994735"
 const MULLIGAN_REPLACE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-3574521398674857064"
-enum Preparation { ASSETS, VIEWPORTS, WELD, HERO_LABELS, INTERFACE, READY }
+enum Preparation { ASSETS, VIEWPORTS, TOOLTIP_VIEWPORT, WELD, HERO_LABELS, VERSUS, BANNER, INTERFACE, READY }
 var preparation:=Preparation.ASSETS
 var disposed:=false
+var standby := false
 var game
 var assets
 var layout:Dictionary={}
@@ -40,14 +41,17 @@ var tooltip_viewport:SubViewport
 var tooltip_world:Node3D
 var tooltip_camera:Camera3D
 var tooltip_sprite:Sprite2D
-var tooltip_background_copy:BackBufferCopy
 var tooltip_transmission:Node
+var _tooltip_requested := false
+var _tooltip_dirty := false
 var ui:Dictionary={}
 var cards:Dictionary={}
 var particles:Array=[]
 var _deal_particle_cursor:=0
 var _deal_particle_rng:=RandomNumberGenerator.new()
 var _prepared_deal_particles:Dictionary={}
+var _deal_particles_ready := false
+var _preview_cloud_meshes: Array[MeshInstance3D] = []
 var _generated_mirror_shader_step := 0
 var phase:=""
 var match_time:=0.0
@@ -88,18 +92,36 @@ func prepare_step()->bool:
  match preparation:
   Preparation.ASSETS:_setup_assets()
   Preparation.VIEWPORTS:_setup_world()
+  Preparation.TOOLTIP_VIEWPORT:_setup_tooltip_pass()
   Preparation.WELD:
    weld=preload("res://scripts/source_opening_weld.gd").new();add_child(weld);weld.setup(game,assets,world);weld.play_source_audio=game.sound_enabled
   Preparation.HERO_LABELS:
-   hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world);hero_labels.fade_out_start=.6+intro_extension
+   hero_labels=preload("res://scripts/source_opening_hero_labels.gd").new();add_child(hero_labels);hero_labels.setup(game,assets,world,not standby);hero_labels.fade_out_start=.6+intro_extension
+  Preparation.VERSUS:
+   ui.vs=assets.instantiate_opening(roots.versus,world,mobile);ui.vs.root.position=anchor("VS_Position")
+  Preparation.BANNER:
+   ui.banner=assets.instantiate_opening(roots.mulliganChooseBannerPrefab,world,mobile);ui.banner.root.position=anchor("ChoiceBanner")
   Preparation.INTERFACE:_setup_interface()
   Preparation.READY:return true
  preparation = (preparation + 1) as Preparation
- return preparation==Preparation.READY
+ # This call did work. Let the caller start the next subsystem on another tick.
+ return false
 
 func _setup_assets():
  intro_audio=IntroAudio.new();add_child(intro_audio);intro_audio.setup(game);intro_audio.muted=not game.sound_enabled
  starting_taunts=preload("res://scripts/source_opening_starting_taunts.gd").new();add_child(starting_taunts);starting_taunts.setup(game);starting_taunts.muted=not game.sound_enabled
+ # Opening meshes, texture decoding and source tables belong to the match
+ # renderer. Each presentation still instantiates its own actors and materials.
+ if game.has_meta(&"opening_source_library"):
+  var library: Dictionary = game.get_meta(&"opening_source_library")
+  assets=library.assets
+  roots=assets.manifest.root_labels
+  layout=library.layout
+  audio_bindings=library.audio
+  highlight_source=library.highlights
+  highlight_materials=library.materials
+  camera_config=library.camera
+  return
  assets=Assets.new();assets.setup(game.native_card_renderer)
  roots=assets.manifest.root_labels
  layout=JSON.parse_string(FileAccess.get_file_as_string("res://assets/original_opening/layout.json"))
@@ -108,6 +130,7 @@ func _setup_assets():
  for profile in source.profiles:highlight_source[profile.label]=profile
  highlight_materials=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/opening_highlight_materials.json"))
  camera_config=JSON.parse_string(FileAccess.get_file_as_string("res://original_board/references/minimum_scene_config.json"))
+ game.set_meta(&"opening_source_library",{"assets":assets,"layout":layout,"audio":audio_bindings,"highlights":highlight_source,"materials":highlight_materials,"camera":camera_config})
 
 func _setup_world():
  viewport=SubViewport.new();preload("res://scripts/legacy_color_domain.gd").configure(viewport);viewport.name="OriginalOpeningViewport";viewport.own_world_3d=true;viewport.transparent_bg=true;viewport.msaa_3d=Viewport.MSAA_2X;add_child(viewport)
@@ -121,12 +144,9 @@ func _setup_world():
  transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(viewport,world)
  background_copy=BackBufferCopy.new();background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;background_copy.z_index=4;game.world_canvas.add_child(background_copy)
  sprite=Sprite2D.new();sprite.name="OriginalOpeningPresentation";sprite.texture=transmission.get_color_texture();sprite.z_index=4;sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(sprite)
- _setup_tooltip_pass()
  set_active(false)
 
 func _setup_interface():
- ui.vs=assets.instantiate_opening(roots.versus,world,mobile);ui.vs.root.position=anchor("VS_Position")
- ui.banner=assets.instantiate_opening(roots.mulliganChooseBannerPrefab,world,mobile);ui.banner.root.position=anchor("ChoiceBanner")
  ui.confirm=assets.instantiate_opening(roots.confirm,world,mobile)
  button_original_position=ui.confirm.nodes[PREFIX+"-8031207015573253587"].position
  for state in ui.values():state.root.visible=false
@@ -142,6 +162,7 @@ func prepare_card_step()->bool:
  return true
 
 func prepare_deal_particle_step()->bool:
+ if _deal_particles_ready:return true
  # Cards consume cosmetic randomness while loading. Preview the same emitter
  # seeds once they are ready, and consume the real draws only when dealing.
  if _deal_particle_cursor==0:
@@ -160,6 +181,7 @@ func prepare_deal_particle_step()->bool:
   if bool(system.get("SubModule",{}).get("enabled",false)) or bool(system.get("CollisionModule",{}).get("enabled",false)):continue
   _prepared_deal_particles[spec.system.key]=_create_particle(spec,particle_seed,true)
   return false
+ _deal_particles_ready=true
  return true
 
 func prepare_generated_mirror_shader_step() -> bool:
@@ -202,20 +224,32 @@ func _setup_tooltip_pass():
  tooltip_viewport.add_child(tooltip_world)
  tooltip_transmission=preload("res://scripts/native_combat_transmission.gd").new()
  add_child(tooltip_transmission);tooltip_transmission.setup(tooltip_viewport,tooltip_world)
- tooltip_background_copy=BackBufferCopy.new()
- tooltip_background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT
- tooltip_background_copy.z_index=6;game.world_canvas.add_child(tooltip_background_copy)
  tooltip_sprite=Sprite2D.new();tooltip_sprite.name="OriginalOpeningTooltipPresentation"
  tooltip_sprite.texture=tooltip_transmission.get_color_texture();tooltip_sprite.z_index=6
- tooltip_sprite.material=tooltip_transmission.make_composite_material()
- tooltip_sprite.modulate=Color(1,1,1,2);game.world_canvas.add_child(tooltip_sprite)
+ tooltip_sprite.region_enabled=true
+ var overlay := ShaderMaterial.new()
+ overlay.shader=preload("res://shaders/opening_selection_overlay.gdshader")
+ overlay.set_shader_parameter("transmission_texture",tooltip_transmission.get_texture())
+ overlay.set_shader_parameter("bounded_color_texture",tooltip_sprite.texture)
+ overlay.set_shader_parameter("legacy_bounded_world",preload("res://scripts/legacy_color_domain.gd").enabled())
+ tooltip_sprite.material=overlay
+ tooltip_sprite.hide()
+ game.world_canvas.add_child(tooltip_sprite)
+ _set_tooltip_capture_mode(SubViewport.UPDATE_DISABLED)
 
 func _sync_tooltip_camera():
- tooltip_viewport.size=viewport.size
+ if tooltip_viewport.size!=viewport.size:
+  tooltip_viewport.size=viewport.size
+  _tooltip_dirty=true
  tooltip_sprite.position=sprite.position;tooltip_sprite.scale=sprite.scale
  for property in ["projection","keep_aspect","fov","size","frustum_offset","near","far","h_offset","v_offset"]:
-  tooltip_camera.set(property,camera.get(property))
- tooltip_camera.global_transform=camera.global_transform
+  var value=camera.get(property)
+  if tooltip_camera.get(property)!=value:
+   tooltip_camera.set(property,value)
+   _tooltip_dirty=true
+ if not tooltip_camera.global_transform.is_equal_approx(camera.global_transform):
+  tooltip_camera.global_transform=camera.global_transform
+  _tooltip_dirty=true
 
 static func array_vector(value:Array)->Vector3:return Vector3(value[0],value[1],value[2])
 func anchor(key:String)->Vector3:return array_vector(layout[key]["phone" if mobile else "desktop"].position)
@@ -252,8 +286,15 @@ func _process(_delta:float):
  if is_instance_valid(game.flow.visuals.source_coin):game.flow.visuals.source_coin.sync_composite()
  if is_instance_valid(game.native_transmission):game.native_transmission.sync()
  transmission.sync()
- if tooltip_sprite.visible:
-  _sync_tooltip_camera();tooltip_transmission.sync()
+ if _tooltip_requested:
+  _sync_tooltip_camera()
+  if _tooltip_dirty:
+   tooltip_transmission.sync()
+   _fit_tooltip_sprite()
+   _set_tooltip_capture_mode(SubViewport.UPDATE_ONCE)
+   _tooltip_dirty=false
+   if not tooltip_sprite.visible and not RenderingServer.frame_post_draw.is_connected(_show_captured_tooltip):
+    RenderingServer.frame_post_draw.connect(_show_captured_tooltip,CONNECT_ONE_SHOT)
  last_late_composite_frame=Engine.get_process_frames()
 func _exit_tree():dispose()
 func dispose():
@@ -271,7 +312,6 @@ func dispose():
  if is_instance_valid(sprite):sprite.texture=null;sprite.queue_free()
  if is_instance_valid(background_copy):background_copy.queue_free()
  if is_instance_valid(tooltip_sprite):tooltip_sprite.texture=null;tooltip_sprite.queue_free()
- if is_instance_valid(tooltip_background_copy):tooltip_background_copy.queue_free()
 func set_active(value:bool):
  if sprite.visible!=value:
   set_process(value)
@@ -279,7 +319,7 @@ func set_active(value:bool):
   var mode:=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
   viewport.render_target_update_mode=mode
   transmission.transmission_view.render_target_update_mode=mode
- if not value:_set_tooltip_active(false)
+ if not value and is_instance_valid(tooltip_sprite):_set_tooltip_active(false)
 
 func set_startup_preview(active: bool) -> void:
  # Draw the prepared opening geometry behind the splash without advancing
@@ -296,16 +336,75 @@ func set_startup_preview(active: bool) -> void:
   var card: Dictionary=cards[index]
   card.root.position=row_position(index) if active else Vector3.ZERO
   card.root.visible=active
+ # Draw the prepared cloud material through the same opening and transmission
+ # viewports once. Restore its dormant owner before the intro becomes visible.
+ for cloud in _prepared_deal_particles.values():
+  if not is_instance_valid(cloud.mesh_instance):continue
+  if active:
+   if cloud.get_parent()!=world:cloud.reparent(world,false)
+   cloud.show()
+   # The initial hidden banner also hid its mesh at time zero. Both
+   # mirrors need a visible surface to exercise the actual draw pipeline.
+   var mesh: MeshInstance3D = cloud.mesh_instance
+   if not mesh.visible and cloud.source_renderer.get("m_Enabled",true) and cloud.source_node.is_visible_in_tree():
+    _preview_cloud_meshes.append(mesh)
+    mesh.show()
+  else:
+   cloud.hide()
+   if cloud.get_parent()!=self:cloud.reparent(self,false)
+ if not active:
+  for mesh in _preview_cloud_meshes:
+   if is_instance_valid(mesh):mesh.hide()
+  _preview_cloud_meshes.clear()
  weld.set_startup_preview(active)
  if active: transmission.sync()
  else: set_active(false)
 
 func _set_tooltip_active(value:bool):
- if tooltip_sprite.visible==value:return
- tooltip_sprite.visible=value;tooltip_background_copy.visible=value
- var mode:=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
- tooltip_viewport.render_target_update_mode=mode
+ if _tooltip_requested==value:return
+ _tooltip_requested=value
+ _tooltip_dirty=value
+ if value:return
+ if RenderingServer.frame_post_draw.is_connected(_show_captured_tooltip):
+  RenderingServer.frame_post_draw.disconnect(_show_captured_tooltip)
+ tooltip_sprite.hide()
+ _set_tooltip_capture_mode(SubViewport.UPDATE_DISABLED)
+
+func _set_tooltip_capture_mode(mode:SubViewport.UpdateMode):
+ var radiance=tooltip_transmission.radiance_capture
+ if is_instance_valid(radiance):
+  radiance.transmission_view.render_target_update_mode=mode
+ else:
+  tooltip_viewport.render_target_update_mode=mode
  tooltip_transmission.transmission_view.render_target_update_mode=mode
+
+func _show_captured_tooltip():
+ if _tooltip_requested and not _tooltip_dirty and not disposed:tooltip_sprite.show()
+
+func _fit_tooltip_sprite():
+ # Only cover the meshes and glyphs of selected cards on the canvas. Keep
+ # coordinates in capture pixels so resizing and the source camera agree.
+ var full:=Rect2(Vector2.ZERO,Vector2(tooltip_viewport.size))
+ var pixels:=Rect2()
+ var have_point:=false
+ for mesh in tooltip_transmission.geometry_from_latest_sync(tooltip_world):
+  if not mesh.is_visible_in_tree():continue
+  var box:AABB=mesh.get_aabb()
+  if not box.has_surface():continue
+  for corner in 8:
+   var point:Vector3=mesh.global_transform*box.get_endpoint(corner)
+   if tooltip_camera.is_position_behind(point):
+    tooltip_sprite.region_rect=full
+    tooltip_sprite.offset=Vector2.ZERO
+    return
+   var pixel:=tooltip_camera.unproject_position(point)
+   pixels=pixels.expand(pixel) if have_point else Rect2(pixel,Vector2.ZERO)
+   have_point=true
+ var region:=pixels.grow(2.0).intersection(full) if have_point else full
+ # Use whole texels so the cropped sprite samples the original pixel grid.
+ region=Rect2(region.position.floor(),region.end.ceil()-region.position.floor())
+ tooltip_sprite.region_rect=region
+ tooltip_sprite.offset=region.get_center()-full.get_center()
 
 func _source_card(key:String)->Dictionary:
  var actor:Dictionary=game.native_card_renderer.clone_world_hand(key)
@@ -388,8 +487,14 @@ func advance(delta:float):
  ui.banner.root.visible=phase in ["deal","mulligan"]
  ui.confirm.root.visible=(phase=="mulligan" and button_birth_age>=0) or (phase=="replace" and t<1.5)
  _button_sample(t-button_birth_age if phase=="mulligan" else t)
+ var added_hidden_card := false
  for i in game.flow.first_hand_count:
-  if not cards.has(i):cards[i]=_source_card(game.flow.opening_hand[i])
+  if not cards.has(i):
+   # Deal reveals the cards only after the intro. Create them in original hand
+   # order across the invisible interval when a new hand hasn't been prepared.
+   if phase=="intro" and added_hidden_card and t<1.0:break
+   cards[i]=_source_card(game.flow.opening_hand[i])
+   added_hidden_card=true
   var card:Dictionary=cards[i]
   var pose:Dictionary=_card_pose(i,t)
   var wanted:String=pose.get("key",game.flow.opening_hand[i])
@@ -402,6 +507,8 @@ func advance(delta:float):
    card.highlight.material_override=card.highlights.get(state_id)
    if card.highlight.material_override!=null:card.highlight.material_override.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
   _selection(i,card)
+ if phase=="intro" and OS.has_feature("android") and not added_hidden_card and not _deal_particles_ready and not shake_started:
+  prepare_deal_particle_step()
  _set_tooltip_active(phase=="mulligan" and not game.flow.selected.is_empty())
  _audio_tick(t)
  for row in particles:
@@ -471,7 +578,9 @@ func _create_particle(source:Dictionary,particle_seed:int,dormant:bool)->Node3D:
  player.visible=not dormant
  var spec:=source.duplicate()
  spec.autoplay=true
- spec.prepare_simulation_only=dormant
+ # Keep the authored cloud mesh hidden outside the draw world until the deal.
+ # Its birth texture and material can already be prepared with the preview seed.
+ spec.prepare_simulation_only=dormant and not (player.gpu_fireworks and source.system.key in player.TrailRenderer.OPENING_MOTES)
  spec.source_scope_root=world
  spec.compatibility_basis=world.global_basis
  player.setup(spec,assets,world,particle_seed)
@@ -500,15 +609,23 @@ func _selection_nodes(index:int)->Dictionary:
   ui[id]={"x":assets.instantiate_opening(roots.mulliganXlabelPrefab,tooltip_world,mobile),"text":assets.instantiate_opening(roots.mulliganReplaceLabelPrefab,tooltip_world,mobile)}
   ui[id].x.root.hide()
   ui[id].text.root.hide()
+  if mobile:ui[id].text.root.scale=Vector3.ONE*.9
  return ui[id]
 func _selection(index:int,card:Dictionary):
  var row:=_selection_nodes(index)
  var selected=phase=="mulligan" and game.flow.selected.has(index)
- row.x.root.visible=selected;row.text.root.visible=selected
- if not selected:return
- row.x.root.position=card.pose.position;row.x.root.basis=Rotation.source_basis(card.pose.rotation).scaled(Vector3.ONE*(1.700000047683716 if mobile else 1.91))
- row.text.root.position=card.pose.position+Vector3(0,.1,-1.1 if mobile else -float(layout.StartingHandZone.desktop.bounds_size[2])/2.6)
- if mobile:row.text.root.scale=Vector3.ONE*.9
+ if selected:
+  var basis:=Rotation.source_basis(card.pose.rotation).scaled(Vector3.ONE*(1.700000047683716 if mobile else 1.91))
+  var mark:=Transform3D(basis,card.pose.position)
+  var caption:Vector3=card.pose.position+Vector3(0,.1,-1.1 if mobile else -float(layout.StartingHandZone.desktop.bounds_size[2])/2.6)
+  if row.x.root.transform!=mark or row.text.root.position!=caption:
+   row.x.root.transform=mark
+   row.text.root.position=caption
+   _tooltip_dirty=true
+ if row.x.root.visible!=selected:
+  row.x.root.visible=selected
+  row.text.root.visible=selected
+  _tooltip_dirty=true
 
 func _choices_position(index:int,age:float)->Vector3:
  var target:Vector3=row_position(index)

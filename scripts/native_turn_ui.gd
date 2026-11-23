@@ -203,8 +203,9 @@ func attach_source_scene(parent:Node3D,source_pose:Transform3D)->bool:
  if dynamic_instance.is_empty() or not is_instance_valid(parent):return false
  var root:Node3D=dynamic_instance.reflection_root
  if root.get_parent()!=parent:root.reparent(parent,false)
- root.transform=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK),Vector3.ZERO)
- dynamic_instance.source_root.transform=source_pose
+ var reflection:=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK),Vector3.ZERO)
+ if root.transform!=reflection:root.transform=reflection
+ if dynamic_instance.source_root.transform!=source_pose:dynamic_instance.source_root.transform=source_pose
  _sync_dynamic_viewport_attachment()
  return true
 

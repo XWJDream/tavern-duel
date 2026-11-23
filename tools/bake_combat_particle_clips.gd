@@ -9,6 +9,8 @@ const DeathParticle = preload("res://scripts/native_death_particles.gd")
 const StatusParticle = preload("res://scripts/native_status_particles.gd")
 const BoardProjection = preload("res://scripts/source_board_projection.gd")
 const REFLECTION := BoardProjection.REFLECTION
+const ARCHER := "cab-e988daf8172a43d0c6716d70aa00e51e:"
+const ARCHER_SPARKS := ARCHER + "3153830384159502856"
 const FPS := 60
 const OUTPUT := "res://resources/animations/combat_particle_clips.res"
 const HELLFIRE := "cab-8e3755b5c7f289df2f238a71420d2eae:"
@@ -114,6 +116,13 @@ func bake() -> void:
 	combat.setup()
 	record_prefab(tracks, combat, Particle, HELLFIRE + "8336597855351940561", [HELLFIRE + "-5905005998051154479"], 1)
 	record_prefab(tracks, combat, Particle, HELLFIRE + "1227651292837926997", [HELLFIRE + "9077948716024092757"], 1)
+	# Both spark emitters and their collision plane have fixed relative poses
+	# under the impact's BlastRoot. The moving missile keeps its live solver.
+	var archer := preload("res://scripts/native_source_manifest.gd").load_manifest("res://assets/original_combat_v32/archer/manifest.json")
+	combat.objects = combat.objects.duplicate()
+	combat.objects.merge(archer.objects, true)
+	combat._prepare_render_order()
+	record_prefab(tracks, combat, Particle, ARCHER + "-8397184237054250488", [ARCHER + "6856123130566619656", ARCHER_SPARKS], 3)
 	var death := DeathAssets.new()
 	death.setup()
 	record_prefab(tracks, death, DeathParticle, death.manifest.root_labels.minion_death, [
@@ -171,7 +180,8 @@ func record_clip(assets, script: GDScript, spec: Dictionary, projection: Node3D,
 
 func make_track(solver: Node3D, source_object: String) -> Track:
 	assert(not bool(solver.raw.looping) and int(solver.raw.moveWithTransform) == 0)
-	assert(not bool(solver.raw.CollisionModule.enabled) and float(solver.source_renderer.m_MinParticleSize) == 0.0)
+	assert(not bool(solver.raw.CollisionModule.enabled) or (source_object == ARCHER_SPARKS and solver.collision_planes.size() == 1))
+	assert(float(solver.source_renderer.m_MinParticleSize) == 0.0)
 	solver.capture_camera_right = Vector3.RIGHT
 	solver.capture_camera_up = Vector3.UP
 	var track := Track.new()

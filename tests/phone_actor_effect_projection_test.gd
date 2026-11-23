@@ -55,6 +55,20 @@ func run():
  effect.motion={"source_start":point,"source_end":destination,"start":Vector2.ZERO,"end":Vector2.ONE,"begin":0.0,"flight":1.0,"ease":0,"center":.5,"center_height":0.0,"right":0.0,"left":0.0,"distance_scale":8.0,"height":0.0,"joint":"","orient":false}
  combat._project(effect);assert(actor.global_position.is_equal_approx(SourceProjection.source_to_render(point)))
  effect.age=1.0;combat._project(effect);assert(actor.global_position.is_equal_approx(SourceProjection.source_to_render(destination)))
+ var motion:Dictionary=effect.motion
+ motion.center_height=2.0;motion.right=1.5;motion.side_choice=true
+ var delta:=Vector3(2,0,3)
+ var expected_mid:Vector3=point+delta*0.5+(Vector3.UP*2.0+delta.cross(Vector3.UP).normalized()*1.5)*delta.length()/8.0
+ assert(Combat._missile_midpoint(motion,point,destination).is_equal_approx(expected_mid))
+ assert(Combat._missile_midpoint({},point,point).is_equal_approx(point+Vector3.UP*2.0))
+ motion.source_midpoint=expected_mid
+ var joint:=Node3D.new();actor.add_child(joint)
+ effect.state.paths["Root/TargetJoint01"]=joint
+ motion.joint="TargetJoint";effect.age=sqrt(0.5) # Ease 0 squares the elapsed fraction.
+ combat._project(effect)
+ assert(joint.global_position.is_equal_approx(SourceProjection.source_to_render(expected_mid)))
+ assert(motion.bound_joint_path=="Root/TargetJoint01")
+ joint.free();assert(Combat._missile_joint(effect.state.paths,motion)==null)
  effect.erase("motion");effect.source_anchor={};effect.context={"target":{"source_world_position":point}}
  combat._project(effect);assert(not container.visible) # Unresolved location never silently falls back to target.
  var player=Player.new();owner.add_child(player);player.game=owner

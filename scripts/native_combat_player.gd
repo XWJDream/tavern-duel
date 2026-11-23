@@ -3,7 +3,6 @@ extends Node
 ## Scene registration and the Unity native solver are explicit compatibility layers.
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Assets = preload("res://scripts/native_combat_assets.gd")
-const Curves = preload("res://scripts/native_summon_curves.gd")
 const READY_SECONDS = 0.5333333611488342
 const FINISH_SECONDS = 0.5333333611488342
 const FINISH_CALLBACK = 0.5166666507720947
@@ -24,6 +23,8 @@ var effect_player: Node
 
 func setup(owner_game: Node):
 	game=owner_game;assets.setup(game.native_card_renderer);visual_rng.seed=320837
+	for clip in ["AllyInPlay_ReadyAttack", "AllyInPlay_FinishAttack", "AllyAttack_IMPACT_Hit"]:
+		if assets.clips.has(clip): assets.clip_tracks(clip)
 	for object in assets.objects.values():
 		if object.get("class_name","")=="AttackSpellController":controller=object.data;break
 	if ResourceLoader.exists("res://scripts/native_combat_effects.gd"):
@@ -76,10 +77,10 @@ func _clear_pose(unit: Dictionary):
 
 func _pose(unit: Dictionary,clip_name: String,time: float):
 	if not assets.clips.has(clip_name):return
-	var data: Dictionary=assets.clips[clip_name].data
-	unit.native_combat_position=Curves.vector_curve(data.m_PositionCurves[0].curve,time) if not data.m_PositionCurves.is_empty() else Vector3.ZERO
-	unit.native_combat_rotation=Curves.quaternion_curve(data.m_RotationCurves[0].curve,time) if not data.m_RotationCurves.is_empty() else Quaternion.IDENTITY
-	unit.native_combat_scale=Curves.vector_curve(data.m_ScaleCurves[0].curve,time,Vector3.ONE) if not data.m_ScaleCurves.is_empty() else Vector3.ONE
+	var data := assets.clip_tracks(clip_name)
+	unit.native_combat_position=data.m_PositionCurves[0].sampler.vector(time) if not data.m_PositionCurves.is_empty() else Vector3.ZERO
+	unit.native_combat_rotation=data.m_RotationCurves[0].sampler.rotation(time) if not data.m_RotationCurves.is_empty() else Quaternion.IDENTITY
+	unit.native_combat_scale=data.m_ScaleCurves[0].sampler.vector(time,Vector3.ONE) if not data.m_ScaleCurves.is_empty() else Vector3.ONE
 	unit.scale=1.0;unit.lift=0.0
 
 func _contact_position(unit: Dictionary,target: Dictionary,entry: Dictionary) -> Vector2:
@@ -88,9 +89,8 @@ func _contact_position(unit: Dictionary,target: Dictionary,entry: Dictionary) ->
 	if game.headless or not is_instance_valid(game.spatial_scene):
 		entry.compatibility.append("Headless contact registration has no rendered bounds; controller zero-offset branch")
 		return target.pos
-	game.spatial_scene.sync_from_game()
-	if not game.spatial_scene.pieces.has(unit.id):return target.pos
-	var actor: Dictionary=game.spatial_scene.pieces[unit.id].actor
+	var actor: Dictionary = game.spatial_scene.actor_for_attack_bounds(int(unit.id))
+	if actor.is_empty():return target.pos
 	var bounds:=AABB();var first:=true
 	for mesh in actor.renderers.values():
 		if not is_instance_valid(mesh) or mesh.mesh==null:continue

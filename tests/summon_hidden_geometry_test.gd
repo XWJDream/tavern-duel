@@ -33,6 +33,31 @@ func sample(a,b,t:float,label:String):
   Solver.skip_hidden_geometry=solver==b
   solver.seek(t)
  compare(a,b,label)
+func check_deferred_mesh_births(assets, parent: Node3D):
+ var record: Dictionary = assets.objects[Solver.NATIVE_SYSTEMS[3]]
+ var renderer: Dictionary = assets.component(record.refs[".m_GameObject"], "ParticleSystemRenderer").duplicate(true)
+ renderer.data.m_Enabled = false
+ var node := Node3D.new()
+ parent.add_child(node)
+ var spec := {"system": record, "renderer": renderer, "node": node}
+ var original := Solver.new()
+ var lazy := Solver.new()
+ original.setup(spec, assets, parent, 1247)
+ lazy.setup(spec, assets, parent, 1247)
+ original._defer_mesh_births = false
+ lazy._defer_mesh_births = true
+ for i in 64:
+  var frame := Transform3D(Basis(Vector3.UP, i * 0.02), Vector3(i * 0.1, 0, 0))
+  for solver in [original, lazy]: solver._spawn_particle(i * 0.001, frame, Vector3.ONE)
+ require(lazy._has_deferred_births and lazy.particles[-1].has("birth_rng"), "disabled mesh deferred its births")
+ require(original.rng.state == lazy.rng.state, "disabled mesh consumed the original random sequence")
+ lazy._restore_deferred_births()
+ require(var_to_bytes(lazy.particles) == var_to_bytes(original.particles), "restored mesh particles match all original attributes")
+ require(original.rng.state == lazy.rng.state, "restoring mesh visibility preserved the following birth")
+ original.free()
+ lazy.free()
+ node.free()
+
 func run():
  var saved_flag=Solver.skip_hidden_geometry
  var saved_resident=Resident.enabled
@@ -40,6 +65,7 @@ func run():
  Resident.enabled=false;Compute.enabled=false
  var assets=Assets.new();assets.setup()
  var parent=Node3D.new();root.add_child(parent)
+ check_deferred_mesh_births(assets,parent)
  var source_count:=0
  for key in assets.objects:
   var record=assets.objects[key]

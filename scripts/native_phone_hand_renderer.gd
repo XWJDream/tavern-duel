@@ -60,6 +60,11 @@ func _build_piece(key:String,kind:String,template:Array)->Dictionary:
  var root_object=actor.root.get_node_or_null("RootObject")
  if root_object!=null:root_object.transform=Transform3D.IDENTITY
  var piece={"root":card_root,"actor":actor,"key":key,"kind":kind,"highlight":null,"template":template}
+ piece.mesh_count = actor.renderers.size()
+ piece.vertex_count = 0
+ for instance in actor.renderers.values():
+  for surface in instance.mesh.get_surface_count():
+   piece.vertex_count += instance.mesh.surface_get_array_len(surface)
  var profile:Dictionary=renderer.profiles[kind]
  for spec in profile.renderers:
   if not spec.get("readyHighlight",false):continue
@@ -125,7 +130,7 @@ func _card_template(key: String) -> Array:
  if source.is_empty():return []
  return [source.viewport.get_instance_id(), source.cost]
 
-func _remap_slots() -> PackedFloat64Array:
+func _remap_slots() -> void:
  var count: int = game.cards.size()
  var changed := pieces.size() != count
  if not changed:
@@ -134,37 +139,36 @@ func _remap_slots() -> PackedFloat64Array:
    if pieces[i].get("identity", -1) != card.get("source_presentation_id", -1) or pieces[i].get("key", "") != card.key:
     changed = true
     break
- if not changed:return PackedFloat64Array()
+ if not changed:return
 
  var by_identity := {}
  for piece in pieces:
   var identity: int = piece.get("identity", -1)
   if identity >= 0:by_identity[identity] = piece
- if by_identity.is_empty():return PackedFloat64Array()
+ if by_identity.is_empty():return
 
  var next_slots: Array[Dictionary] = []
  var claimed := {}
- var seeds := PackedFloat64Array()
  for i in count:
   var card: Dictionary = game.cards[i]
   var previous: Dictionary = pieces[i] if i < pieces.size() else {}
   var keeps_slot: bool = previous.get("key", "") == card.key
-  var piece: Dictionary = by_identity.get(card.get("source_presentation_id", -1), {})
+  var identity: int = card.get("source_presentation_id", -1)
+  var piece: Dictionary = by_identity.get(identity, {})
   var template: Array = previous.template if keeps_slot else _card_template(card.key)
   if piece.get("key", "") != card.key or piece.get("template", []) != template:
-   piece = previous if keeps_slot else {}
+   # A new copy must not claim an identified card that is moving to another slot.
+   piece = previous if keeps_slot and (identity < 0 or previous.get("identity",-1) < 0) else {}
   if not piece.is_empty():
    var node_id: int = piece.root.get_instance_id()
    # Conflicting or incomplete identities use the existing slot rebuild path.
-   if claimed.has(node_id):return PackedFloat64Array()
+   if claimed.has(node_id):return
    claimed[node_id] = true
   next_slots.append(piece)
-  seeds.append(float(previous.seed) if keeps_slot else -1.0)
 
  for piece in pieces:
   if not piece.is_empty() and not claimed.has(piece.root.get_instance_id()):piece.root.queue_free()
  pieces = next_slots
- return seeds
 
 func sync():
  var preparing: bool = game.cards.is_empty() and game.flow.get("phase") == "gather"
@@ -177,9 +181,10 @@ func sync():
   _prepare_opening_piece()
  # One reflection snapshot per synchronous hand update; never retained across frames.
  var highlight_uniforms:Dictionary={}
+ var target_options:Dictionary={}
  blockers.clear();audit={"cards":0,"meshes":0,"vertices":0,"backend":"source geometry and glyphs; Godot material translations"}
  _sync_battlecry_preview()
- var seeds := _remap_slots()
+ _remap_slots()
  while pieces.size()>game.cards.size():
   var removed=pieces.pop_back()
   if removed.has("root"):removed.root.queue_free()
@@ -195,23 +200,22 @@ func sync():
    if piece.is_empty():blockers.append("Source hand clone unavailable: "+str(card.key));continue
    if i<pieces.size():pieces[i]=piece
    else:pieces.append(piece)
-  elif not seeds.is_empty():
-   # Use the same slot seed and advance the RNG in the same order as rebuilding.
-   piece.seed=seeds[i] if seeds[i]>=0.0 else selector.seed_rng.randf()
+  elif piece.get("identity",-1)!=card.get("source_presentation_id",-1):
+   piece.seed=selector.seed_rng.randf()
   piece.identity=card.get("source_presentation_id",-1)
-  piece.root.visible=false
   var pose:Dictionary=card.get("source_phone_pose",{})
   if not pose.has("position") or not pose.has("rotation") or not pose.has("scale"):
+   piece.root.visible=false
    blockers.append("Source pose missing for hand slot %d"%i);continue
   var b=Hand.source_basis(pose.rotation)
-  piece.root.transform=Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)
+  var transform_3d := Transform3D(Basis(b.x*pose.scale.x,b.y*pose.scale.y,b.z*pose.scale.z),pose.position)
+  if piece.root.transform != transform_3d:piece.root.transform=transform_3d
   var pending=not game.pending_battlecry.is_empty() and int(game.pending_battlecry.index)==i
   piece.root.visible=not card.get("source_phone_hidden",false) and not pending
-  sync_highlight(piece,selector.state_for(card,i),highlight_uniforms)
+  sync_highlight(piece,selector.state_for(card,i,target_options),highlight_uniforms)
   audit.cards+=1
-  for mesh in piece.actor.renderers.values():
-   audit.meshes+=1
-   for surface in mesh.mesh.get_surface_count():audit.vertices+=mesh.mesh.surface_get_array_len(surface)
+  audit.meshes+=piece.mesh_count
+  audit.vertices+=piece.vertex_count
  if not preparing and _opening_piece_cursor != 0:
   _discard_opening_pieces()
 func _sync_battlecry_preview():
@@ -235,16 +239,26 @@ func _sync_battlecry_preview():
  battlecry_preview.root.visible=true
 func sync_highlight(piece:Dictionary,state:int,shared_uniforms:Variant=null):
  if not is_instance_valid(piece.highlight):return
- var glow:MeshInstance3D=piece.highlight;glow.visible=false
- if state==1:return
+ var glow:MeshInstance3D=piece.highlight
+ if state==1:
+  glow.visible=false
+  return
+ var material:ShaderMaterial=glow.material_override
+ if piece.get("highlight_state",-1)==state and piece.get("highlight_seed",-1.0)==piece.seed:
+  material.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
+  glow.visible=true
+  return
  var renderer=game.native_card_renderer
  var record=selector.evidence[piece.kind].highlight_state_component
  var key=""
  for i in record.data.m_HighlightStates.size():
   if int(record.data.m_HighlightStates[i].m_StateType)==state:key=record.refs.get("/m_HighlightStates/%d/m_Material"%i,"");break
  var mask=record.refs.get("/m_StaticSilouetteTexture","")
- if not selector.source_materials.has(key) or not renderer.textures.has(mask):return
- var material:ShaderMaterial=glow.material_override
+ if not selector.source_materials.has(key) or not renderer.textures.has(mask):
+  glow.visible=false
+  return
+ piece.highlight_state=state
+ piece.highlight_seed=piece.seed
  var uniforms:Dictionary={} if shared_uniforms==null else shared_uniforms
  if uniforms.is_empty():
   for uniform in HighlightShader.get_shader_uniform_list():uniforms[uniform.name]=true

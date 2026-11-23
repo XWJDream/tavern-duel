@@ -8,11 +8,25 @@ func setup_endgame(owner_game: Node,source_assets,owner_controller: Node,source_
  routes=source_routes
 
 func prepare_hero_scene(route_id: String) -> void:
- if not routes.has(route_id):return
+ while not prepare_hero_step(route_id):pass
+
+func prepare_hero_step(route_id: String) -> bool:
+ if not routes.has(route_id):return true
  var route: Dictionary = routes[route_id]
  var root_key: String = route.root_key
- if not _prepared_spell_scenes.get(root_key, []).is_empty() or not prepare_spell_scene(root_key):return
+ if _prepared_spell_scenes.get(root_key, []).is_empty() and not prepare_spell_scene(root_key):return true
  var prepared: Dictionary = _prepared_spell_scenes[root_key].back()
+ if prepared.has("particles"):
+  if not prepared.has("remaining_particles"):return true
+  var key: String=prepared.remaining_particles.pop_back()
+  var spec: Dictionary=prepared.state.particles[key].duplicate()
+  spec.source_scope_nodes=prepared.state.nodes
+  var solver: Node3D=particle_script.new()
+  prepared.projection.add_child(solver)
+  solver.prepare_resources(spec,assets,prepared.projection)
+  prepared.particles[key]=solver
+  if prepared.remaining_particles.is_empty():prepared.erase("remaining_particles")
+  return not prepared.has("remaining_particles")
  var sources: Dictionary = prepared.state.particles
  var playing := {}
  for key in sources:
@@ -25,13 +39,10 @@ func prepare_hero_scene(route_id: String) -> void:
    for target in targets:
     if sources.has(target):playing[target] = true
  prepared.particles = {}
- for key in playing:
-  var spec: Dictionary = sources[key].duplicate()
-  spec.source_scope_nodes = prepared.state.nodes
-  var solver: Node3D = particle_script.new()
-  prepared.projection.add_child(solver)
-  solver.prepare_resources(spec, assets, prepared.projection)
-  prepared.particles[key] = solver
+ if playing.is_empty():return true
+ prepared.remaining_particles=playing.keys()
+ prepared.remaining_particles.reverse()
+ return false
 
 func _new_particle(key: String, effect: Dictionary) -> Node3D:
  var pending: Dictionary = effect.get("prepared_scene", {}).get("particles", {})

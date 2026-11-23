@@ -13,7 +13,7 @@ const TAUNT_EMITTERS := [
 var edge_sampler
 func _uses_standard_sampling() -> bool:
  # Neither taunt emitter uses the status adapter's frozen-hero edge sampler.
- return get_script().resource_path == "res://scripts/native_status_particles.gd" and source_key in TAUNT_EMITTERS
+ return get_script().resource_path == "res://scripts/native_status_particles.gd" and (source_key in TAUNT_EMITTERS or (native_billboards and not _is_frozen_hero_edge()))
 
 func _is_frozen_hero_edge() -> bool:
  return source_key==EdgeSampler.SYSTEM_KEY and int(raw.get("ShapeModule",{}).get("type",-1))==6 and int(raw.get("ShapeModule",{}).get("placementMode",-1))==1
@@ -51,6 +51,7 @@ func clear_particles(seconds: float=-1.0) -> void:
  var at: float=elapsed_seconds if seconds<0.0 else maxf(seconds,0.0)
  seek(at)
  particles.clear();live_count=0;mesh.clear_surfaces();clear_count+=1
+ if _firework!=null:_firework.clear_births()
  # Clear is not Stop/Destroy: retain emission timing, pending future births,
  # speed segments, renderer/source identity, and the local random stream.
 func source_play(seconds: float=-1.0) -> void:

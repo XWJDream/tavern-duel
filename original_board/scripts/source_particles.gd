@@ -111,6 +111,7 @@ func set_playing(key:String,playing:bool):
  generation+=1
  var solver=Solver.new();solver.name='SourceParticleGeneration_'+str(generation)
  var spec={'system':e.row.system,'renderer':e.row.renderer,'node':e.proxy,'autoplay':true,'compatibility_basis':REFLECTION,'source_scope_root':owner_probe.source_root}
+ spec.native_ambient_quads = OS.has_feature("android") and e.row.get("source_category", "") == "environment" and not e.row.system.data.get("UVModule", {}).get("enabled", false)
  for option in e.row.get('solver_options',{}):spec[option]=e.row.solver_options[option]
  solver.setup(spec,self,self,97003+generation)
  solver.compatibility_notes.append('Board adapter reflects raw Unity emitter basis once; native random stream and restart clock unavailable.')
@@ -125,7 +126,8 @@ func advance(dt:float,defer_finish:=false):
   var e=entries[key]
   if e.row.has('source_activation'):_refresh_environment_activation(key)
   if e.native_mist:continue
-  e.proxy.global_transform=owner_probe.source_nodes[key].global_transform*Transform3D(REFLECTION,Vector3.ZERO)
+  var emitter_frame:Transform3D=owner_probe.source_nodes[key].global_transform*Transform3D(REFLECTION,Vector3.ZERO)
+  if e.proxy.global_transform!=emitter_frame:e.proxy.global_transform=emitter_frame
   for item in e.instances:
    item.age+=step
    var solver=item.solver
@@ -139,20 +141,22 @@ func finish_advance():
  _advance_pending=false
  for e in entries.values():
   if e.native_mist:continue
-  var survivors:Array=[]
-  for item in e.instances:
+  var kept:=0
+  for i in e.instances.size():
+   var item:Dictionary=e.instances[i]
    var solver=item.solver
    if _pending_batches.has(solver):solver.finish_billboard_seek(_pending_batches[solver])
    # Monotonic playback only: discard expired storage, not living stop tails.
-   var now=solver.simulation_time
-   solver.particles=solver.particles.filter(func(p):return now-float(p.birth)<float(p.life))
+   solver.retire_expired_particles()
    # Non-loop source systems naturally return to stopped once their tails end.
    if solver==e.current and not bool(solver.raw.get('looping',false)) and item.age>=solver.start_delay+solver.duration and solver.live_count==0:
     e.current=null;e.playing=false
    if solver!=e.current and solver.live_count==0:
     retired_emitted+=solver.emitted_count;solver.source_destroy();solver.queue_free()
-   else:survivors.append(item)
-  e.instances=survivors
+   else:
+    if kept!=i:e.instances[kept]=item
+    kept+=1
+  if kept!=e.instances.size():e.instances.resize(kept)
  _pending_batches.clear()
 func get_audit():
  finish_advance()
@@ -193,8 +197,8 @@ func _clear_entry(e:Dictionary,count_retired:=true):
  e.instances.clear();e.current=null;e.playing=false
 func _refresh_environment_activation(key:String):
  var e=entries[key];var source_active=_environment_active(e.row)
- if e.proxy!=null:e.proxy.visible=source_active
  if source_active==bool(e.source_active):return
+ if e.proxy!=null:e.proxy.visible=source_active
  e.source_active=source_active
  if not source_active:_clear_entry(e)
  elif bool(e.row.system.data.get('playOnAwake',false)):set_playing(key,true)

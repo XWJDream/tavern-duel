@@ -8,9 +8,11 @@ var _pending: Dictionary = {}
 var _order: Array = []
 var _serial: int = 0
 var generation: int = 0
+var entries_revision: int = 0
 
 func reset():
 	entries.clear();_pending.clear();_order.clear();generation+=1
+	entries_revision+=1
 	# Never recycle IDs: late animation callbacks cannot complete a new match's action.
 
 func begin_play(source: Dictionary, target: Dictionary = {}) -> int:
@@ -78,9 +80,13 @@ func complete(serial: int = -1, snapshots: Array = []):
 		affected(removed,serial)
 	entry.erase("baseline");entry.complete=true
 	_pending.erase(serial);_order.erase(serial)
-	entries.push_front(entry)
 	# Completion order may differ for nested actions; source queue order is authoritative.
-	entries.sort_custom(func(a,b):return int(a.serial)>int(b.serial))
+	if entries.is_empty() or serial>int(entries.front().serial):
+		entries.push_front(entry)
+	else:
+		var index:=entries.bsearch_custom(entry,func(a,b):return int(a.serial)>int(b.serial))
+		entries.insert(index,entry)
+	entries_revision+=1
 
 func _changed(before: Dictionary, after: Dictionary) -> bool:
 	for field in ["key","side","hp","max_hp","atk","armor","dead","frozen","shield"]:

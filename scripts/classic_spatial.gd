@@ -55,6 +55,8 @@ func prepare_minion_actor(key: String) -> bool:
 		return false
 	var portrait: Texture2D = game.raw_portraits[int(definition.art)]
 	var actor: Dictionary = renderer.build_world_minion(key, definition, portrait)
+	if source_projection() != null and is_instance_valid(game.native_damage):
+		game.native_damage.prepare_minion_splat(actor.root, true)
 	_prepared_minion_actors[key] = {"actor":actor, "definition":definition.duplicate(true), "portrait":portrait}
 	return true
 
@@ -191,20 +193,8 @@ func sync_from_game(boards: Array = []) -> void:
 		for unit in side:
 			var id: int = int(unit.id)
 			live[id] = true
-			var definition: Dictionary = game.definitions[unit.key]
-			var signature: String = str(unit.key) + ":" + str(definition.art) + ":" + str(definition.get("keyword", "") == "嘲讽")
-			if pieces.has(id) and pieces[id].signature != signature:
-				var previous: Dictionary=pieces[id]
-				var reused: bool=false
-				if previous.get("native_actor",false) and is_instance_valid(game.native_status) and game.native_status.can_reuse_actor(str(previous.actor.card),str(unit.key)):
-					reused=game.native_card_renderer.update_world_minion_card(previous.actor,str(unit.key),definition,game.raw_portraits[int(definition.art)])
-					if reused:previous.signature=signature
-				if not reused:_dispose_piece(id)
-			if not pieces.has(id):
-				pieces[id] = _make_piece(definition, id, signature)
-			var piece: Dictionary = pieces[id]
+			var piece := _ensure_unit_piece(unit)
 			var root: Node3D = piece.root
-			root.visible = (piece.get("native_actor",false) or not (bool(unit.get("hidden", false)) or bool(unit.get("native_summon_hidden",false)))) and (not bool(unit.get("dead", false)) or bool(unit.get("death_pending", false)))
 			if phone_projection_active:
 				_sync_phone_unit(piece,unit)
 				continue
@@ -248,23 +238,65 @@ func sync_from_game(boards: Array = []) -> void:
 			_dispose_piece(id)
 	_sync_cards()
 
+func sync_summon_actor(unit: Dictionary) -> void:
+	if not phone_projection_active:
+		sync_from_game()
+		return
+	_sync_phone_unit(_ensure_unit_piece(unit), unit)
+
+func actor_for_attack_bounds(id: int) -> Dictionary:
+	if _configured and phone_projection_active and source_projection() != null:
+		# Replay and pending actions can present a different unit from the rules object.
+		for side in game._presentation_boards():
+			for unit in side:
+				if int(unit.id) == id:
+					var piece := _ensure_unit_piece(unit)
+					_sync_phone_unit(piece, unit)
+					return piece.get("actor", {})
+		return {}
+	sync_from_game()
+	return pieces.get(id, {}).get("actor", {})
+
+func _ensure_unit_piece(unit: Dictionary) -> Dictionary:
+	var id := int(unit.id)
+	var definition: Dictionary = game.definitions[unit.key]
+	var signature: String = str(unit.key) + ":" + str(definition.art) + ":" + str(definition.get("keyword", "") == "嘲讽")
+	if pieces.has(id) and pieces[id].signature != signature:
+		var previous: Dictionary=pieces[id]
+		var reused: bool=false
+		if previous.get("native_actor",false) and is_instance_valid(game.native_status) and game.native_status.can_reuse_actor(str(previous.actor.card),str(unit.key)):
+			reused=game.native_card_renderer.update_world_minion_card(previous.actor,str(unit.key),definition,game.raw_portraits[int(definition.art)])
+			if reused:previous.signature=signature
+		if not reused:_dispose_piece(id)
+	if not pieces.has(id):
+		pieces[id] = _make_piece(definition, id, signature)
+	var piece: Dictionary = pieces[id]
+	var root: Node3D = piece.root
+	root.visible = (piece.get("native_actor",false) or not (bool(unit.get("hidden", false)) or bool(unit.get("native_summon_hidden",false)))) and (not bool(unit.get("dead", false)) or bool(unit.get("death_pending", false)))
+	return piece
+
 func _sync_phone_unit(piece:Dictionary,unit:Dictionary):
 	var root:Node3D=piece.root
 	if not piece.get("native_actor",false) or not unit.has("source_world_position") or not unit.has("source_world_rotation") or not unit.has("source_world_scale"):
 		root.visible=false;phone_blockers.append("Source actor/world TRS missing: "+str(unit.get("id","?")));return
 	var context=source_projection()
-	root.transform=Transform3D(Basis.IDENTITY,context.source_to_render(unit.source_world_position))
+	var world_pose:=Transform3D(Basis.IDENTITY,context.source_to_render(unit.source_world_position))
+	if root.transform != world_pose: root.transform = world_pose
 	var source_rotation:Quaternion=unit.get("source_world_rotation",Quaternion.IDENTITY)
 	var source_scale:Vector3=unit.get("source_world_scale",Vector3.ONE)
-	piece.projection.basis=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)*Basis(source_rotation)*Basis.from_scale(source_scale)
+	var projected_basis:=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)*Basis(source_rotation)*Basis.from_scale(source_scale)
+	if piece.projection.basis != projected_basis: piece.projection.basis = projected_basis
 	for shield in piece.get("shield_nodes",[]):shield.visible=false
 	var actor:Node3D=piece.actor.root
 	var hidden=bool(unit.get("hidden",false)) or bool(unit.get("native_summon_hidden",false))
 	for renderer in piece.actor.renderers.values():renderer.visible=not hidden
 	for label in piece.actor.stat_nodes.values():label.visible=not hidden
-	actor.position=unit.get("native_combat_position",unit.get("native_summon_position",Vector3.ZERO))+unit.get("native_shake_position",Vector3.ZERO)
-	actor.quaternion=unit.get("native_combat_rotation",unit.get("native_summon_rotation",Quaternion.IDENTITY))*unit.get("native_shake_rotation",Quaternion.IDENTITY)
-	actor.scale=unit.get("native_combat_scale",Vector3.ONE)
+	var local_position: Vector3 = unit.get("native_combat_position",unit.get("native_summon_position",Vector3.ZERO))+unit.get("native_shake_position",Vector3.ZERO)
+	var local_rotation: Quaternion = unit.get("native_combat_rotation",unit.get("native_summon_rotation",Quaternion.IDENTITY))*unit.get("native_shake_rotation",Quaternion.IDENTITY)
+	var local_scale: Vector3 = unit.get("native_combat_scale",Vector3.ONE)
+	if actor.position != local_position: actor.position = local_position
+	if actor.quaternion != local_rotation: actor.quaternion = local_rotation
+	if actor.scale != local_scale: actor.scale = local_scale
 	game.native_card_renderer.update_world_minion_stats(piece.actor,int(unit.atk),maxi(0,int(unit.hp)),int(unit.max_hp),int(game.definitions[unit.key].hp))
 
 func _dispose_piece(id: int) -> void:

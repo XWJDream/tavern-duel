@@ -62,7 +62,7 @@ func _screen_point(point: Vector3) -> Vector2:
  var mapped: Vector3=_projection_basis()*point
  return Vector2(800.0+mapped.x*100.0,450.0-mapped.y*100.0)
 
-func _local_request() -> Dictionary:
+func _local_request(feedback: Dictionary = {}) -> Dictionary:
  if not game._is_aiming() or not game.player_turn or game.busy or game.game_over or not game.flow.accepts_actions() or game.help_visible or game.settings_visible:return {}
  var origin: Vector2=game.PLAYER_HERO
  var key:="";var unit_id:=-1;var origin_kind:="hero";var interaction: int=game.interaction_state
@@ -80,7 +80,7 @@ func _local_request() -> Dictionary:
    if game.pending_battlecry.is_empty():return {}
    origin=game.pending_battlecry.pos;origin_kind="battlecry_source"
    key=game.cards[game.pending_battlecry.index].key
- var feedback: Dictionary=game._target_feedback_at(game.pointer)
+ if feedback.is_empty():feedback=game._target_feedback_at(game.pointer)
  var source: Vector3
  var projection_basis=SourceProjection.from_game(game)
  if projection_basis!=null:
@@ -126,12 +126,12 @@ func _opponent_request() -> Dictionary:
   return {"identity":"enemy:%d"%entry.serial,"side":1,"type":"enemy","interaction":entry.kind,"card_id":entry.key,"unit_id":unit_id,"source":source,"origin_kind":origin_kind,"endpoint":endpoint,"target_status":"valid","target":entry.target,"bullseye":false,"binding":"Local AI ready phase mapped to original enemy arrow; no remote network hover data"}
  return {}
 
-func sync_from_game(delta: float=0.0):
+func sync_from_game(delta: float=0.0, feedback: Dictionary = {}):
  if game.game_over:
   clear("game_over");return
  if _last_side_turn!=game.side_turn:
   clear("turn_changed");_last_side_turn=game.side_turn.duplicate()
- var request: Dictionary=_local_request()
+ var request: Dictionary=_local_request(feedback)
  if request.is_empty():request=_opponent_request()
  if request.is_empty():
   clear("aim_ended");return

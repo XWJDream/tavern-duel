@@ -78,6 +78,7 @@ static func prepare(game: Node) -> void:
 
 static func find_clip(game: Node, effect: Dictionary, system_key: String) -> Dictionary:
 	if not enabled(game): return {}
+	if effect.get("route_id", "") == "CS2_189/impact" and not game.presentation.shared_world: return {}
 	var track: Dictionary = _tracks.get(system_key, {})
 	if track.is_empty() or track.root != effect.root_key: return {}
 	var variants: Array = track.clips

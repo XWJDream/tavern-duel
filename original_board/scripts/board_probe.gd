@@ -168,6 +168,10 @@ func build_scene():
   while not build_steps.is_empty():advance_build()
 
 func _setup_controller(field:String,node_name:String,script:Script,options:Dictionary):
+ if phone_variant and field=="water_particles" and OS.has_feature("android") and ProjectSettings.get_setting("render_quality/android_full_effects_60",true):
+  options=options.duplicate()
+  options.render_quality_level=2
+  options.render_quality_source="Android full-effects 60 FPS mode"
  var controller=script.new()
  controller.name=node_name
  add_child(controller)

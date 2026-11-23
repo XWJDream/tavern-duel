@@ -11,6 +11,7 @@ var mesh_cache: Dictionary = {}
 var texture_cache: Dictionary = {}
 var _prepared_materials: Dictionary = {}
 var clips: Dictionary = {}
+var _animation_tracks = preload("res://scripts/source_animation_tracks.gd").new()
 var missing: Array = []
 var material_audit: Array = []
 var renderer: Node
@@ -23,6 +24,9 @@ var rendertexture_records: Array[Dictionary]=[]
 var prepared_capture_shaders: Dictionary = {}
 var highlight_mesh_keys: Dictionary = {}
 var _keys_by_path_id: Dictionary={}
+var behaviours_by_owner:Dictionary={}
+var animated_states:Dictionary={}
+var _children_by_root:Dictionary={}
 var samplers=preload("res://scripts/native_combat_samplers.gd").new()
 
 func setup(card_renderer: Node = null, source_base: String = BASE) -> void:
@@ -58,8 +62,19 @@ func _prepare_render_order():
 	source_render_queues=[3000];source_sorting_orders=[0]
 	rendertexture_records.clear()
 	_keys_by_path_id.clear()
+	behaviours_by_owner.clear()
+	animated_states.clear()
+	_children_by_root.clear()
 	for key in objects:
 		var record: Dictionary=objects[key]
+		if record.type == "MonoBehaviour":
+			var owner_key: String = record.get("refs",{}).get(".m_GameObject","")
+			if not behaviours_by_owner.has(owner_key): behaviours_by_owner[owner_key] = []
+			behaviours_by_owner[owner_key].append(record)
+			if record.data.has("m_StateType"):
+				var state_type := int(record.data.m_StateType)
+				if not animated_states.has(state_type): animated_states[state_type] = []
+				animated_states[state_type].append(record)
 		# Preserve the first match for references that only carry a path ID.
 		var path_id: String=str(key).get_slice(":",1)
 		if not _keys_by_path_id.has(path_id):_keys_by_path_id[path_id]=key
@@ -75,6 +90,18 @@ func _prepare_render_order():
 			var order: int=int(record.data.get("queue",1))
 			if not source_sorting_orders.has(order):source_sorting_orders.append(order)
 	source_render_queues.sort();source_sorting_orders.sort()
+
+func descendants(key:String) -> Array:
+	if _children_by_root.has(key): return _children_by_root[key]
+	var members: Array = [key]
+	var transform_record := component(key,"Transform")
+	for field in transform_record.get("refs",{}):
+		if str(field).begins_with(".m_Children["):
+			var child: Dictionary = objects.get(transform_record.refs[field],{})
+			members.append_array(descendants(child.get("refs",{}).get(".m_GameObject","")))
+	members.make_read_only()
+	_children_by_root[key] = members
+	return members
 
 func source_key_for_path_id(path_id: String) -> String:
 	return _keys_by_path_id.get(path_id,"")
@@ -95,14 +122,19 @@ func apply_render_order(mat: Material,sorting_order: int=0):
 func _bind_render_order(mat: Material,record: Dictionary):
 	mat.set_meta("source_render_queue",_source_queue(record));apply_render_order(mat)
 
+var _clip_lengths: Dictionary = {}
+
 func clip_length(clip_name: String) -> float:
 	if not clips.has(clip_name): return 0.0
+	var cached: Dictionary = _clip_lengths.get(clip_name, {})
+	if not cached.is_empty() and is_same(cached.clip, clips[clip_name]): return cached.duration
 	var length := 0.0
 	var d: Dictionary=clips[clip_name].data
 	for kind in ["m_PositionCurves","m_RotationCurves","m_EulerCurves","m_ScaleCurves","m_FloatCurves"]:
 		for track in d.get(kind,[]):
 			for key in track.curve.get("m_Curve",[]):length=maxf(length,float(key.time))
 	for event in d.get("m_Events",[]):length=maxf(length,float(event.time))
+	_clip_lengths[clip_name] = {"clip":clips[clip_name],"duration":length}
 	return length
 
 func component(go_key: String, kind: String) -> Dictionary:
@@ -270,12 +302,15 @@ func _build_material(key: String, texture_override: Texture2D) -> Material:
 	if not material_audit.has(key):material_audit.append(key)
 	return fallback
 
+func _new_prefab_state(prefab_key: String) -> Dictionary:
+	return {"root":null,"nodes":{},"paths":{},"renderers":{},"materials":{},"particles":{},"source_key":prefab_key,"source_rotations":{}}
+
 func instantiate(prefab_key: String, parent: Node3D, allowed_renderers: Array = []) -> Dictionary:
-	var state: Dictionary={"root":null,"nodes":{},"paths":{},"renderers":{},"materials":{},"particles":{},"source_key":prefab_key,"source_rotations":{}}
+	var state := _new_prefab_state(prefab_key)
 	_build_node(prefab_key,parent,"",state,allowed_renderers)
 	return state
 
-func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allowed: Array):
+func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allowed: Array,queued_children: Variant=null):
 	var go: Dictionary=objects[key];var xform: Dictionary=component(key,"Transform")
 	var node:=Node3D.new();node.name=str(go.name).replace("/","_");parent.add_child(node)
 	if state.root==null:state.root=node
@@ -304,32 +339,38 @@ func _build_node(key: String,parent: Node3D,path: String,state: Dictionary,allow
 			var child_transform: Dictionary=objects[xform.refs[field]]
 			var child_key: String=child_transform.refs[".m_GameObject"]
 			var child_path: String=str(objects[child_key].name) if path=="" else path+"/"+str(objects[child_key].name)
-			_build_node(child_key,node,child_path,state,allowed)
+			if queued_children == null:
+				_build_node(child_key,node,child_path,state,allowed)
+			else:
+				queued_children.append({"key":child_key,"parent":node,"path":child_path,"state":state})
+
+func clip_tracks(clip_name: String) -> Dictionary:
+	return _animation_tracks.data_for(clips[clip_name])
 
 func sample_clip(state: Dictionary, clip_name: String, time: float, target_path: String = "") -> void:
 	if state.is_empty() or not clips.has(clip_name):return
 	var root: Node3D=state.paths.get(target_path)
 	if not is_instance_valid(root):return
-	var d: Dictionary=clips[clip_name].data
+	var d := clip_tracks(clip_name)
 	for kind in ["m_PositionCurves","m_RotationCurves","m_ScaleCurves","m_EulerCurves"]:
 		for track in d.get(kind,[]):
 			var path: String=target_path+("/" if target_path!="" and str(track.path)!="" else "")+str(track.path)
 			var target: Node3D=state.paths.get(path)
 			if not is_instance_valid(target):continue
 			match kind:
-				"m_PositionCurves":target.position=Curves.vector_curve(track.curve,time)
+				"m_PositionCurves":target.position=track.sampler.vector(time)
 				"m_RotationCurves":
-					var q:=Curves.quaternion_curve(track.curve,time);target.quaternion=q;state.get("source_rotations",{})[target.get_meta("source_key","")]=q
-				"m_ScaleCurves":target.scale=Curves.vector_curve(track.curve,time,Vector3.ONE)
+					var q:Quaternion=track.sampler.rotation(time);target.quaternion=q;state.get("source_rotations",{})[target.get_meta("source_key","")]=q
+				"m_ScaleCurves":target.scale=track.sampler.vector(time,Vector3.ONE)
 				"m_EulerCurves":
-					var radians:=Curves.vector_curve(track.curve,time)*PI/180.0
+					var radians:Vector3=track.sampler.vector(time)*PI/180.0
 					var q:=Basis.from_euler(radians).get_rotation_quaternion();target.quaternion=q;state.get("source_rotations",{})[target.get_meta("source_key","")]=q
 	for track in d.get("m_FloatCurves",[]):
 		var path: String=target_path+("/" if target_path!="" and str(track.path)!="" else "")+str(track.path)
 		var target: Node3D=state.paths.get(path)
 		if not is_instance_valid(target):continue
 		var key: String=target.get_meta("source_key","")
-		var value: float=Curves.scalar_keys(track.curve.m_Curve,time)
+		var value: float=track.sampler.scalar(time)
 		if int(track.classID)==108 and state.get("lights",{}).has(key):
 			if track.attribute=="m_Intensity":state.lights[key].light_energy=value
 			elif track.attribute=="m_Enabled":state.lights[key].visible=value>=0.5

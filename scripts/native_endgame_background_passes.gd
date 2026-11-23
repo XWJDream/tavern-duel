@@ -16,7 +16,20 @@ var ready: bool=false
 var warnings: Array=[]
 var mask_texture: Texture2D
 const MASK_PATH="res://assets/original_endgame_v33/background/vignette_mask.png"
-func setup(parent: Node,source: Texture2D,dimensions: Vector2i) -> bool:
+static var _shared_mask: Texture2D
+
+static func prepare_mask() -> Texture2D:
+ if _shared_mask != null:return _shared_mask
+ if ResourceLoader.exists(MASK_PATH, "Texture2D"):
+  _shared_mask = ResourceLoader.load(MASK_PATH, "Texture2D") as Texture2D
+ if _shared_mask == null:
+  # Sparse packs can carry only the original PNG.
+  var image := preload("res://scripts/packed_png.gd").load_png(MASK_PATH)
+  if image != null and not image.is_empty():
+   _shared_mask = ImageTexture.create_from_image(image)
+ return _shared_mask
+
+func setup(parent: Node,source: Texture2D,dimensions: Vector2i, combine_grading:bool=OS.has_feature("android")) -> bool:
  owner=parent;board=source;size=dimensions
  for suffix in ["desaturation","vignette","blur","blend"]:
   if not ResourceLoader.exists(PATH+suffix+".gdshader"):
@@ -24,14 +37,15 @@ func setup(parent: Node,source: Texture2D,dimensions: Vector2i) -> bool:
  graph=Node.new();graph.name="OriginalFullScreenFXPassGraph";owner.add_child(graph)
  big_size=Vector2i(2048,int(round(2048.0*size.y/size.x))) if size.x>size.y else Vector2i(int(round(2048.0*size.x/size.y)),2048)
  half_size=Vector2i(int(round(big_size.x*.5)),int(round(big_size.y*.5)))
- stages.luminance=_pass("desaturation",0,board,size,"DesatLuminance")
- stages.desaturate=_pass("desaturation",1,stages.luminance.texture,size,"DesatApply",board)
- stages.vignette=_pass("vignette",0,stages.desaturate.texture,size,"Vignetting",stages.desaturate.texture)
- var mask_image:=preload("res://scripts/packed_png.gd").load_png(MASK_PATH)
- if mask_image==null or mask_image.is_empty():warnings.append("Original Vignette PID18 mask missing; background not accepted")
+ if combine_grading and board.get_size()==Vector2(size):
+  stages.vignette=_pass("graded",0,board,size,"DesatVignetting")
  else:
-  mask_texture=ImageTexture.create_from_image(mask_image)
-  stages.vignette.material.set_shader_parameter("_MaskTex",mask_texture)
+  stages.luminance=_pass("desaturation",0,board,size,"DesatLuminance")
+  stages.desaturate=_pass("desaturation",1,stages.luminance.texture,size,"DesatApply",board)
+  stages.vignette=_pass("vignette",0,stages.desaturate.texture,size,"Vignetting",stages.desaturate.texture)
+ mask_texture=prepare_mask()
+ if mask_texture==null:warnings.append("Original Vignette PID18 mask missing; background not accepted")
+ else:stages.vignette.material.set_shader_parameter("_MaskTex",mask_texture)
  stages.blur1=_pass("blur",0,stages.vignette.texture,big_size,"Blur1")
  stages.blur2=_pass("blur",0,stages.blur1.texture,half_size,"Blur2")
  # Both branches are allocated once, but only the original selected branch
@@ -60,7 +74,8 @@ func _pass(suffix: String,index: int,texture: Texture2D,dimensions: Vector2i,lab
 func update(value: float):
  blend=clampf(value,0.0,1.0)
  if not ready:return
- stages.desaturate.material.set_shader_parameter("_Desaturation",pow(1.0-.5*blend,3.0))
+ var grade:Dictionary=stages.get("desaturate",stages.vignette)
+ grade.material.set_shader_parameter("_Desaturation",pow(1.0-.5*blend,3.0))
  stages.vignette.material.set_shader_parameter("_Amount",1.0-pow(1.0-.4000000059604645*blend,3.0))
  stages.blend.material.set_shader_parameter("_Amount",blend)
  var full: bool=blend>=1.0

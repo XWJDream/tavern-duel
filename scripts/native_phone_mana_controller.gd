@@ -32,6 +32,13 @@ var last_snapshot:Dictionary={}
 var input_snapshot:Dictionary={}
 var hidden_crystal_poses:Dictionary={}
 var last_values:Dictionary={}
+var _layout_options:Dictionary={}
+var _layout_revision:=-1
+var _bound_ids:Array=[]
+var _binding_revision:=0
+var _cached_mana_layout:Resource
+var _crystal_layout:Dictionary={}
+var _crystal_parent_pose:Transform3D
 var unported:Array=["Overload/game modes outside ordinary mana", "Original asynchronous prefab loader latency is not reproduced", "Device/GPU output not yet compared", "Hidden source GameObject animation/time-zero callback behavior uses the disclosed TEST compatibility clock, not verified Unity inactive-object parity"]
 func setup(host,source_renderer):
  game=host;renderer=source_renderer
@@ -43,6 +50,8 @@ func reset():
  initialized=false;elapsed=0.0;last_frame=-1;last_event_serial=0;next_identity=0
  permanent.clear();temporary.clear();pending.clear();retiring_records.clear();counter_motion.clear();queue_counts={"birth":0,"spend":0,"ready":0}
  previous_spent=0;normalize_permanent_pending=false;proposed_source=null;blockers.clear();source_events.clear();audio_results.clear();audio_serial=0;propose_spell_state="";sound_cursors.clear()
+ _binding_revision+=1
+ _bound_ids.clear();_layout_options.clear();_cached_mana_layout=null;_crystal_layout.clear()
  last_snapshot={};input_snapshot={};last_values={};hidden_crystal_poses.clear()
 func _event(kind:String,data:Dictionary={}):
  var row=data.duplicate(true);row.kind=kind;row.at=elapsed;source_events.append(row)
@@ -114,7 +123,8 @@ func update(snapshot:Dictionary,delta:float,counter_values:Dictionary={},frame_i
  _update_counter(fresh_frame,maxf(delta,0.0))
  var values=_counter_values(current,counter_values)
  last_snapshot=display;last_values=values
- renderer.sync(display,values)
+ if renderer.has_method("sync_live"):renderer.sync_live(display,values,_binding_revision)
+ else:renderer.sync(display,values)
 func _queue_many(kind:String,count:int):
  if count<=0:return
  if kind=="spend":_event("source_manager_sound",{"field":"m_SoundOnSpendPath","call":"ManaCrystalMgr.SpendManaCrystals"})
@@ -199,12 +209,27 @@ func _display_records()->Array:
   if row.loaded:result.append(row)
  return result
 func _bind_slots():
- var rows=_display_records();var mapping:Dictionary={}
+ var rows=_display_records()
+ var ids=rows.map(func(row):return row.id)
  var options=_source_options()
- var source=Layout.recovered_mana_items(options,_layout_resource()).friendly_mana
- var parent_pose=_source_parent_pose(options)
+ var resource=_layout_resource()
+ # Slot poses depend only on the mana subresource and the current tray options.
+ var mana_layout=resource.mana
+ var revision:int=mana_layout.get_revision()
+ if revision!=_layout_revision or options!=_layout_options or mana_layout!=_cached_mana_layout:
+  _layout_revision=revision
+  _layout_options=options
+  _cached_mana_layout=mana_layout
+  _crystal_layout=Layout.recovered_mana_items(options,resource).friendly_mana
+  _crystal_parent_pose=_source_parent_pose(options)
+ elif ids==_bound_ids:return
+ _binding_revision+=1
+ _bound_ids=ids
+ var mapping:Dictionary={}
+ var source=_crystal_layout
+ var parent_pose=_crystal_parent_pose
  for i in rows.size():
-  if rows[i].slot>=0:mapping[int(rows[i].slot)]=i
+  if rows[i].slot>=0 and rows[i].slot!=i:mapping[int(rows[i].slot)]=i
  if not mapping.is_empty() and not renderer.remap_live(mapping):_block("Source mana live identity remap failed");return
  for i in rows.size():
   var row:Dictionary=rows[i];row.slot=i
@@ -260,21 +285,13 @@ func cancel_proposal(entity_id):
 func _display_snapshot(snapshot:Dictionary)->Dictionary:
  var result=snapshot.duplicate();result.items=snapshot.items.duplicate()
  var friendly:Dictionary=snapshot.items.friendly_mana.duplicate()
- var options=_source_options()
- # Reuse the one recovered source layout function for the loaded source lists;
- # logical counts may already include prefabs still in the original .2s queue.
- var source=Layout.recovered_mana_items(options,_layout_resource()).friendly_mana
- friendly.crystals=source.crystals;result.items.friendly_mana=friendly
- var parent_pose=_source_parent_pose(options)
+ friendly.crystals=_crystal_layout.crystals;result.items.friendly_mana=friendly
  hidden_crystal_poses.clear()
  var rows=_display_records()
  for i in rows.size():
   var row:Dictionary=rows[i]
-  if i<source.crystals.size():
-   row.source_local_pose=parent_pose.affine_inverse()*source.crystals[i].source_pose
-  else:
-   if not row.has("source_local_pose"):row.source_local_pose=_source_initial_local_pose()
-   hidden_crystal_poses[i]=parent_pose*row.source_local_pose
+  if i>=_crystal_layout.crystals.size():
+   hidden_crystal_poses[i]=_crystal_parent_pose*row.source_local_pose
  return result
 func _source_options()->Dictionary:
  var count_permanent:=0;var count_temporary:=0
@@ -292,20 +309,18 @@ func _layout_resource()->Resource:
  var profile=layout.get("layout_resource") if is_instance_valid(layout) else null
  return profile if profile is Resource else Layout.DEFAULT_LAYOUT
 func _source_initial_local_pose()->Transform3D:
- var interaction=Layout.source_data(Layout.INTERACTION_PATH,_layout_resource())
- var gem:Dictionary=interaction.mana["ManaGemBone:7409025516337681387"]
- var q:Array=gem.local_rotation;var scale_value:Vector3=Layout.vector(gem.local_scale)
- var basis=Basis(Quaternion(q[0],q[1],q[2],q[3]))
+ var mana=_layout_resource().mana
+ var scale_value:Vector3=mana.gem_local_scale
+ var basis=Basis(mana.gem_local_rotation)
  # Original LoadCrystalCallback copies bone LOCAL rotation/scale but sets
  # LOCAL position to zero, before UpdateLayout optionally places visible gems.
  return Transform3D(Basis(basis.x*scale_value.x,basis.y*scale_value.y,basis.z*scale_value.z),Vector3.ZERO)
 func _source_parent_pose(options:Dictionary)->Transform3D:
- var interaction=Layout.source_data(Layout.INTERACTION_PATH,_layout_resource())
- var gem:Dictionary=interaction.mana["ManaGemBone:7409025516337681387"]
- var local=_source_initial_local_pose();local.origin=Layout.vector(gem.local_position)
- var parent_pose:Transform3D=Layout.matrix(gem.world_matrix)*local.affine_inverse()
- var position:Vector3=options.get("mana_tray_position",Layout.vector(interaction.mana.tray_animation.shown))
- parent_pose.origin+=position-Layout.vector(interaction.mana.tray_animation.shown)
+ var mana=_layout_resource().mana
+ var local=_source_initial_local_pose();local.origin=mana.gem_local_position
+ var parent_pose:Transform3D=mana.gem_pose*local.affine_inverse()
+ var position:Vector3=options.get("mana_tray_position",mana.tray_reference_position)
+ parent_pose.origin+=position-mana.tray_reference_position
  return parent_pose
 func _counter_values(current:Dictionary,overrides:Dictionary)->Dictionary:
  var values={"available":str(current.available),"permanent":str(current.permanent),"hidden_crystal_poses":hidden_crystal_poses.duplicate()}
@@ -328,7 +343,7 @@ func _update_counter(fresh_frame:bool,delta:float):
  var layout=game.get("source_phone_layout")
  if layout==null or layout.mana_tray.is_empty():return
  var shown=bool(layout.mana_tray.shown)
- var duration:float=renderer.assets.clip_length("Resource_Large_phone_Flip")
+ var duration:float=counter_motion.duration if not counter_motion.is_empty() else renderer.assets.clip_length("Resource_Large_phone_Flip")
  if duration<=0.0:_block("Missing source phone counter flip clip");return
  if counter_motion.is_empty():
   # Prime an already-present tray without replaying a fabricated show event.

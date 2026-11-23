@@ -9,6 +9,7 @@ var _alpha_cache: Dictionary = {}
 var _color_cache: Dictionary = {}
 var _uniform_cache: Dictionary = {}
 var unsupported: Dictionary = {}
+var _bindings: RefCounted = ClassDB.instantiate(&"TavernTransmissionBindings") if ClassDB.class_exists(&"TavernTransmissionBindings") else null
 var _samplers = preload("res://scripts/native_combat_samplers.gd").new()
 
 func _matches_light_mode(source: Material, light_mode: String) -> bool:
@@ -41,12 +42,12 @@ func _capture_material(source: Material, light_mode: String, kind: String, targe
  var path: String = str(source.get_meta("source_base_shader_path", material.shader.resource_path))
  var suffix: String = path.get_file().trim_prefix("native_combat_").trim_suffix(".gdshader")
  var capture_path := "res://shaders/native_combat_capture_" + kind + ("_unorm_" if target_unorm else "_") + suffix + ".gdshader"
- if not ResourceLoader.exists(capture_path):
-  unsupported[str(source.get_meta("source_key", "unknown")) + "|" + str(source.get_instance_id())] = "No recovered " + kind + " capture formula for " + path
-  return null
  var key := str(source.get_instance_id()) + ":" + str(target_unorm)
  var cache: Dictionary = _color_cache if kind == "color" else _alpha_cache
  if not cache.has(key) or str(cache[key].get_meta("source_capture_shader_path", "")) != capture_path:
+  if not ResourceLoader.exists(capture_path):
+   unsupported[str(source.get_meta("source_key", "unknown")) + "|" + str(source.get_instance_id())] = "No recovered " + kind + " capture formula for " + path
+   return null
   var capture := ShaderMaterial.new()
   capture.shader = preload("res://scripts/immutable_shader_cache.gd").load_shader(capture_path)
   for meta in source.get_meta_list(): capture.set_meta(meta,source.get_meta(meta))
@@ -56,9 +57,12 @@ func _capture_material(source: Material, light_mode: String, kind: String, targe
   capture.set_meta("source_capture_shader_path", capture_path)
   cache[key] = capture
  var result: ShaderMaterial = cache[key]
- var variant: Shader = _samplers.variant(preload("res://scripts/immutable_shader_cache.gd").load_shader(capture_path), source.get_meta("source_sampler_bindings", {}))
- if result.shader != variant: result.shader = variant
- sync(material, result)
+ var bindings: Dictionary = source.get_meta("source_sampler_bindings", {})
+ if not result.has_meta(&"capture_samplers") or result.get_meta(&"capture_samplers") != bindings:
+  result.shader = _samplers.variant(preload("res://scripts/immutable_shader_cache.gd").load_shader(capture_path), bindings)
+  result.set_meta(&"capture_samplers", bindings.duplicate(true))
+  result.set_meta(&"capture_values", {})
+ _sync_values(material, result, result.get_meta(&"capture_values"))
  return result
 
 func sync(source: Material, target: Material = null) -> void:
@@ -73,20 +77,26 @@ func sync(source: Material, target: Material = null) -> void:
   return
  if not target is ShaderMaterial: return
  var result := target as ShaderMaterial
+ _sync_values(material,result,{})
+
+func _sync_values(material: ShaderMaterial, result: ShaderMaterial, previous: Dictionary) -> void:
  var shader_id: int = material.shader.get_instance_id()
  if not _uniform_cache.has(shader_id):
   # get_shader_uniform_list() may be empty before the first real render compiles
   # this shader. Do not cache that empty result and drop initial texture/fade inputs.
-  var names: Array = []
+  var names: Array[StringName] = []
   var expression := RegEx.new()
   expression.compile("(?m)^\\s*uniform\\s+\\w+\\s+(\\w+)")
   for found in expression.search_all(material.shader.code):
-   names.append({"name":found.get_string(1)})
+   names.append(StringName(found.get_string(1)))
   _uniform_cache[shader_id] = names
- for info in _uniform_cache[shader_id]:
-  var value = material.get_shader_parameter(info.name)
-  result.set_shader_parameter(info.name, value) # null resets an old override back to the recovered default.
- result.render_priority = source.render_priority
+ if _bindings != null:
+  _bindings.sync_uniforms(material, result, _uniform_cache[shader_id], previous)
+ else:
+  for uniform in _uniform_cache[shader_id]:
+   var value = material.get_shader_parameter(uniform)
+   if result.get_shader_parameter(uniform) != value: result.set_shader_parameter(uniform,value)
+ if result.render_priority != material.render_priority: result.render_priority = material.render_priority
 
 func clear() -> void:
  _alpha_cache.clear()

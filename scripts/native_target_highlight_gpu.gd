@@ -40,9 +40,12 @@ func _refresh_mask(id,e: Dictionary,plane_mesh: Mesh,prepare := false) -> bool:
  var surfaces_to_sample: Array=[]
  var signature_parts: Array=[e.kind,plane_mesh.get_instance_id(),plane_local]
  var candidates: Array=[]
- for key in actor.get("renderers",{}):candidates.append({"key":str(key),"mesh":actor.renderers[key],"routes":surfaces[e.kind]})
+ for key in actor.get("renderers",{}):
+  if surfaces[e.kind].has(str(key)):
+   candidates.append({"key":str(key),"mesh":actor.renderers[key],"routes":surfaces[e.kind]})
  for instance in e.get("attachments",[]):
   for key in instance.get("renderers",{}):
+   if not surfaces.get("attached",{}).has(str(key)):continue
    var attachment_candidate: Dictionary={"key":str(key),"mesh":instance.renderers[key],"routes":surfaces.get("attached",{})}
    if instance.has("actor_relative_anchor"):
     attachment_candidate.relative_anchor=instance.actor_relative_anchor
@@ -54,11 +57,15 @@ func _refresh_mask(id,e: Dictionary,plane_mesh: Mesh,prepare := false) -> bool:
   if not mi is MeshInstance3D or mi.mesh==null or not mi.is_visible_in_tree():continue
   var route: Dictionary=candidate.routes.get(key,{})
   if route.is_empty():continue
-  var local: Transform3D=_surface_relative(candidate,root)
+  var local := Transform3D.IDENTITY
+  var sampled_transform := false
   for i in range(mini(mi.mesh.get_surface_count(),route.surfaces.size())):
    if not bool(route.surfaces[i].get("verified",false)):
     _block("Unverified silhouette material "+str(route.surfaces[i]));return false
    if not bool(route.surfaces[i].eligible):continue
+   if not sampled_transform:
+    local = _surface_relative(candidate,root)
+    sampled_transform = true
    surfaces_to_sample.append({"source_key":key,"surface_index":i,"mesh":mi.mesh,"transform":local})
    signature_parts.append([key,i,mi.mesh.get_instance_id(),local])
  # Reading the mesh arrays can synchronize with the render thread. Only

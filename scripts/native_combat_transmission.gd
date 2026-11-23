@@ -16,6 +16,7 @@ var radiance_capture: Node
 var _source_update_mode := SubViewport.UPDATE_ALWAYS
 var _environment: Environment
 var _environment_source: Environment
+var _fixed_environment: Environment
 var _fallback_environment: Environment
 var _environment_properties: Array = []
 var _environment_values: Dictionary = {}
@@ -79,7 +80,10 @@ static func register_fixed_shader_inputs(mesh: MeshInstance3D) -> void:
 func _enter_tree() -> void:
 	if radiance_mode and not RenderingServer.frame_pre_draw.is_connected(_sync_label_transport):RenderingServer.frame_pre_draw.connect(_sync_label_transport)
 
-func setup(view: SubViewport, scene_root: Node = null) -> void:
+func setup(view: SubViewport, scene_root: Node = null, fixed_environment: Environment = null) -> void:
+	if _fixed_environment != fixed_environment:
+		_environment_source = null
+		_fixed_environment = fixed_environment
 	if is_instance_valid(radiance_capture) and source_view!=view:
 		if is_instance_valid(source_view):source_view.render_target_update_mode=_source_update_mode
 		_source_update_mode=view.render_target_update_mode
@@ -87,7 +91,7 @@ func setup(view: SubViewport, scene_root: Node = null) -> void:
 	source_view=view
 	source_root=scene_root if scene_root!=null else view
 	if is_instance_valid(transmission_view):
-		if is_instance_valid(radiance_capture):radiance_capture.setup(view,source_root)
+		if is_instance_valid(radiance_capture):radiance_capture.setup(view,source_root,fixed_environment)
 		return
 	name="NativeCombatRGBTransmission"
 	transmission_view=SubViewport.new()
@@ -119,7 +123,7 @@ func setup(view: SubViewport, scene_root: Node = null) -> void:
 		radiance_capture=get_script().new()
 		radiance_capture.radiance_mode=true
 		add_child(radiance_capture)
-		radiance_capture.setup(source_view,source_root)
+		radiance_capture.setup(source_view,source_root,fixed_environment)
 		_source_update_mode=source_view.render_target_update_mode
 		source_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	sync()
@@ -731,6 +735,8 @@ func _sync_radiance_environment(source_camera: Camera3D) -> void:
 			_fallback_environment.background_mode=Environment.BG_COLOR
 			_fallback_environment.background_color=Color(0,0,0,0)
 		source=_fallback_environment
+	# The result scene owns a fixed environment. A camera override remains live.
+	if source!=null and source==_fixed_environment and source==_environment_source:return
 	if source!=_environment_source:
 		_environment_source=source;_environment_properties.clear();_environment_values.clear()
 		if source!=null:

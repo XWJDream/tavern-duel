@@ -24,6 +24,26 @@ func legal_target(key: String, t: Dictionary, side: int) -> bool:
 		return t.type == "unit" and game.definitions[t.unit.key].get("race", "") == "DEMON"
 	return true
 
+func has_legal_target(key: String, side: int) -> bool:
+	for target_side in range(2):
+		if legal_target(key, _hero(target_side), side): return true
+		for unit in _board(target_side):
+			if legal_target(key, _target(unit), side): return true
+	return false
+
+# Current friendly hand options. Callers decide separately whether it is the
+# player's turn and whether a new action can be submitted during resolution.
+func hand_card_has_play_option(card: Dictionary, target_options: Dictionary = {}) -> bool:
+	if card.get("drawing", false) or card.get("returning", false): return false
+	var key: String = card.key
+	var definition: Dictionary = game.definitions[key]
+	if definition.cost > game.mana: return false
+	if (definition.kind == "minion" or key == "CS2_027") and game.allies.size() >= 7: return false
+	if not needs_target(key): return true
+	if not target_options.has(key):
+		target_options[key] = has_legal_target(key, 0)
+	return target_options[key]
+
 func _board(side: int) -> Array:
 	return game.allies if side == 0 else game.enemies
 

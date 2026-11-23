@@ -45,11 +45,15 @@ func set_active(value:bool):
  background_copy.visible=value
  transmission.transmission_view.render_target_update_mode=viewport.render_target_update_mode
 func _process(_delta:float):
- if is_instance_valid(sprite) and sprite.visible:sync_composite()
+ if not is_instance_valid(sprite) or not sprite.visible:return
+ var opening=game.flow.visuals.source_opening if game.get("flow")!=null and game.flow.visuals!=null else null
+ if is_instance_valid(opening) and opening.owns_late_composite():return
+ sync_composite()
 func sync_source_camera():
  var projection=preload("res://scripts/source_board_projection.gd").from_game(game)
  if projection!=null:projection.copy_camera(camera)
 func sync_composite():
+ if not is_instance_valid(sprite) or not sprite.visible:return
  sync_source_camera()
  if is_instance_valid(transmission):transmission.sync()
 func _exit_tree():
@@ -71,10 +75,12 @@ func advance_source(delta:float,scene_seconds:float):
  player.advance(delta)
 
 var card_actor:Dictionary={}
+var card_renderer_id:=0
 var card_birth:Node3D
 signal card_birth_finished
 func prepare_source_card()->bool:
  if not card_actor.is_empty():return false
+ card_renderer_id=game.native_card_renderer.get_instance_id()
  card_actor=game.native_card_renderer.clone_world_hand("GAME_005")
  player.add_child(card_actor.root)
  # Original initial-coin path calls Actor.Hide before ActorSpell2 Birth.

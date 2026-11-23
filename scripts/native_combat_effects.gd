@@ -6,6 +6,7 @@ const Curves=preload("res://scripts/native_summon_curves.gd")
 const RenderTexture = preload("res://scripts/native_combat_rendertexture.gd")
 const SpellGpuParticles = preload("res://scripts/spell_gpu_particles.gd")
 const BakedParticles = preload("res://scripts/baked_combat_particles.gd")
+var _shader_uniforms: Dictionary = {}
 const MaterialFrame = preload("res://scripts/native_combat_material_frame.gd")
 const PROJECTION_SCALE=0.78*0.9
 var game: Node
@@ -150,6 +151,7 @@ func _launch_missile(entry: Dictionary,target: Dictionary,flight: float) -> Dict
 			var start=_source_stage_location(entry,"missile");var end=projection.resolve_anchor(target)
 			if not start.is_empty() and not end.is_empty():
 				effect.motion.source_start=start.position;effect.motion.source_end=end.position
+				effect.motion.source_midpoint = _missile_midpoint(effect.motion, start.position, end.position)
 		_sample(effect)
 	return effect
 
@@ -350,20 +352,22 @@ func _start_event(effect: Dictionary,event: String,start: float):
 	if schedule.is_empty():return
 	effect.expires=0.0
 	effect.schedules.clear()
-	effect.schedules.append({"data":schedule.get("state_enter_schedule",[]),"cursor":0,"start":start})
-	var realized: Array=schedule.get("state_enter_schedule",[]).duplicate(true)
+	var realized: Array=schedule.get("state_enter_schedule",[]).duplicate()
 	var sample:=visual_rng.randf()
-	for step in realized:
-		if step.get("at")==null:step.at=lerpf(float(step.get("at_min",0.0)),float(step.get("at_max",0.0)),sample)
-	effect.schedules[-1].data=realized
+	for i in realized.size():
+		var step: Dictionary = realized[i]
+		if step.get("at")==null:
+			var timed := step.duplicate()
+			timed.at=lerpf(float(step.get("at_min",0.0)),float(step.get("at_max",0.0)),sample)
+			realized[i]=timed
+	effect.schedules.append({"data":realized,"cursor":0,"start":start})
 	var duration: float=float(schedule.get("nominal_duration",0.0)) if schedule.get("nominal_duration")!=null else lerpf(float(schedule.duration_range[0]),float(schedule.duration_range[1]),sample)
 	if event in ["Death","Cancel"] or (not realized.is_empty() and str(realized[-1].state_name).to_lower().begins_with("none")):effect.expires=maxf(effect.expires,start+maxf(duration,0.000001))
 	_run_schedules(effect)
 
 func _external_state(effect: Dictionary,type: int,start: float):
-	var members:=_descendants(effect.root_key)
-	for object in assets.objects.values():
-		if object.type!="MonoBehaviour" or not object.data.has("m_StateType") or int(object.data.m_StateType)!=type:continue
+	var members: Array = assets.descendants(effect.root_key)
+	for object in assets.animated_states.get(type,[]):
 		if not members.has(str(object.refs.get(".m_GameObject",""))):continue
 		var specs: Array=object.data.get("m_ExternalAnimatedObjects",[])
 		for i in range(specs.size()):
@@ -379,20 +383,16 @@ func _external_state(effect: Dictionary,type: int,start: float):
 		effect.state_component=object.key
 		effect.events.append({"event":"external_state","type":type,"time":start,"source_key":object.key})
 
-func _descendants(key: String) -> Array:
-	var members: Array=[key]
-	var transform: Dictionary=assets.component(key,"Transform")
-	for field in transform.get("refs",{}):
-		if str(field).begins_with(".m_Children["):
-			var child: Dictionary=assets.objects.get(transform.refs[field],{})
-			members.append_array(_descendants(str(child.get("refs",{}).get(".m_GameObject",""))))
-	return members
+
+func _descendants(key:String) -> Array:
+	return assets.descendants(key)
 
 func _play_clip(effect: Dictionary,key: String,node_name: String,start: float,speed: float=1.0,blend: float=0.0):
 	var path: String=""
 	var state: Dictionary=effect.state
 	if not state.is_empty() and state.nodes.has(key):
-		path=str(state.root.get_path_to(state.nodes[key]));if path==".":path=""
+		path = str(state.root.get_path_to(state.nodes[key]))
+		if path == ".": path = ""
 	var previous: Dictionary=effect.clips.get(key,{}).duplicate()
 	effect.clips[key]={"clip":node_name,"path":path,"key":key,"start":start,"speed":speed,"event_cursor":0,"blend":blend,"previous":previous,"initial_pose":assets.capture_float_pose(state,node_name,path) if blend>0.0 else {}}
 
@@ -449,7 +449,7 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 				var prior_visible: bool=node.visible
 				node.visible=bool(_value(effect,params.get("activate"),true))
 				if node.visible and not prior_visible:
-					for child_key in _descendants(key):
+					for child_key in assets.descendants(key):
 						var spec: Dictionary=effect.state.get("particles",{}).get(child_key,{})
 						if not spec.is_empty() and bool(spec.system.data.get("playOnAwake",false)) and spec.node.is_visible_in_tree():_particles(effect,child_key,moment,false,true)
 		"SetScale":
@@ -482,7 +482,7 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 					if player.node.has_method("emit_count"):player.node.emit_count(int(_value(effect,params.get("m_Count"),0)),moment-float(player.start))
 		"ParticleStopAction":_particles(effect,key,moment,bool(_value(effect,params.get("m_IncludeChildren"),false)),false)
 		"SetVisibilityRecursiveAction":
-			var keys: Array=_descendants(key) if bool(params.get("includeChildren",true)) else [key]
+			var keys: Array=assets.descendants(key) if bool(params.get("includeChildren",true)) else [key]
 			for child_key in keys:
 				if effect.state.get("renderers",{}).has(child_key):effect.state.renderers[child_key].visible=bool(_value(effect,params.get("visible"),true))
 				if effect.state.get("trail_renderers",{}).has(child_key):effect.state.trail_renderers[child_key].visible=bool(_value(effect,params.get("visible"),true))
@@ -500,7 +500,7 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
 			if bool(params.get("everyFrame",false)):effect.continuous.append(continuous)
 			_apply_continuous(effect,continuous)
 		"iTweenFadeToAction":
-			var keys: Array=_descendants(key) if bool(_value(effect,params.get("m_IncludeChildren"),false)) else [key]
+			var keys: Array=assets.descendants(key) if bool(_value(effect,params.get("m_IncludeChildren"),false)) else [key]
 			for child_key in keys:
 				for mat in effect.state.get("materials",{}).get(child_key,[]):effect.animations.append({"kind":"fade","material":mat,"origin":_alpha(mat),"destination":float(_value(effect,params.get("m_Alpha"),0.0)),"start":moment+float(_value(effect,params.get("delay"),0.0)),"duration":float(_value(effect,params.get("time"),0.0)),"ease":int(params.get("easeType",21)),"stop_on_exit":bool(_value(effect,params.get("stopOnExit"),false))})
 		"SetAlphaRecursiveAction":
@@ -572,7 +572,7 @@ func _particles(effect: Dictionary,key: String,moment: float,include_children: b
 	effect.events.append({"event":"particle_play" if play else "particle_stop","source_key":key,"time":moment})
 	if game.headless:return
 	var targets: Array=[key]
-	if include_children:targets=_descendants(key)
+	if include_children:targets=assets.descendants(key)
 	for target_key in targets:
 		if not effect.state.particles.has(target_key):continue
 		if _handle_shared_particle(effect, target_key, play):continue
@@ -613,12 +613,12 @@ func _animation_event(effect: Dictionary,player: Dictionary,event: Dictionary,mo
 	effect.events.append({"event":node_name,"time":moment,"clip":player.clip,"source_key":player.key})
 	if node_name.begins_with("PlayNewParticles"):
 		var field: String={"PlayNewParticles3":".m_Target","PlayNewParticles3andChilds":".m_Target2","PlayNewParticles3andChilds2":".m_Target3","PlayNewParticles3andChilds3":".m_Target4"}.get(node_name,"")
-		for object in assets.objects.values():
-			if object.type=="MonoBehaviour" and str(object.refs.get(".m_GameObject",""))==str(player.key) and object.refs.has(field):
+		for object in assets.behaviours_by_owner.get(player.key,[]):
+			if object.refs.has(field):
 				_particles(effect,str(object.refs[field]),moment,true,true)
 	elif node_name=="StartShake":
-		for object in assets.objects.values():
-			if object.type=="MonoBehaviour" and object.data.has("m_IntensityCurve") and str(object.refs.get(".m_GameObject",""))==str(player.key):
+		for object in assets.behaviours_by_owner.get(player.key,[]):
+			if object.data.has("m_IntensityCurve"):
 				var hold_at = null
 				if bool(object.data.get("m_Hold",false)): hold_at = float(object.data.get("m_HoldAtSec",0.0))
 				game.camera_shake.request_curve(Curves.vec(object.data.m_Amount),object.data.m_IntensityCurve,hold_at,bool(object.data.get("m_IsOverride",false)),str(effect.route_id)+":CameraShaker.StartShake")
@@ -660,6 +660,30 @@ func _source_look_at(node: Node3D,target: Vector3,world_up: Vector3):
 	node.quaternion=rotation
 	return rotation
 
+static func _missile_joint(paths: Dictionary, motion: Dictionary) -> Node3D:
+	var name_fragment := str(motion.get("joint", "TargetJoint"))
+	if name_fragment.is_empty(): return null
+	if not motion.has("bound_joint_path"):
+		motion.bound_joint_path = null
+		for path in paths:
+			if str(path).contains(name_fragment):
+				motion.bound_joint_path = path
+				break
+	if motion.bound_joint_path == null: return null
+	var joint = paths.get(motion.bound_joint_path)
+	return joint if is_instance_valid(joint) else null
+
+static func _missile_midpoint(motion: Dictionary, start: Vector3, end: Vector3) -> Vector3:
+	var midpoint := start.lerp(end, float(motion.get("center", 0.5)))
+	var height := float(motion.get("center_height", 0.0))
+	if start == end and height <= 0.0:
+		return midpoint + Vector3.UP * 2.0
+	var scale_factor := start.distance_to(end) / maxf(float(motion.get("distance_scale", 8.0)), 0.000001)
+	midpoint += Vector3.UP * height * scale_factor
+	var sideways := (end - start).cross(Vector3.UP).normalized()
+	var side_offset := float(motion.get("right", 0.0)) if motion.get("side_choice", false) else -float(motion.get("left", 0.0))
+	return midpoint + sideways * side_offset * scale_factor
+
 func _project(effect: Dictionary):
 	var source_projection=SourceProjection.from_game(game)
 	if source_projection!=null:
@@ -672,9 +696,7 @@ func _project(effect: Dictionary):
 			var t:=_ease(clampf((float(effect.age)-float(motion.begin))/maxf(0.000001,float(motion.flight)),0.0,1.0),int(motion.ease))
 			var start_world: Vector3=game.spatial_scene.screen_to_world(motion.start+game.shake_offset)
 			var end_world: Vector3=game.spatial_scene.screen_to_world(motion.end+game.shake_offset)
-			var joint: Node3D
-			for path in effect.state.paths:
-				if str(path).contains(str(motion.get("joint","TargetJoint"))) and str(motion.get("joint","TargetJoint"))!="":joint=effect.state.paths[path];break
+			var joint := _missile_joint(effect.state.paths, motion)
 			var midpoint: Vector3=start_world.lerp(end_world,float(motion.get("center",0.5)))
 			var up: Vector3=effect.projection.global_basis.y.normalized()
 			var distance:=start_world.distance_to(end_world)/PROJECTION_SCALE
@@ -699,6 +721,9 @@ func _project(effect: Dictionary):
 						var rotation=_source_look_at(effect.state.root,next,up)
 						if rotation is Quaternion:effect.state.source_rotations[effect.root_key]=rotation
 
+func _projection_visible(_effect:Dictionary)->bool:
+	return true
+
 func _project_phone(effect:Dictionary,projection):
 	if not is_instance_valid(effect.container):return
 	var anchor:Dictionary=projection.resolve_anchor(effect.follow_unit) if effect.has("follow_unit") else effect.get("source_anchor",{})
@@ -710,31 +735,25 @@ func _project_phone(effect:Dictionary,projection):
 		var reason="Phone effect lacks a verified source anchor"
 		if not effect.unsupported.has(reason):effect.unsupported.append(reason)
 		return
-	effect.container.visible=true
-	effect.container.position=SourceProjection.source_to_render(anchor.position)
+	var shown:=_projection_visible(effect)
+	if effect.container.visible!=shown:effect.container.visible=shown
+	var position:=SourceProjection.source_to_render(anchor.position)
+	if effect.container.position!=position:effect.container.position=position
 	if effect.get("source_actor_anchor",false):
 		if not anchor.has("rotation") or not anchor.has("scale"):
 			effect.source_projection_valid=false;effect.container.visible=false
 			projection.block("Hero-attached effect requires complete source Card pose");return
-		effect.projection.basis=SourceProjection.REFLECTION*Basis(anchor.rotation)*Basis.from_scale(anchor.scale)
+		var axes:=SourceProjection.REFLECTION*Basis(anchor.rotation)*Basis.from_scale(anchor.scale)
+		if effect.projection.basis!=axes:effect.projection.basis=axes
 	if not effect.has("motion"):return
 	var motion:Dictionary=effect.motion
 	if not motion.has("source_start") or not motion.has("source_end"):
 		effect.container.visible=false;projection.block("Phone missile requires explicit source start/end");return
 	var t:float=_ease(clampf((float(effect.age)-float(motion.begin))/maxf(0.000001,float(motion.flight)),0.0,1.0),int(motion.ease))
 	var start:Vector3=motion.source_start;var end:Vector3=motion.source_end
-	var midpoint:Vector3=start.lerp(end,float(motion.get("center",0.5)))
+	var midpoint:Vector3=motion.source_midpoint if motion.has("source_midpoint") else _missile_midpoint(motion, start, end)
 	var up:=Vector3.UP
-	var distance_scale:float=start.distance_to(end)/maxf(float(motion.get("distance_scale",8.0)),0.000001)
-	var height:float=float(motion.get("center_height",0.0))
-	if start==end and height<=0.0:midpoint+=up*2.0
-	else:
-		midpoint+=up*height*distance_scale
-		var sideways:Vector3=(end-start).cross(up).normalized()
-		midpoint+=sideways*(float(motion.get("right",0.0)) if bool(motion.get("side_choice",false)) else -float(motion.get("left",0.0)))*distance_scale
-	var joint:Node3D
-	for path in effect.state.paths:
-		if str(path).contains(str(motion.get("joint","TargetJoint"))) and str(motion.get("joint","TargetJoint"))!="":joint=effect.state.paths[path];break
+	var joint := _missile_joint(effect.state.paths, motion)
 	if is_instance_valid(joint):
 		if start!=end:
 			var rotation=_source_look_at(effect.state.root,SourceProjection.source_to_render(end),up)
@@ -827,46 +846,21 @@ func _sample(effect: Dictionary):
 		stage_started=_profile_effect_stage(stage_list,"audit",stage_started)
 		_profile_effect_row(effect,"sample",profile_started,stage_list)
 
+func _material_frame(effect: Dictionary) -> MaterialFrame:
+	var frame: MaterialFrame = effect.state.get(MaterialFrame.STATE_KEY)
+	if frame == null:
+		frame = MaterialFrame.new()
+		frame.bind(effect.state, true, _shader_uniforms)
+		effect.state[MaterialFrame.STATE_KEY] = frame
+	return frame
+
 func _sync_material_clock(effect: Dictionary):
-	for node_materials in effect.state.get("materials",{}).values():
-		for mat in node_materials:
-			if mat is ShaderMaterial:mat.set_shader_parameter("_UnityTimeX",clock_seconds*0.05)
+	if not game.headless:
+		_material_frame(effect).set_clock(clock_seconds * 0.05)
 
 func _bind_scene_inputs(effect: Dictionary):
-	if game.headless or not is_instance_valid(game.spatial_scene):return
-	var camera: Camera3D=game.spatial_scene.camera
-	var vp: Projection=camera.get_camera_projection()*Projection(camera.get_camera_transform().affine_inverse())
-	var ambient: Color=Color("e3e4e3").srgb_to_linear()*0.33
-	var main: DirectionalLight3D=game.spatial_scene.get_node_or_null("SoftWarmBoardLight")
-	for key in effect.state.get("materials",{}):
-		var node: Node3D=effect.state.get("renderers",{}).get(key,effect.state.get("nodes",{}).get(key))
-		if not is_instance_valid(node):continue
-		for mat in effect.state.materials[key]:
-			if not mat is ShaderMaterial:continue
-			var path: String=mat.get_meta("source_base_shader_path",mat.shader.resource_path)
-			if path.contains("addmultiply_world"):
-				mat.set_shader_parameter("_SourceViewProjection",vp);mat.set_shader_parameter("_GodotToSourceWorld",Transform3D.IDENTITY)
-			if path.contains("fresnel"):
-				mat.set_shader_parameter("_SourceCameraObject",node.to_local(camera.global_position));mat.set_shader_parameter("_GodotToSourceObject",Transform3D.IDENTITY)
-			mat.set_shader_parameter("_UnitySHW",Vector3(ambient.r,ambient.g,ambient.b))
-			if path.contains("urp_simple_lit"):
-				mat.set_shader_parameter("_UnitySHAr",Vector4(0,0,0,ambient.r));mat.set_shader_parameter("_UnitySHAg",Vector4(0,0,0,ambient.g));mat.set_shader_parameter("_UnitySHAb",Vector4(0,0,0,ambient.b))
-			if is_instance_valid(main):
-				var direction: Vector3=main.global_basis.z.normalized();var color: Color=main.light_color.srgb_to_linear()*main.light_energy
-				mat.set_shader_parameter("_MainLightPosition",Vector4(direction.x,direction.y,direction.z,0.0))
-				if path.contains("urp_simple_lit"):
-					mat.set_shader_parameter("_MainLightColor",Vector4(color.r,color.g,color.b,1.0))
-				else:
-					mat.set_shader_parameter("_MainLightColor",Vector3(color.r,color.g,color.b))
-			if not (path.contains("diffuse") or path.contains("urp_simple_lit")):continue
-			var positions:=PackedVector4Array();var colors:=PackedVector4Array();var attenuation:=PackedVector4Array();var directions:=PackedVector4Array()
-			for light in effect.state.get("lights",{}).values():
-				if not light is OmniLight3D or not light.is_visible_in_tree() or positions.size()>=8:continue
-				var position: Vector3=light.global_position;var color: Color=light.light_color.srgb_to_linear()*light.light_energy
-				var range_squared: float=pow(light.omni_range*light.global_basis.x.length(),2.0)
-				positions.append(Vector4(position.x,position.y,position.z,1.0));colors.append(Vector4(color.r,color.g,color.b,1.0));attenuation.append(Vector4(1.0/maxf(range_squared,0.000001),0,0,1));directions.append(Vector4(0,0,1,0))
-			var count:=positions.size();positions.resize(8);colors.resize(8);attenuation.resize(8);directions.resize(8)
-			mat.set_shader_parameter("_SourceAdditionalCount",count);mat.set_shader_parameter("_AdditionalLightsPosition",positions);mat.set_shader_parameter("_AdditionalLightsColor",colors);mat.set_shader_parameter("_AdditionalLightsAttenuation",attenuation);mat.set_shader_parameter("_AdditionalLightsSpotDir",directions)
+	if not game.headless and is_instance_valid(game.spatial_scene):
+		_material_frame(effect).sync_scene(game.spatial_scene, effect.state.get("lights", {}))
 
 func _source_animate_value(effect: Dictionary,params: Dictionary,curve: Dictionary,age: float,calculation: int,initial: float) -> float:
 	var keys: Array=curve.m_Curve
@@ -929,7 +923,7 @@ func _apply_continuous(effect: Dictionary,action: Dictionary,particle_sample_fol
 		var materials: Array=effect.state.get("materials",{}).get(action.key,[])
 		if action.kind=="alpha" and bool(params.get("m_IncludeChildren",false)):
 			materials=[]
-			for key in _descendants(action.key):materials.append_array(effect.state.get("materials",{}).get(key,[]))
+			for key in assets.descendants(action.key):materials.append_array(effect.state.get("materials",{}).get(key,[]))
 		var index:=int(_value(effect,params.get("materialIndex"),0))
 		if index>=0 and index<materials.size() and action.kind!="alpha":materials=[materials[index]]
 		for mat in materials:
@@ -973,6 +967,11 @@ func advance(delta: float):
 	# Main camera requests from all owners are sampled once by game, afterwards.
 
 func _record_materials(effect: Dictionary):
+	# MaterialFrame is rebound when live particle bindings change. The initial
+	# state also includes the trail and render-texture geometry built at spawn.
+	var bindings=effect.state.get(MaterialFrame.STATE_KEY)
+	if bindings!=null and effect.get("_observed_bindings")==bindings:return
+	effect._observed_bindings=bindings
 	for materials in effect.state.get("materials",{}).values():
 		for mat in materials:
 			if not is_instance_valid(mat):continue
@@ -1005,7 +1004,8 @@ func _dispose(effect: Dictionary):
 	if effect.has("hit_unit") and str(effect.hit_unit.key)==str(effect.hit_unit_key):game.native_combat._clear_pose(effect.hit_unit)
 	if effect.has("trails"):effect.trails.dispose()
 	if effect.has("components"):effect.components.dispose(float(effect.age))
-	history.append(_audit(effect));if history.size()>96:history.pop_front()
+	history.append(_audit(effect))
+	if history.size() > 96: history.pop_front()
 	if effect.has("rendertexture") and is_instance_valid(effect.rendertexture):effect.rendertexture.dispose();effect.rendertexture.queue_free()
 	if is_instance_valid(effect.container):effect.container.queue_free()
 	effects.erase(effect)

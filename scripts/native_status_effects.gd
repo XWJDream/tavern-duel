@@ -6,7 +6,6 @@ const TAUNT_DEATH_ROOT := "cab-69c88b234dfa427e02d1fcee9337ae34:-808381211450534
 const TAUNT_DEATH_CLIP := "cab-66e7137de3b79380e05eb711ae004556:-9087830074128989552"
 static var baked_taunt_enabled := true
 var controller: Node
-var _shader_uniforms: Dictionary = {}
 
 func setup_status(owner_game: Node,source_assets,owner_controller: Node,source_routes: Dictionary):
  controller=owner_controller;super.setup(owner_game,source_assets);routes=source_routes
@@ -115,6 +114,10 @@ func _apply_continuous(effect: Dictionary,action: Dictionary,particle_sample_fol
   if effect.clips.has(action.key):_set_clip_speed(effect.clips[action.key],speed,float(effect.get("status_action_time",effect.age)))
  else:super._apply_continuous(effect,action,particle_sample_follows)
 
+func _projection_visible(effect:Dictionary)->bool:
+ var unit:Dictionary=effect.get("follow_unit",{})
+ return not bool(effect.get("cached_none",false)) and not unit.get("hidden",false) and not unit.get("native_summon_hidden",false)
+
 func _project(effect: Dictionary):
  super._project(effect)
  if not is_instance_valid(effect.container):return
@@ -137,7 +140,8 @@ func _project(effect: Dictionary):
    if piece.get("native_actor",false):
     # The source status spell is attached to the live actor, carrying its
     # original combat/summon pose rather than a second screen-space ellipse.
-    effect.projection.global_transform=piece.actor.root.global_transform
+    var pose:Transform3D=piece.actor.root.global_transform
+    if effect.projection.global_transform!=pose:effect.projection.global_transform=pose
 
 func _audit(effect: Dictionary) -> Dictionary:
  var result: Dictionary=super._audit(effect)
@@ -147,22 +151,6 @@ func _audit(effect: Dictionary) -> Dictionary:
    var issue: String="particle:"+str(particle.get("source_key",""))+":"+str(field)
    if not result.unsupported.has(issue):result.unsupported.append(issue)
  return result
-
-func _material_frame(effect: Dictionary) -> MaterialFrame:
- var frame: MaterialFrame = effect.state.get(MaterialFrame.STATE_KEY)
- if frame == null:
-  frame = MaterialFrame.new()
-  frame.bind(effect.state, true, _shader_uniforms)
-  effect.state[MaterialFrame.STATE_KEY] = frame
- return frame
-
-func _sync_material_clock(effect: Dictionary):
- if not game.headless:
-  _material_frame(effect).set_clock(clock_seconds * 0.05)
-
-func _bind_scene_inputs(effect: Dictionary):
- if not game.headless and is_instance_valid(game.spatial_scene):
-  _material_frame(effect).sync_scene(game.spatial_scene, effect.state.get("lights", {}))
 
 func _sample_animations(effect: Dictionary,time: float):
  for player in effect.clips.values():_advance_clip_clock(player,time)

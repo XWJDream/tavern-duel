@@ -97,6 +97,13 @@ func relative_transform(node: Node3D, reference: Node3D) -> Transform3D:
  # Source SetupRenderObjects normalizes the Actor's world transform before
  # rendering its hierarchy. Compose local chains, never inverse(global)*global:
  # that roundtrip includes the animated board scale and can flip RT dimensions.
+ if is_instance_valid(reference) and is_instance_valid(node) and (node == reference or reference.is_ancestor_of(node)):
+  var relative := Transform3D.IDENTITY
+  var child: Node = node
+  while child != reference:
+   if child is Node3D:relative = child.transform * relative
+   child = child.get_parent()
+  return relative
  var reference_ancestors: Dictionary={}
  var cursor: Node=reference
  var reference_to_parent:=Transform3D.IDENTITY

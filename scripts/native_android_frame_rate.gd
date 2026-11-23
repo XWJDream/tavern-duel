@@ -1,10 +1,10 @@
 extends Node
-## Request the high-refresh cadence on the actual Android game surface.
+## Match the Android game surface's requested cadence to the game's frame cap.
 
 signal request_finished(status: StringName)
 
-const REQUEST_HZ := 120.0
-const MIN_SUPPORTED_HZ := 119.0
+const TARGET_HZ := 60.0
+const SLOW_FRAME_USEC := 1_200_000.0 / TARGET_HZ
 const REQUEST_TIMEOUT_MSEC := 2000
 const RETRY_SECONDS := 0.1
 const FRAME_RATE_COMPATIBILITY_DEFAULT := 0
@@ -16,10 +16,20 @@ var applied: bool:
 var _serial := 0
 var _deadline_msec := 0
 var _surface_class := ""
+var _match_view: SubViewport
+var _power_manager: Object
+var _thermal_status := 0
+var _level := 0
+var _last_frame_us := 0
+var _window_start_us := 0
+var _frames := 0
+var _slow := 0
+var _recovery_windows := 0
+const MATCH_SCALES := [1.0, 0.88, 0.77]
 
 
 static func supported() -> bool:
-	if not OS.has_feature("android") or RenderingServer.get_current_rendering_method() != "gl_compatibility":
+	if not OS.has_feature("android"):
 		return false
 	if not Engine.has_singleton("AndroidRuntime") or not Engine.has_singleton("JavaClassWrapper"):
 		return false
@@ -40,14 +50,17 @@ static func supported() -> bool:
 	var width: int = active_mode.getPhysicalWidth()
 	var height: int = active_mode.getPhysicalHeight()
 	for mode in modes:
-		if mode != null and float(mode.getRefreshRate()) >= MIN_SUPPORTED_HZ \
+		if mode != null and float(mode.getRefreshRate()) >= TARGET_HZ - 1.0 \
 				and int(mode.getPhysicalWidth()) == width and int(mode.getPhysicalHeight()) == height:
 			return true
 	return false
 
 
 func _ready() -> void:
+	set_process(false)
 	get_window().size_changed.connect(_reapply)
+	if supported():
+		ensure_requested()
 
 
 func _notification(what: int) -> void:
@@ -63,10 +76,68 @@ func ensure_requested() -> bool:
 
 func get_audit() -> Dictionary:
 	return {
-		"requested_hz": REQUEST_HZ,
+		"effects_profile": "full",
+		"target_fps": TARGET_HZ,
+		"requested_hz": TARGET_HZ,
+		"engine_cap": Engine.max_fps,
 		"status": str(status),
 		"surface_class": _surface_class,
+		"match_3d_scale": _match_view.scaling_3d_scale if is_instance_valid(_match_view) else 1.0,
+		"thermal_status": _thermal_status,
 	}
+
+func bind_match_view(view: SubViewport) -> void:
+	if not supported() or not is_instance_valid(view): return
+	_match_view = view
+	var activity = Engine.get_singleton("AndroidRuntime").getActivity()
+	_power_manager = activity.getSystemService("power") if activity != null else null
+	_last_frame_us = 0
+	_window_start_us = 0
+	_frames = 0
+	_slow = 0
+	_level = 0
+	_recovery_windows = 0
+	set_process(true)
+
+func _process(_dt: float) -> void:
+	if not is_instance_valid(_match_view):
+		set_process(false)
+		return
+	var now := Time.get_ticks_usec()
+	var elapsed := now - _last_frame_us
+	_last_frame_us = now
+	if _window_start_us == 0 or elapsed > 500000:
+		_window_start_us = now
+		_frames = 0
+		_slow = 0
+		return
+	_frames += 1
+	if elapsed > SLOW_FRAME_USEC: _slow += 1
+	if now - _window_start_us < 3000000: return
+	if _power_manager != null: _thermal_status = _power_manager.getCurrentThermalStatus()
+	var miss_ratio := float(_slow) / _frames
+	var thermal_level := 2 if _thermal_status >= 2 else (1 if _thermal_status == 1 else 0)
+	# Isolated effect stalls should not resize render buffers. Recover slowly
+	# so a short quiet phase between plays doesn't undo the preceding adjustment.
+	if _level < thermal_level or miss_ratio > 0.08:
+		_level = mini(_level + 1, MATCH_SCALES.size() - 1)
+		_recovery_windows = 0
+	elif miss_ratio < 0.015 and _level > thermal_level:
+		_recovery_windows += 1
+		if _recovery_windows >= 4:
+			_level -= 1
+			_recovery_windows = 0
+	else:
+		_recovery_windows = 0
+	# Preserve readable world-space hand and mana text on small displays. The
+	# board's output texture, root canvas, picking and card bake targets stay full size.
+	var floor_scale := minf(1.0, 900.0 / maxi(1, _match_view.size.y))
+	var next_scale := maxf(MATCH_SCALES[_level], floor_scale)
+	if not is_equal_approx(_match_view.scaling_3d_scale, next_scale):
+		_match_view.scaling_3d_scale = next_scale
+	_window_start_us = now
+	_frames = 0
+	_slow = 0
 
 
 func _reapply() -> void:
@@ -123,7 +194,7 @@ func _set_rate_on_ui_thread(activity: Object, serial: int, deadline_msec: int) -
 	var surface_class: String = view.get_java_class().get_java_class_name()
 	if Time.get_ticks_msec() >= deadline_msec:
 		return
-	surface.setFrameRate(REQUEST_HZ, FRAME_RATE_COMPATIBILITY_DEFAULT)
+	surface.setFrameRate(TARGET_HZ, FRAME_RATE_COMPATIBILITY_DEFAULT)
 	var java := Engine.get_singleton("JavaClassWrapper")
 	var result := &"applied" if java.get_exception() == null else &"java_exception"
 	_finish.call_deferred(serial, result, surface_class)

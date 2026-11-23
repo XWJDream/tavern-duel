@@ -1,4 +1,5 @@
 extends Node
+var _fade_materials: Array[ShaderMaterial]=[]
 ## Source-owned EndGameScreen / EndGameTwoScoop presentation, no account rewards.
 ## Source CIL: 06004CB2/3, 06004D9B/C/E, 06004E56/5B; build 37.0.0.255130.
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
@@ -36,43 +37,86 @@ var blockers: Array=[]
 var binding: Dictionary={}
 var root_key: String=""
 var source_screen: Dictionary={}
+var source_timeline: Dictionary={}
 var initial_poses: Dictionary={}
 var _preparation_parent: Node3D
 var _prepared_screens: Dictionary = {}
+var _refill_queue: Array[bool] = []
+const REFILL_NODES_PER_STEP := 4
+const REFILL_BUDGET_USEC := 1000
 
 func setup(owner_game: Node,source_assets):
  game=owner_game;assets=source_assets
  background_effect=preload("res://scripts/native_endgame_background.gd").new();add_child(background_effect);background_effect.setup(game)
  var path: String=assets.base_path+"data/hero_portrait_binding.json"
  if FileAccess.file_exists(path):binding=JSON.parse_string(FileAccess.get_file_as_string(path))
+ var timeline_path: String=assets.base_path+"data/result_screen_timeline.json"
+ source_timeline=JSON.parse_string(FileAccess.get_file_as_string(timeline_path)) if FileAccess.file_exists(timeline_path) else {}
  cull_adapter=preload("res://scripts/native_damage_splat.gd").new();add_child(cull_adapter)
  scene_binder=preload("res://scripts/native_combat_effects.gd").new();add_child(scene_binder);scene_binder.game=game
  text_renderer=preload("res://scripts/native_endgame_text.gd").new();text_renderer.setup(assets)
 
 func prepare_screen(victory: bool) -> bool:
- if game.headless or _prepared_screens.has(victory):return false
+ if game.headless:return false
+ var prepared := _screen_in_preparation(victory)
+ if prepared.pending.is_empty():return false
+ while not prepared.pending.is_empty():
+  assets.build_result_node(prepared.pending)
+ for row in binding.get("portraits",[]):
+  assets.load_texture(row.portrait_texture)
+ _refill_queue.erase(victory)
+ return true
+
+func _screen_in_preparation(victory: bool) -> Dictionary:
+ if _prepared_screens.has(victory):return _prepared_screens[victory]
  if not is_instance_valid(_preparation_parent):
   _preparation_parent=Node3D.new()
   _preparation_parent.name="PreparedEndgameScreens"
   _preparation_parent.hide()
   add_child(_preparation_parent)
- var prepared := _instantiate_screen(victory, _preparation_parent)
+ var pending: Array = []
+ var prepared := {"pending":pending, "descriptor":_screen_descriptor(victory)}
+ # A stack builds the screen before its actor, matching synchronous construction.
  if not binding.is_empty():
-  prepared.actor = assets.instantiate(str(binding.actor_root), _preparation_parent)
-  for row in binding.portraits:
-   assets.load_texture(row.portrait_texture)
+  prepared.actor = assets.queue_result_prefab(str(binding.actor_root), _preparation_parent, pending)
+ prepared.state = assets.queue_result_prefab(VICTORY_ROOT if victory else DEFEAT_ROOT, _preparation_parent, pending)
  _prepared_screens[victory] = prepared
- return true
+ return prepared
+
+func refill_screen_step() -> bool:
+ if _refill_queue.is_empty():return true
+ var victory := _refill_queue[0]
+ var prepared := _screen_in_preparation(victory)
+ var deadline := Time.get_ticks_usec() + REFILL_BUDGET_USEC
+ for i in REFILL_NODES_PER_STEP:
+  assets.build_result_node(prepared.pending)
+  if prepared.pending.is_empty():
+   _refill_queue.pop_front()
+   break
+  if Time.get_ticks_usec() >= deadline:break
+ return _refill_queue.is_empty()
 
 func _instantiate_screen(victory: bool, parent: Node3D) -> Dictionary:
+ return {"state":assets.instantiate(VICTORY_ROOT if victory else DEFEAT_ROOT, parent), "descriptor":_screen_descriptor(victory)}
+
+func _screen_descriptor(victory: bool) -> Dictionary:
  var key := VICTORY_ROOT if victory else DEFEAT_ROOT
  var class_name_key := "VictoryScreen" if victory else "DefeatScreen"
- var descriptor: Dictionary = {}
- for record in assets.objects.values():
-  if record.get("class_name", "") == class_name_key and record.refs.get(".m_GameObject") == key:
-   descriptor = record
-   break
- return {"state": assets.instantiate(key, parent), "descriptor": descriptor}
+ for record in assets.behaviours_by_owner.get(key, []):
+  if record.get("class_name", "") == class_name_key:
+   return record
+ return {}
+
+func _take_screen(victory: bool, parent: Node3D) -> Dictionary:
+ if not _prepared_screens.has(victory):return _instantiate_screen(victory, parent)
+ var prepared: Dictionary = _prepared_screens[victory]
+ # A short match can end between slices. Complete the same instance before showing it.
+ while not prepared.pending.is_empty():
+  assets.build_result_node(prepared.pending)
+ _prepared_screens.erase(victory)
+ if not _refill_queue.has(victory):_refill_queue.append(victory)
+ prepared.state.root.reparent(parent, false)
+ return prepared
 
 func show(snapshot: Dictionary) -> bool:
  if phase!="idle":return false
@@ -95,12 +139,7 @@ func show(snapshot: Dictionary) -> bool:
    # TwoScoop source START_POSITION and phone root override are already world
    # placement. Do not subtract the source origin or add a synthetic 10-unit lift.
    projection.basis=SourceProjection.REFLECTION;projection.position=Vector3.ZERO
-  var prepared: Dictionary = _prepared_screens.get(victory, {})
-  if prepared.is_empty():
-   prepared = _instantiate_screen(victory, projection)
-  else:
-   _prepared_screens.erase(victory)
-   prepared.state.root.reparent(projection, false)
+  var prepared := _take_screen(victory, projection)
   state=prepared.state;state.root.visible=true
   source_screen=prepared.descriptor
   _apply_screen_overrides(state)
@@ -125,6 +164,7 @@ func show(snapshot: Dictionary) -> bool:
   text_renderer.build(state,screen_kind,str(result.get("outcome","")))
   components=preload("res://scripts/native_combat_components.gd").new();components.setup(state,assets,33017)
   _start_particles()
+  _collect_fade_materials()
   # Source geometry uses the reflected source/board registration. Undo Godot's
   # additional front-face flip, exactly as the verified original damage path.
   # Hand-built Godot text triangles already use native winding and are excluded.
@@ -229,12 +269,10 @@ func _schedule_source_show():
  _load_source_timeline()
 
 func _load_source_timeline():
- var path: String=assets.base_path+"data/result_screen_timeline.json"
- if not FileAccess.file_exists(path):
+ if source_timeline.is_empty():
   blockers.append("Source AnimateAll timeline not yet bound")
   return
- var data: Dictionary=JSON.parse_string(FileAccess.get_file_as_string(path))
- for row in data.get(screen_kind.trim_suffix("_screen"),[]):
+ for row in source_timeline.get(screen_kind.trim_suffix("_screen"),[]):
   if not fields.has(row.field):continue
   var property: String={"MoveTo":"position","ScaleTo":"scale","RotateTo":"rotation_degrees"}.get(row.kind,"")
   var params: Dictionary=row.params
@@ -304,14 +342,25 @@ func _sample():
  scene_binder._bind_scene_inputs({"state":actor})
  text_renderer.set_continue_visible(phase!="closing")
 
-func _fade_scoop(alpha: float):
+func _collect_fade_materials():
+ _fade_materials.clear()
  for scope in [state,actor]:
   for key in scope.get("materials",{}):
    var node: Node3D=scope.get("nodes",{}).get(key)
    if node!=null and not (node==scoop or scoop.is_ancestor_of(node)):continue
    for mat in scope.materials[key]:
     if mat is ShaderMaterial and mat.get_meta("source_colors",{}).has("_Color"):
-     assets.set_material_float(mat,"_Color.a",alpha)
+     _fade_materials.append(mat)
+
+func _fade_scoop(alpha: float):
+ for mat in _fade_materials:
+  var colors: Dictionary=mat.get_meta("source_colors")
+  var tint: Color=colors["_Color"]
+  tint.a=alpha
+  if colors["_Color"]!=tint:
+   colors["_Color"]=tint
+  if mat.get_shader_parameter("_Color")!=tint:
+   mat.set_shader_parameter("_Color",tint)
  text_renderer.set_banner_alpha(alpha)
 
 func can_close() -> bool:
@@ -342,6 +391,7 @@ func sync():
  if background_effect!=null:background_effect.sync()
 
 func clear():
+ _fade_materials.clear()
  if components!=null:components.dispose(age)
  if is_instance_valid(container):container.visible=false;container.queue_free()
  container=null;projection=null;scoop=null;state={};actor={};fields.clear();initial_poses.clear();tweens.clear();particles.clear();history.clear();blockers.clear()

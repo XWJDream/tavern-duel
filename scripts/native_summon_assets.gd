@@ -10,6 +10,7 @@ var objects: Dictionary = {}
 var mesh_cache: Dictionary = {}
 var texture_cache: Dictionary = {}
 var clips: Dictionary = {}
+var _animation_tracks = preload("res://scripts/source_animation_tracks.gd").new()
 var missing: Array = []
 var material_audit: Array = []
 var renderer: Node
@@ -21,14 +22,19 @@ func setup(card_renderer: Node = null) -> void:
 	for key in objects:
 		if objects[key].type=="AnimationClip": clips[objects[key].name]=objects[key]
 
+var _clip_lengths: Dictionary = {}
+
 func clip_length(clip_name: String) -> float:
 	if not clips.has(clip_name): return 0.0
+	var cached: Dictionary = _clip_lengths.get(clip_name, {})
+	if not cached.is_empty() and is_same(cached.clip, clips[clip_name]): return cached.duration
 	var length := 0.0
 	var d: Dictionary=clips[clip_name].data
 	for kind in ["m_PositionCurves","m_RotationCurves","m_EulerCurves","m_ScaleCurves","m_FloatCurves"]:
 		for track in d.get(kind,[]):
 			for key in track.curve.get("m_Curve",[]):length=maxf(length,float(key.time))
 	for event in d.get("m_Events",[]):length=maxf(length,float(event.time))
+	_clip_lengths[clip_name] = {"clip":clips[clip_name],"duration":length}
 	return length
 
 func component(go_key: String, kind: String) -> Dictionary:
@@ -168,23 +174,23 @@ func sample_clip(state: Dictionary, clip_name: String, time: float, target_path:
 	if state.is_empty() or not clips.has(clip_name):return
 	var root: Node3D=state.paths.get(target_path)
 	if not is_instance_valid(root):return
-	var d: Dictionary=clips[clip_name].data
+	var d: Dictionary=_animation_tracks.data_for(clips[clip_name])
 	for kind in ["m_PositionCurves","m_RotationCurves","m_ScaleCurves","m_EulerCurves"]:
 		for track in d.get(kind,[]):
 			var path: String=target_path+("/" if target_path!="" and str(track.path)!="" else "")+str(track.path)
 			var target: Node3D=state.paths.get(path)
 			if not is_instance_valid(target):continue
 			match kind:
-				"m_PositionCurves":target.position=Curves.vector_curve(track.curve,time)
-				"m_RotationCurves":target.quaternion=Curves.quaternion_curve(track.curve,time)
-				"m_ScaleCurves":target.scale=Curves.vector_curve(track.curve,time,Vector3.ONE)
-				"m_EulerCurves":target.rotation=Curves.vector_curve(track.curve,time)*PI/180.0
+				"m_PositionCurves":target.position=track.sampler.vector(time)
+				"m_RotationCurves":target.quaternion=track.sampler.rotation(time)
+				"m_ScaleCurves":target.scale=track.sampler.vector(time,Vector3.ONE)
+				"m_EulerCurves":target.rotation=track.sampler.vector(time)*PI/180.0
 	for track in d.get("m_FloatCurves",[]):
 		var path: String=target_path+("/" if target_path!="" and str(track.path)!="" else "")+str(track.path)
 		var target: Node3D=state.paths.get(path)
 		if not is_instance_valid(target):continue
 		var key: String=target.get_meta("source_key","")
-		var value: float=Curves.scalar_keys(track.curve.m_Curve,time)
+		var value: float=track.sampler.scalar(time)
 		if track.attribute=="m_Enabled":
 			if state.renderers.has(key):state.renderers[key].visible=value>=0.5
 		elif int(track.classID)==21:

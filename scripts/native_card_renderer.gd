@@ -146,6 +146,18 @@ func card_raster_scale() -> float:
 	# Mirrors the original per-RTT high tier1.5, not a global Unity renderScale.
 	return 1.5 if minf(float(get_window().size.x)/1600.0,float(get_window().size.y)/900.0)>1.0 else 1.0
 
+func face_signature(key: String, definition: Dictionary) -> Array:
+	var description := "\n".join(PackedStringArray(definition.get("desc", [])))
+	var face: Dictionary = cards.get(key, {})
+	if not description.is_empty() and face.has("description_equations"):
+		# A successful rich glyph build uses the localized source text keyed by card.
+		# A fallback Label3D instead uses the plain definition above.
+		description = rich_descriptions[key].rich_desc_base
+	return [definition.kind, definition.art, definition.name, definition.cost,
+		definition.get("atk", 0), definition.get("hp", 0), definition.get("race_name", ""),
+		definition.get("frame", "frame-minion-neutral" if definition.kind == "minion" else "frame-spell-mage"),
+		description]
+
 func build_card(key: String,d: Dictionary,portrait: Texture2D)->Texture2D:
 	if cards.has(key):return cards[key].get('cached_output',cards[key].get('output_viewport',cards[key].viewport).get_texture())
 	var minion=d.kind=='minion';var prof=profiles['minion_in_hand' if minion else 'spell_in_hand']
@@ -730,25 +742,25 @@ func _update_health_stat_tint(state: Dictionary, health: int, max_health: int, b
 	if not is_instance_valid(node) or not node is MeshInstance3D:return
 	var material=node.mesh.surface_get_material(0)
 	if material is ShaderMaterial:
-		material.set_shader_parameter("text_tint",health_stat_color(health,max_health,base_health,OS.has_feature("android") or OS.has_feature("ios")))
+		var color := health_stat_color(health,max_health,base_health,OS.has_feature("android") or OS.has_feature("ios"))
+		if material.get_shader_parameter("text_tint") != color: material.set_shader_parameter("text_tint", color)
 
 func clone_world_hand(key: String) -> Dictionary:
 	# Duplicate real source geometry/glyphs, not a new card-face quad.
 	var source: Node3D=cards[key].viewport.get_child(0)
-	var outer: Node3D=source.duplicate()
-	outer.scale=Vector3.ONE
-	var actor: Node3D=outer.get_child(0)
-	outer.remove_child(actor);outer.free()
+	var actor: Node3D=source.get_child(0).duplicate()
 	var state: Dictionary={"root":actor,"nodes":{},"paths":{},"renderers":{},"materials":{},"particles":{},"source_key":"cab-69c88b234dfa427e02d1fcee9337ae34:-2189759849338270441"}
-	_index_world_clone(actor,actor,state)
+	_index_world_clone(actor,"",state)
 	return state
 
-func _index_world_clone(node: Node,root: Node3D,state: Dictionary):
+func _index_world_clone(node: Node,path: String,state: Dictionary):
 	if node is MeshInstance3D:
-		state.renderers[str(root.get_path_to(node))]=node
+		state.renderers["." if path.is_empty() else path]=node
 	if node is Node3D:
-		state.paths[str(root.get_path_to(node)).trim_prefix(".")]=node
-	for child in node.get_children():_index_world_clone(child,root,state)
+		state.paths[path]=node
+	for child in node.get_children():
+		var child_path := str(child.name) if path.is_empty() else path+"/"+str(child.name)
+		_index_world_clone(child,child_path,state)
 
 func build_world_hero(key: String, definition: Dictionary, portrait: Texture2D) -> Dictionary:
 	return _build_world_source_character("hero_in_play",key,definition,portrait)
