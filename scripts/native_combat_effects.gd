@@ -565,6 +565,12 @@ func _handle_shared_particle(_effect: Dictionary, _key: String, _play: bool) -> 
 	return false
 
 func _set_particle_material(effect: Dictionary, key: String, material: Material) -> void:
+	var frame: MaterialFrame = effect.state.get(MaterialFrame.STATE_KEY)
+	if frame != null and effect.get("append_particle_materials", false) and not effect.state.materials.has(key):
+		effect.state.materials[key] = [material]
+		frame.append_particle_material(key, material, effect.state, _shader_uniforms)
+		_record_observed_material(effect, material)
+		return
 	effect.state.materials[key] = [material]
 	MaterialFrame.invalidate(effect.state)
 
@@ -813,7 +819,8 @@ func _sample(effect: Dictionary):
 	# These routes have several expensive independent emitters. Start
 	# their numerical work together, then publish every mesh in source order.
 	if effect.route_id in ["CS2_029/start", "CS2_029/missile", "EX1_277/missile",
-			"EX1_277/impact", "EX1_308/missile", "EX1_308/impact"]:
+			"EX1_277/impact", "EX1_308/missile", "EX1_308/impact", "endgame_win/root", "endgame_lose/root",
+			"endgame_draw_opponent/root"]:
 		for player in effect.particles.values():
 			var pending = player.node.queue_leaf_seek(float(effect.age) - float(player.start))
 			if pending != null:
@@ -974,9 +981,14 @@ func _record_materials(effect: Dictionary):
 	effect._observed_bindings=bindings
 	for materials in effect.state.get("materials",{}).values():
 		for mat in materials:
-			if not is_instance_valid(mat):continue
-			var key: String=mat.get_meta("source_key","")
-			effect.observed_materials[key]={"source_key":key,"shader":mat.get_meta("source_base_shader_path",mat.shader.resource_path) if mat is ShaderMaterial else "StandardMaterial3D","compatibility":mat.get_meta("compatibility","")}
+			_record_observed_material(effect, mat)
+
+func _record_observed_material(effect: Dictionary, material: Material) -> void:
+	if not is_instance_valid(material):return
+	var key: String = material.get_meta("source_key", "")
+	effect.observed_materials[key] = {"source_key":key,
+		"shader":material.get_meta("source_base_shader_path", material.shader.resource_path) if material is ShaderMaterial and material.shader != null else "StandardMaterial3D",
+		"compatibility":material.get_meta("compatibility", "")}
 
 func _audit(effect: Dictionary) -> Dictionary:
 	var particles: Array=[]

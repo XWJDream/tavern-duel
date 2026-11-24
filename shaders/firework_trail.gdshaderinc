@@ -1,5 +1,9 @@
 // Event-only trails use the parent solver's original seeded births.
+#ifdef TRAIL_LAYERED
+uniform sampler2DArray trail_births : filter_nearest, repeat_disable;
+#else
 uniform sampler2D trail_births : filter_nearest, repeat_disable;
+#endif
 uniform int trail_first;
 uniform int trail_count;
 uniform int trail_capacity;
@@ -19,6 +23,14 @@ uniform vec4 trail_low_rgb[8];
 uniform vec2 trail_low_alpha[8];
 uniform int trail_low_colors;
 uniform int trail_low_alphas;
+
+vec4 trail_texel(ivec2 at) {
+#ifdef TRAIL_LAYERED
+	return texelFetch(trail_births, ivec3(at.x, 0, at.y), 0);
+#else
+	return texelFetch(trail_births, at, 0);
+#endif
+}
 
 #ifdef TRAIL_HORIZONTAL
 uniform vec3 trail_plane_right;
@@ -89,9 +101,9 @@ void trail_vertex(int id, vec2 uv, mat4 view, mat4 inverse_view, mat4 projection
 #else
 	ivec2 at = ivec2((slot % 128)*4,slot/128);
 #endif
-	vec4 shape = texelFetch(trail_births,at,0);
-	vec4 speed = texelFetch(trail_births,at+ivec2(1,0),0);
-	vec4 params = texelFetch(trail_births,at+ivec2(2,0),0);
+	vec4 shape = trail_texel(at);
+	vec4 speed = trail_texel(at+ivec2(1,0));
+	vec4 params = trail_texel(at+ivec2(2,0));
 	float age = trail_time - shape.w;
 	if (age < 0.0 || age >= speed.w) {
 		vertex = vec3(0.0);
@@ -102,7 +114,7 @@ void trail_vertex(int id, vec2 uv, mat4 view, mat4 inverse_view, mat4 projection
 	vec3 offset = speed.xyz*age;
 	float spin = trail_spin;
 #ifdef TRAIL_FORCE
-	vec4 force = texelFetch(trail_births,at+ivec2(4,0),0);
+	vec4 force = trail_texel(at+ivec2(4,0));
 	// The CPU solver integrates velocity first in 1/120 s steps and then
 	// integrates the fractional tail once from the previous checkpoint.
 	float steps = floor(age*120.0);
@@ -151,5 +163,5 @@ void trail_vertex(int id, vec2 uv, mat4 view, mat4 inverse_view, mat4 projection
 	vertex = center + (2.0*uv.x-1.0)*x + (1.0-2.0*uv.y)*y;
 	vec4 tint = trail_color(phase,false);
 	if (trail_paired) { tint = mix(trail_color(phase,true),tint,params.z); }
-	color = floor(clamp(texelFetch(trail_births,at+ivec2(3,0),0)*tint,vec4(0.0),vec4(1.0))*255.0)/255.0;
+	color = floor(clamp(trail_texel(at+ivec2(3,0))*tint,vec4(0.0),vec4(1.0))*255.0)/255.0;
 }

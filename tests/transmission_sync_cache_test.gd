@@ -50,8 +50,90 @@ func run():
  base_material_values(tx)
  await geometry_lifecycle(tx,view,scene)
  zero_layer_lifecycle(tx,scene)
+ prepared_mesh_lifecycle(tx,scene)
+ prepared_capture_handoff()
+ dormant_material_lifecycle(tx,scene)
  print("TRANSMISSION_SYNC_CACHE_PASS uniforms/null/texture/next-pass/shader edits, source immutability, hidden reveal and free cleanup")
  tx.queue_free();view.queue_free();quit()
+
+func prepared_capture_handoff():
+ var tx := Transmission.new()
+ root.add_child(tx)
+ var original = material()
+ original.set_shader_parameter("amount", 0.12)
+ tx.prepare_surface_material(original)
+ var id: int = original.get_instance_id()
+ var warm: Material = tx.material_cache[id]
+ var color: Material
+ if tx.radiance_capture != null:
+  color = tx.radiance_capture.material_cache[id]
+  assert(tx.radiance_capture.transmission_view == null)
+ assert(tx.transmission_view == null)
+ var view := SubViewport.new()
+ view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+ root.add_child(view)
+ var scene := Node3D.new()
+ view.add_child(scene)
+ var source := MeshInstance3D.new()
+ source.mesh = QuadMesh.new()
+ source.material_override = original
+ scene.add_child(source)
+ original.set_shader_parameter("amount", 0.71)
+ tx.setup(view, scene, null, false)
+ tx.sync()
+ var key := source.get_instance_id()
+ assert(tx.mirrors[key].get_surface_override_material(0) == warm)
+ assert(is_equal_approx(warm.get_shader_parameter("amount"), 0.71))
+ if color != null:
+  assert(tx.radiance_capture.mirrors[key].get_surface_override_material(0) == color)
+  assert(is_equal_approx(color.get_shader_parameter("amount"), 0.71))
+ tx.free()
+ assert(view.render_target_update_mode == SubViewport.UPDATE_ALWAYS)
+ view.free()
+
+func dormant_material_lifecycle(tx: Transmission, scene: Node3D) -> void:
+ var source := MeshInstance3D.new()
+ source.mesh = QuadMesh.new()
+ source.material_override = material()
+ var id := source.material_override.get_instance_id()
+ tx.prepare_surface_material(source.material_override, true)
+ var warmed: Material = tx.material_cache[id]
+ for frame in 3:tx.sync()
+ assert(tx.material_cache[id] == warmed)
+ source.material_override.set_shader_parameter("amount", 0.42)
+ scene.add_child(source)
+ tx.sync()
+ assert(tx.mirrors[source.get_instance_id()].get_surface_override_material(0) == warmed)
+ assert(is_equal_approx(warmed.get_shader_parameter("amount"), 0.42))
+ assert(not tx._prepared_material_sources.has(id))
+ source.free()
+ tx.sync()
+ assert(not tx.material_cache.has(id))
+ var abandoned: Material = material()
+ id = abandoned.get_instance_id()
+ tx.prepare_surface_material(abandoned, true)
+ abandoned = null
+ tx.sync()
+ assert(not tx.material_cache.has(id))
+
+func prepared_mesh_lifecycle(tx,scene):
+ var source := MeshInstance3D.new()
+ var mesh := ArrayMesh.new()
+ source.mesh = mesh
+ source.material_override = material()
+ Transmission.register_fixed_shader_inputs(source)
+ scene.add_child(source)
+ tx.sync()
+ var key := source.material_override.get_instance_id()
+ assert(tx.material_cache.has(key) and mesh.get_surface_count() == 0)
+ var prepared: Material = tx.material_cache[key]
+ mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, QuadMesh.new().get_mesh_arrays())
+ tx.sync()
+ assert(tx.mirrors[source.get_instance_id()].get_surface_override_material(0) == prepared)
+ source.free()
+ tx.sync()
+ assert(not tx.material_cache.has(key))
+
 func zero_layer_lifecycle(tx,scene):
  var source:=MeshInstance3D.new()
  source.mesh=QuadMesh.new()

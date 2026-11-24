@@ -4,6 +4,7 @@ var _fade_materials: Array[ShaderMaterial]=[]
 ## Source CIL: 06004CB2/3, 06004D9B/C/E, 06004E56/5B; build 37.0.0.255130.
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
+const ParticlePlayer = preload("res://scripts/native_combat_particles.gd")
 const START_POSITION=Vector3(-7.8,8.2,-5.0)
 const PROJECTION_SCALE=0.702
 const VICTORY_ROOT := "cab-69c88b234dfa427e02d1fcee9337ae34:-1629742064369035632"
@@ -56,15 +57,17 @@ func setup(owner_game: Node,source_assets):
  scene_binder=preload("res://scripts/native_combat_effects.gd").new();add_child(scene_binder);scene_binder.game=game
  text_renderer=preload("res://scripts/native_endgame_text.gd").new();text_renderer.setup(assets)
 
+func prefetch_textures() -> void:
+ if game.headless:return
+ for key in [DEFEAT_ROOT, VICTORY_ROOT, binding.get("actor_root", "")]:
+  if not key.is_empty():assets.prefetch_prefab_textures(key)
+ for row in binding.get("portraits", []):assets.prefetch_texture(row.portrait_texture)
+
 func prepare_screen(victory: bool) -> bool:
  if game.headless:return false
  var prepared := _screen_in_preparation(victory)
- if prepared.pending.is_empty():return false
- while not prepared.pending.is_empty():
-  assets.build_result_node(prepared.pending)
- for row in binding.get("portraits",[]):
-  assets.load_texture(row.portrait_texture)
- _refill_queue.erase(victory)
+ if prepared.ready:return false
+ while not prepare_screen_step(victory, 4000, 64, true):pass
  return true
 
 func _screen_in_preparation(victory: bool) -> Dictionary:
@@ -75,25 +78,65 @@ func _screen_in_preparation(victory: bool) -> Dictionary:
   _preparation_parent.hide()
   add_child(_preparation_parent)
  var pending: Array = []
- var prepared := {"pending":pending, "descriptor":_screen_descriptor(victory)}
+ var prepared := {"pending":pending, "materials":[], "particle_jobs":[], "particles":{},
+  "portraits":binding.get("portraits", []).duplicate(),
+  "descriptor":_screen_descriptor(victory), "ready":false}
  # A stack builds the screen before its actor, matching synchronous construction.
  if not binding.is_empty():
   prepared.actor = assets.queue_result_prefab(str(binding.actor_root), _preparation_parent, pending)
  prepared.state = assets.queue_result_prefab(VICTORY_ROOT if victory else DEFEAT_ROOT, _preparation_parent, pending)
+ prepared.capture = preload("res://scripts/native_combat_transmission.gd").new()
+ background_effect.add_child(prepared.capture)
  _prepared_screens[victory] = prepared
  return prepared
 
-func refill_screen_step() -> bool:
- if _refill_queue.is_empty():return true
- var victory := _refill_queue[0]
+func prepare_screen_step(victory: bool, budget_usec := 4000, max_items := 64, wait_for_textures := false) -> bool:
+ if game.headless:return true
  var prepared := _screen_in_preparation(victory)
- var deadline := Time.get_ticks_usec() + REFILL_BUDGET_USEC
- for i in REFILL_NODES_PER_STEP:
-  assets.build_result_node(prepared.pending)
-  if prepared.pending.is_empty():
-   _refill_queue.pop_front()
-   break
+ var deadline := Time.get_ticks_usec() + budget_usec
+ for i in max_items:
+  if not prepared.materials.is_empty():
+   var material: Material = prepared.materials.pop_back()
+   cull_adapter._compensate_reflected_culling(material)
+   prepared.capture.prepare_surface_material(material)
+  elif not prepared.particle_jobs.is_empty():
+   var key: String = prepared.particle_jobs.back()
+   var spec: Dictionary = prepared.state.particles[key]
+   if not wait_for_textures and not assets.result_particle_textures_ready(key):return false
+   prepared.particle_jobs.pop_back()
+   var player := ParticlePlayer.new()
+   prepared.state.root.add_child(player)
+   player.prepare_resources(spec, assets, prepared.state.root)
+   prepared.particles[key] = player
+   prepared.materials.append(player.material)
+  elif not prepared.pending.is_empty():
+   var work: Dictionary = prepared.pending.back()
+   if not wait_for_textures and not assets.result_node_textures_ready(work.key):return false
+   assets.build_result_node(prepared.pending)
+   prepared.materials.append_array(work.state.materials.get(work.key, []))
+   if is_same(work.state, prepared.state) and work.state.particles.has(work.key):
+    var spec: Dictionary = work.state.particles[work.key]
+    if bool(spec.system.data.get("playOnAwake", false)):
+     prepared.particle_jobs.append(work.key)
+  elif not prepared.portraits.is_empty():
+   var row: Dictionary = prepared.portraits.back()
+   if not wait_for_textures and not assets.texture_ready(row.portrait_texture):return false
+   prepared.portraits.pop_back()
+   var material := _portrait_material(row)
+   if material != null:
+    if not prepared.actor.has("portrait_materials"):prepared.actor.portrait_materials = {}
+    prepared.actor.portrait_materials[row.card_id] = material
+    prepared.materials.append(material)
+  if prepared.pending.is_empty() and prepared.materials.is_empty() and prepared.particle_jobs.is_empty() and prepared.portraits.is_empty():
+   prepared.ready = true
+   _refill_queue.erase(victory)
+   return true
   if Time.get_ticks_usec() >= deadline:break
+ return false
+
+func refill_screen_step() -> bool:
+ if game.headless or _refill_queue.is_empty():return true
+ prepare_screen_step(_refill_queue[0], REFILL_BUDGET_USEC, REFILL_NODES_PER_STEP)
  return _refill_queue.is_empty()
 
 func _instantiate_screen(victory: bool, parent: Node3D) -> Dictionary:
@@ -110,6 +153,8 @@ func _screen_descriptor(victory: bool) -> Dictionary:
 func _take_screen(victory: bool, parent: Node3D) -> Dictionary:
  if not _prepared_screens.has(victory):return _instantiate_screen(victory, parent)
  var prepared: Dictionary = _prepared_screens[victory]
+ if prepared.capture != background_effect.transmission:prepared.capture.queue_free()
+ prepared.erase("capture")
  # A short match can end between slices. Complete the same instance before showing it.
  while not prepared.pending.is_empty():
   assets.build_result_node(prepared.pending)
@@ -118,7 +163,7 @@ func _take_screen(victory: bool, parent: Node3D) -> Dictionary:
  prepared.state.root.reparent(parent, false)
  return prepared
 
-func show(snapshot: Dictionary) -> bool:
+func show(snapshot: Dictionary, sync_immediately := true) -> bool:
  if phase!="idle":return false
  result=snapshot.duplicate(true)
  var victory: bool = result.get("outcome", "") == "win"
@@ -127,7 +172,7 @@ func show(snapshot: Dictionary) -> bool:
  phase="showing";age=0.0
  history.append({"event":"show","screen":screen_kind,"outcome":result.get("outcome"),"at":age})
  if not game.headless:
-  var result_parent: Node3D=background_effect.begin()
+  var result_parent: Node3D=background_effect.begin(_prepared_screens.get(victory, {}).get("capture"))
   if result_parent==null:result_parent=game.spatial_scene
   container=Node3D.new();container.name="OriginalEndGameScreen";result_parent.add_child(container)
   projection=Node3D.new();container.add_child(projection)
@@ -163,7 +208,7 @@ func show(snapshot: Dictionary) -> bool:
    if state.nodes.has(key):state.nodes[key].visible=false
   text_renderer.build(state,screen_kind,str(result.get("outcome","")))
   components=preload("res://scripts/native_combat_components.gd").new();components.setup(state,assets,33017)
-  _start_particles()
+  _start_particles(prepared.get("particles", {}))
   _collect_fade_materials()
   # Source geometry uses the reflected source/board registration. Undo Godot's
   # additional front-face flip, exactly as the verified original damage path.
@@ -172,7 +217,9 @@ func show(snapshot: Dictionary) -> bool:
    for materials in scope.get("materials",{}).values():
     for material in materials:cull_adapter._compensate_reflected_culling(material)
   _schedule_source_show()
-  sync();_sample()
+  _position_container()
+  _sample(sync_immediately)
+  if sync_immediately:background_effect.sync()
  source_event.emit("Action")
  return true
 
@@ -223,10 +270,15 @@ func _setup_actor(component: Dictionary, prepared: Dictionary):
   if row.card_id!=card_id:continue
   var mi: MeshInstance3D=actor.renderers.get(portrait_key)
   if mi!=null:
-   var original_key: String=binding.portrait_renderer.refs.get(".m_Materials[1]","")
-   var mat: Material=assets.material(original_key,assets.load_texture(row.portrait_texture))
+   var mat: Material = actor.get("portrait_materials", {}).get(card_id)
+   if mat == null:mat = _portrait_material(row)
    mi.set_surface_override_material(1,mat);actor.materials[portrait_key][1]=mat
+ actor.erase("portrait_materials")
  history.append({"event":"hero_actor_attached","actor":binding.actor_root,"bone":bone_key,"card":card_id,"health_hidden":true,"at":age})
+
+func _portrait_material(row: Dictionary) -> Material:
+ var key: String = binding.portrait_renderer.refs.get(".m_Materials[1]", "")
+ return assets.material(key, assets.load_texture(row.portrait_texture))
 
 func _set_field(field: String,property: String,value):
  if not fields.has(field):return
@@ -303,17 +355,22 @@ func _tween(field: String,property: String,value,at: float,duration: float,ease_
 func _loop(field: String,property: String,to,back,at: float,duration: float,ease_type: int):
  tweens.append({"field":field,"property":property,"to":to,"back":back,"at":at,"duration":duration,"ease":ease_type,"begun":false,"loop":true})
 
-func _start_particles():
+func _start_particles(prepared: Dictionary):
  state.particle_players={}
  for key in state.get("particles",{}):
   var spec: Dictionary=state.particles[key]
   if bool(spec.system.data.get("playOnAwake",false)) and spec.node.is_visible_in_tree():
-   var player=preload("res://scripts/native_combat_particles.gd").new();player.setup(spec,assets,projection,33017+particles.size())
+   var player: Node3D = prepared.get(key)
+   if player == null:player = ParticlePlayer.new()
+   elif player.get_parent() != projection:player.reparent(projection, false)
+   player.setup(spec,assets,projection,33017+particles.size())
    particles[key]=player;state.materials[key]=[player.material]
    state.particle_players[key]={"node":player,"start":0.0}
    if components!=null:components.on_particle_created(key,state.particle_players[key])
+ for key in prepared:
+  if not particles.has(key):prepared[key].queue_free()
 
-func _sample():
+func _sample(draw_particles := true):
  if state.is_empty():return
  if components!=null:components.update(age)
  for tween in tweens:
@@ -335,9 +392,10 @@ func _sample():
   _set_field("self","scale",close_scale.lerp(Vector3.ONE*.01,t));fade=close_alpha*(1.0-t)
  _fade_scoop(fade)
  if components!=null:components.late_update(age)
- for player in particles.values():
-  player.seek(age)
-  if is_instance_valid(player.source_node):player.mesh_instance.visible=player.source_node.is_visible_in_tree()
+ if draw_particles:
+  for player in particles.values():
+   player.seek(age)
+   if is_instance_valid(player.source_node):player.mesh_instance.visible=player.source_node.is_visible_in_tree()
  scene_binder._bind_scene_inputs({"state":state})
  scene_binder._bind_scene_inputs({"state":actor})
  text_renderer.set_continue_visible(phase!="closing")
@@ -385,9 +443,12 @@ func advance(delta: float):
   if is_instance_valid(container):container.visible=false
   history.append({"event":"all_hidden","at":age});closed.emit()
 
-func sync():
+func _position_container() -> void:
  if is_instance_valid(container):
   container.position=Vector3.ZERO if SourceProjection.from_game(game)!=null else game.spatial_scene.screen_to_world(Vector2(800,450),1000)
+
+func sync():
+ _position_container()
  if background_effect!=null:background_effect.sync()
 
 func clear():

@@ -30,6 +30,7 @@ var camera: Camera3D
 var geometry_root: Node3D
 var mirrors: Dictionary = {}
 var material_cache: Dictionary = {}
+var _prepared_material_sources: Dictionary = {}
 var shader_cache: Dictionary = {}
 var shader_uniform_cache: Dictionary = {}
 var warnings: Array[String] = []
@@ -54,6 +55,14 @@ var _collection_includes_lights:=false
 var _watched_geometry_root:Node
 var _geometry_branches:Dictionary={}
 var _geometry_sync_frame := -1
+var _native_bindings: RefCounted = ClassDB.instantiate(&"TavernTransmissionBindings") if ClassDB.class_exists(&"TavernTransmissionBindings") else null
+var _native_sources: Array[GeometryInstance3D] = []
+var _native_targets: Array[GeometryInstance3D] = []
+var _native_radiance_targets: Array[GeometryInstance3D] = []
+var _native_fallbacks: Array[GeometryInstance3D] = []
+var _native_source_ids := PackedInt64Array()
+var _native_batch_dirty := true
+var _native_pair_id := -1
 
 class GeometryBranch:
 	var geometry:Array=[]
@@ -78,14 +87,34 @@ static func register_fixed_shader_inputs(mesh: MeshInstance3D) -> void:
 	mesh.set_meta(FIXED_SHADER_INPUTS, true)
 
 func _enter_tree() -> void:
-	if radiance_mode and not RenderingServer.frame_pre_draw.is_connected(_sync_label_transport):RenderingServer.frame_pre_draw.connect(_sync_label_transport)
+	if radiance_mode and is_instance_valid(transmission_view) and not RenderingServer.frame_pre_draw.is_connected(_sync_label_transport):RenderingServer.frame_pre_draw.connect(_sync_label_transport)
 
-func setup(view: SubViewport, scene_root: Node = null, fixed_environment: Environment = null) -> void:
+func _ensure_radiance_capture() -> void:
+	if is_instance_valid(radiance_capture):return
+	radiance_capture = get_script().new()
+	radiance_capture.radiance_mode = true
+	add_child(radiance_capture)
+
+func prepare_surface_material(source: Material, keep_until_seen := false) -> void:
+	if source == null:return
+	if ColorDomain.enabled() and not radiance_mode:
+		_ensure_radiance_capture()
+		_paired_radiance = radiance_capture
+	transmission_material(source)
+	if keep_until_seen:
+		_prepared_material_sources[source.get_instance_id()] = weakref(source)
+	if is_instance_valid(_paired_radiance):
+		_paired_radiance.transmission_material(source)
+		if keep_until_seen:
+			_paired_radiance._prepared_material_sources[source.get_instance_id()] = weakref(source)
+		_paired_radiance = null
+
+func setup(view: SubViewport, scene_root: Node = null, fixed_environment: Environment = null, sync_immediately := true) -> void:
 	if _fixed_environment != fixed_environment:
 		_environment_source = null
 		_fixed_environment = fixed_environment
-	if is_instance_valid(radiance_capture) and source_view!=view:
-		if is_instance_valid(source_view):source_view.render_target_update_mode=_source_update_mode
+	if is_instance_valid(radiance_capture) and is_instance_valid(source_view) and source_view!=view:
+		source_view.render_target_update_mode=_source_update_mode
 		_source_update_mode=view.render_target_update_mode
 		view.render_target_update_mode=SubViewport.UPDATE_DISABLED
 	source_view=view
@@ -120,13 +149,11 @@ func setup(view: SubViewport, scene_root: Node = null, fixed_environment: Enviro
 	if ColorDomain.enabled() and not radiance_mode:
 		# Keep production nodes/materials as the animation source. Render C only
 		# once, using independent bounded mirrors, alongside the existing T pass.
-		radiance_capture=get_script().new()
-		radiance_capture.radiance_mode=true
-		add_child(radiance_capture)
-		radiance_capture.setup(source_view,source_root,fixed_environment)
+		_ensure_radiance_capture()
+		radiance_capture.setup(source_view,source_root,fixed_environment,sync_immediately)
 		_source_update_mode=source_view.render_target_update_mode
 		source_view.render_target_update_mode=SubViewport.UPDATE_DISABLED
-	sync()
+	if sync_immediately:sync()
 
 func get_texture() -> ViewportTexture:
 	return transmission_view.get_texture()
@@ -187,8 +214,7 @@ func sync() -> void:
 			_geometry_source_id=source_root.get_instance_id()
 			_geometry_dirty=false
 		_geometry_sync_frame=Engine.get_process_frames()
-		for source in _geometry_nodes:
-			if is_instance_valid(source):_sync_geometry(source,seen)
+		_sync_geometry_batch(seen)
 	if radiance_mode:
 		_sync_radiance_environment(original_camera)
 		_sync_lights()
@@ -197,9 +223,14 @@ func sync() -> void:
 			mirrors[key].queue_free()
 			mirrors.erase(key)
 	for key in material_cache.keys():
-		if not _material_seen.has(key) and not _fixed_material_seen.has(key):
-			material_cache.erase(key);_uniform_values.erase(key);_shared_uniform_values.erase(key);_invalidate_base_properties(key)
-			_fixed_shader_records.erase(key)
+		if _material_seen.has(key) or _fixed_material_seen.has(key):
+			_prepared_material_sources.erase(key)
+			continue
+		var prepared: WeakRef = _prepared_material_sources.get(key)
+		if prepared != null and prepared.get_ref() != null:continue
+		_prepared_material_sources.erase(key)
+		material_cache.erase(key);_uniform_values.erase(key);_shared_uniform_values.erase(key);_invalidate_base_properties(key)
+		_fixed_shader_records.erase(key)
 	if is_instance_valid(radiance_capture):
 		if _paired_radiance==radiance_capture:
 			radiance_capture._paired_source_ready=true
@@ -216,6 +247,7 @@ func sync() -> void:
 		if perf_samples.size()>120:perf_samples.pop_front()
 
 func _rebuild_geometry(include_lights:bool) -> void:
+	_native_batch_dirty = true
 	_geometry_nodes=[]
 	_light_nodes=[]
 	_collection_includes_lights=include_lights
@@ -293,15 +325,54 @@ func _geometry_target(source: GeometryInstance3D, key: int) -> GeometryInstance3
 		target.name="Transmission_"+str(key)
 		geometry_root.add_child(target)
 		mirrors[key]=target
+		_native_batch_dirty = true
 	return target
 
-func _sync_geometry(source: GeometryInstance3D, seen: Dictionary) -> void:
+func _sync_geometry_batch(seen: Dictionary) -> void:
+	if _native_bindings == null:
+		for source in _geometry_nodes:
+			if is_instance_valid(source):_sync_geometry(source, seen)
+		return
+	var paired := is_instance_valid(_paired_radiance)
+	var pair_id: int = _paired_radiance.get_instance_id() if paired else -1
+	if _native_batch_dirty or _native_pair_id != pair_id:
+		_rebuild_native_batch(paired)
+		_native_pair_id = pair_id
+	for source in _native_fallbacks:
+		if is_instance_valid(source):_sync_geometry(source, seen)
+	if _native_sources.is_empty():return
+	for id in _native_source_ids:seen[id] = true
+	var visible: PackedInt32Array = _native_bindings.sync_geometry(_native_sources, _native_targets, 0xffffffff)
+	if paired:_native_bindings.sync_geometry(_native_sources, _native_radiance_targets, 0xffffffff)
+	for slot in visible:_sync_geometry(_native_sources[slot], seen, true)
+
+func _rebuild_native_batch(paired: bool) -> void:
+	_native_batch_dirty = false
+	_native_sources.clear()
+	_native_targets.clear()
+	_native_radiance_targets.clear()
+	_native_fallbacks.clear()
+	_native_source_ids.clear()
+	for source in _geometry_nodes:
+		if not is_instance_valid(source):continue
+		var id: int = source.get_instance_id()
+		var target: GeometryInstance3D = mirrors.get(id)
+		var radiance_target: GeometryInstance3D = _paired_radiance.mirrors.get(id) if paired else null
+		if source is Label3D or target == null or (paired and radiance_target == null):
+			_native_fallbacks.append(source)
+			continue
+		_native_source_ids.append(id)
+		_native_sources.append(source)
+		_native_targets.append(target)
+		if paired:_native_radiance_targets.append(radiance_target)
+
+func _sync_geometry(source: GeometryInstance3D, seen: Dictionary, geometry_synced := false) -> void:
 	var key:=source.get_instance_id()
-	seen[key]=true
+	if not geometry_synced:seen[key]=true
 	var paired := is_instance_valid(_paired_radiance)
 	# Local captures and silhouette extraction still use the source hierarchy.
 	# A zero layer mask excludes this source from both world cameras.
-	if source.layers == 0:
+	if not geometry_synced and source.layers == 0:
 		var existing: GeometryInstance3D = mirrors.get(key)
 		if existing != null and existing.visible:
 			existing.visible = false
@@ -310,25 +381,32 @@ func _sync_geometry(source: GeometryInstance3D, seen: Dictionary) -> void:
 			if existing_radiance != null and existing_radiance.visible:
 				existing_radiance.visible = false
 		return
-	var target:=_geometry_target(source,key)
+	var target: GeometryInstance3D = mirrors[key] if geometry_synced else _geometry_target(source, key)
 	var radiance_target: GeometryInstance3D
-	if paired:radiance_target=_paired_radiance._geometry_target(source,key)
+	if paired:
+		radiance_target = _paired_radiance.mirrors[key] if geometry_synced else _paired_radiance._geometry_target(source, key)
 	# Hidden geometry cannot contribute; resync all values when it becomes visible.
-	if not source.is_visible_in_tree():
+	if not geometry_synced and not source.is_visible_in_tree():
 		if target.visible:target.visible=false
 		if radiance_target!=null and radiance_target.visible:radiance_target.visible=false
 		return
-	_sync_geometry_properties(source,target,radiance_target)
+	if not geometry_synced:_sync_geometry_properties(source,target,radiance_target)
 	var cast_shadow:=source.cast_shadow if radiance_mode else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if target.cast_shadow!=cast_shadow:target.cast_shadow=cast_shadow
 	if radiance_target!=null and radiance_target.cast_shadow!=source.cast_shadow:radiance_target.cast_shadow=source.cast_shadow
 	if source is MeshInstance3D:
 		var source_mesh:Mesh=source.mesh
-		if target.mesh!=source_mesh:target.mesh=source_mesh
-		if radiance_target!=null and radiance_target.mesh!=source_mesh:radiance_target.mesh=source_mesh
+		if not geometry_synced:
+			if target.mesh!=source_mesh:target.mesh=source_mesh
+			if radiance_target!=null and radiance_target.mesh!=source_mesh:radiance_target.mesh=source_mesh
 		if source_mesh!=null:
 			var fixed_inputs := bool(source.get_meta(FIXED_SHADER_INPUTS, false))
-			for surface in range(source_mesh.get_surface_count()):
+			var surface_count := source_mesh.get_surface_count()
+			if surface_count == 0 and fixed_inputs and source.material_override != null:
+				# A prepared burst has its material before its first triangles.
+				# Resolve both capture materials while the mesh is still empty.
+				transmission_material(source.material_override, true)
+			for surface in range(surface_count):
 				var original: Material=source.get_active_material(surface)
 				var material:=transmission_material(original, fixed_inputs)
 				if target.get_surface_override_material(surface)!=material:
@@ -337,19 +415,20 @@ func _sync_geometry(source: GeometryInstance3D, seen: Dictionary) -> void:
 					var radiance: Material=_paired_radiance.transmission_material(original, fixed_inputs)
 					if radiance_target.get_surface_override_material(surface)!=radiance:
 						radiance_target.set_surface_override_material(surface,radiance)
-			for blend in range(source.get_blend_shape_count()):
-				var weight: float=source.get_blend_shape_value(blend)
-				target.set_blend_shape_value(blend,weight)
-				if radiance_target!=null:radiance_target.set_blend_shape_value(blend,weight)
+			if not geometry_synced:
+				for blend in range(source.get_blend_shape_count()):
+					var weight: float=source.get_blend_shape_value(blend)
+					target.set_blend_shape_value(blend,weight)
+					if radiance_target!=null:radiance_target.set_blend_shape_value(blend,weight)
 		if source.skin!=null:_warn_geometry("Skinned meshes require a mirrored Skeleton3D: "+str(source.get_path()))
 	elif source is MultiMeshInstance3D:
 		var multimesh: MultiMesh=source.multimesh
 		var original := source.material_override
-		if target.multimesh!=multimesh:target.multimesh=multimesh
+		if not geometry_synced and target.multimesh!=multimesh:target.multimesh=multimesh
 		var material:=transmission_material(original)
 		if target.material_override!=material:target.material_override=material
 		if radiance_target!=null:
-			if radiance_target.multimesh!=multimesh:radiance_target.multimesh=multimesh
+			if not geometry_synced and radiance_target.multimesh!=multimesh:radiance_target.multimesh=multimesh
 			var radiance: Material=_paired_radiance.transmission_material(original)
 			if radiance_target.material_override!=radiance:radiance_target.material_override=radiance
 		if original==null and multimesh!=null and multimesh.mesh!=null:
@@ -462,7 +541,9 @@ func transmission_material(source: Material, fixed_inputs := false) -> Material:
 			var radiance_record: Dictionary = _paired_radiance._source_shader_record(shader)
 			radiance_previous=_paired_radiance._prepare_uniform_copy(radiance_target,key,radiance_record.variant,true)
 			if fixed_shader: _paired_radiance._fixed_shader_records[key] = radiance_record
-		if radiance_target==null or is_same(previous,radiance_previous):
+		if radiance_target == null and _native_bindings != null:
+			_native_bindings.sync_uniforms(source, target, record.uniforms, previous)
+		elif radiance_target==null or is_same(previous,radiance_previous):
 			for parameter in record.uniforms:
 				var value=source.get_shader_parameter(parameter)
 				if previous.has(parameter) and previous[parameter]==value:continue

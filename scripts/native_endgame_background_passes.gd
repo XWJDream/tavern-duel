@@ -17,6 +17,15 @@ var warnings: Array=[]
 var mask_texture: Texture2D
 const MASK_PATH="res://assets/original_endgame_v33/background/vignette_mask.png"
 static var _shared_mask: Texture2D
+static var _shaders: Dictionary = {}
+
+static func pass_shader(suffix: String) -> Shader:
+ if not _shaders.has(suffix):
+  var path := PATH + suffix + ".gdshader"
+  if not ResourceLoader.exists(path):return null
+  var shader := load(path) as Shader
+  if shader != null:_shaders[suffix] = shader
+ return _shaders.get(suffix)
 
 static func prepare_mask() -> Texture2D:
  if _shared_mask != null:return _shared_mask
@@ -32,7 +41,7 @@ static func prepare_mask() -> Texture2D:
 func setup(parent: Node,source: Texture2D,dimensions: Vector2i, combine_grading:bool=OS.has_feature("android")) -> bool:
  owner=parent;board=source;size=dimensions
  for suffix in ["desaturation","vignette","blur","blend"]:
-  if not ResourceLoader.exists(PATH+suffix+".gdshader"):
+  if pass_shader(suffix)==null:
    warnings.append("Original background shader pending: "+suffix);return false
  graph=Node.new();graph.name="OriginalFullScreenFXPassGraph";owner.add_child(graph)
  big_size=Vector2i(2048,int(round(2048.0*size.y/size.x))) if size.x>size.y else Vector2i(int(round(2048.0*size.x/size.y)),2048)
@@ -64,7 +73,7 @@ func _pass(suffix: String,index: int,texture: Texture2D,dimensions: Vector2i,lab
  var view:=SubViewport.new();view.name="Source"+label;view.size=dimensions;view.disable_3d=true;view.transparent_bg=false;view.use_hdr_2d=false
  view.render_target_clear_mode=SubViewport.CLEAR_MODE_ALWAYS;view.render_target_update_mode=SubViewport.UPDATE_ALWAYS;graph.add_child(view);views.append(view)
  var quad:=ColorRect.new();quad.size=Vector2(dimensions);quad.mouse_filter=Control.MOUSE_FILTER_IGNORE
- var mat:=ShaderMaterial.new();mat.shader=load(PATH+suffix+".gdshader");quad.material=mat
+ var mat:=ShaderMaterial.new();mat.shader=pass_shader(suffix);quad.material=mat
  mat.set_shader_parameter("_Pass",index);mat.set_shader_parameter("_BlitTexture",texture)
  mat.set_shader_parameter("_DestinationTexture",destination)
  var source_size: Vector2=texture.get_size()

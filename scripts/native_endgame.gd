@@ -35,6 +35,7 @@ var _refill_index := HERO_DEATH_ROUTES.size()
 var _refilling := false
 var _next_refill_us := 0
 var _audio_to_prepare: Array = []
+var _portraits_to_prepare: Array[String] = []
 
 func setup(owner_game: Node):
  game=owner_game
@@ -44,23 +45,34 @@ func setup(owner_game: Node):
  var routes: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://references/endgame_v33/runtime_routes.json")).routes
  source_ready=HERO_DEATH_ROUTES.all(func(id):return routes.has(id) and assets.objects.has(str(routes[id].root_key)))
  effects=load("res://scripts/native_endgame_effects.gd").new();add_child(effects);effects.setup_endgame(game,assets,self,routes)
+ if not game.headless:
+  for label in ["guldan_portrait", "jaina_portrait"]:
+   var key: String = assets.manifest.root_labels.get(label, "")
+   if not key.is_empty():
+    assets.prefetch_texture(key)
+    _portraits_to_prepare.append(key)
  audio=load("res://scripts/native_endgame_audio.gd").new();add_child(audio);audio.setup(game)
  _audio_to_prepare = audio.manifest.get("clips", {}).keys()
  # Screen module is independently restored; the hero sample can run before it.
  if FileAccess.file_exists("res://references/endgame_v33/screen_ready.json") and ResourceLoader.exists("res://scripts/native_endgame_screen.gd"):
   screen=load("res://scripts/native_endgame_screen.gd").new();add_child(screen);screen.setup(game,assets)
+  screen.prefetch_textures()
   screen.source_event.connect(_on_screen_source_event);screen.closed.connect(_on_screen_closed)
  else:blockers.append("Original result screen module pending; hero source effects available")
 
 func advance_preparation() -> bool:
  if game.headless or not source_ready:return true
+ if not _portraits_to_prepare.is_empty():
+  if assets.texture_ready(_portraits_to_prepare.back()):
+   assets.load_texture(_portraits_to_prepare.pop_back())
+  return false
  if _hero_preparation_index < HERO_DEATH_ROUTES.size():
-  effects.prepare_hero_scene(HERO_DEATH_ROUTES[_hero_preparation_index])
-  _hero_preparation_index += 1
+  if effects.prepare_hero_step(HERO_DEATH_ROUTES[_hero_preparation_index]):
+   _hero_preparation_index += 1
   return false
  if not _audio_to_prepare.is_empty():
   audio.prepare_stream(_audio_to_prepare.pop_back())
- return _audio_to_prepare.is_empty()
+ return _audio_to_prepare.is_empty() and assets.collect_prefetched_textures()
 
 func prepare_next_match() -> void:
  if game.headless or not source_ready:return
@@ -170,22 +182,69 @@ func set_hero_body_visible(side: int,visible: bool,moment: float):
  hero_body_visible[side]=visible
  history.append({"event":"hero_root_visibility","side":side,"visible":visible,"source_scaled_age":moment,"wall_time":clock_seconds})
 
-func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
+func _actor_portrait_texture_key(effect: Dictionary) -> String:
  var side: int=effect.context.side
  var label: String="guldan_portrait" if str(result.hero_cards[side])=="HERO_07" else "jaina_portrait"
- var texture_key: String=assets.manifest.root_labels[label]
+ return assets.manifest.root_labels[label]
+
+func prepare_hidden_actor_portrait(effect: Dictionary, root_key: String, renderers_per_step: int) -> bool:
+ var texture: Texture2D = assets.load_texture(_actor_portrait_texture_key(effect))
+ var prepared: Dictionary = effect.get("prepared_portrait_shaders", {})
+ var keys: Array = effects._descendants(root_key)
+ var cursor: int = effect.get("hidden_portrait_cursor", 0)
+ var bound := 0
+ var shader_changed := false
+ while cursor < keys.size() and bound < renderers_per_step:
+  var key: String = keys[cursor]
+  cursor += 1
+  var renderer: MeshInstance3D = effect.state.renderers.get(key)
+  var node: Node3D = effect.state.nodes.get(key)
+  if not is_instance_valid(renderer) or renderer.visible or not is_instance_valid(node) or not node.is_visible_in_tree():continue
+  var has_portrait := false
+  for material in effect.state.materials.get(key, []):
+   if not assets.is_portrait_material(material):continue
+   var previous_shader: Shader = material.shader
+   _bind_actor_portrait(material, texture)
+   shader_changed = shader_changed or material.shader != previous_shader
+   prepared[material.get_instance_id()] = material.shader
+   has_portrait = true
+   if is_instance_valid(game.native_transmission):
+    game.native_transmission.prepare_surface_material(material, true)
+  if has_portrait:bound += 1
+ if shader_changed:
+  preload("res://scripts/native_combat_material_frame.gd").invalidate(effect.state)
+ effect.prepared_portrait_shaders = prepared
+ if cursor == keys.size():
+  effect.erase("hidden_portrait_cursor")
+  return true
+ effect.hidden_portrait_cursor = cursor
+ return false
+
+func _bind_actor_portrait(material: ShaderMaterial, texture: Texture2D) -> void:
+ material.set_shader_parameter("_MainTex", texture)
+ assets.endgame_textures.bind_source_sampler(material, "_MainTex", texture, assets)
+
+func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
+ var side: int=effect.context.side
+ var texture_key := _actor_portrait_texture_key(effect)
  var texture: Texture2D=assets.load_texture(texture_key)
  var count:=0
+ var prepared: Dictionary = effect.get("prepared_portrait_shaders", {})
  if not game.headless:
   for key in effects._descendants(root_key):
    var node: Node3D=effect.state.nodes.get(key)
    if not is_instance_valid(node) or not node.is_visible_in_tree():continue
    for material in effect.state.materials.get(key,[]):
-    var material_key: String=material.get_meta("source_key","")
-    var record: Dictionary=assets.objects.get(material_key,{})
-    if str(record.get("name","")).contains("portrait"):
-     material.set_shader_parameter("_MainTex",texture)
-     assets.endgame_textures.bind_source_sampler(material,"_MainTex",texture,assets);count+=1
+    if assets.is_portrait_material(material):
+     if prepared.get(material.get_instance_id()) != material.shader or material.get_shader_parameter("_MainTex") != texture:
+      var previous_shader: Shader = material.shader
+      _bind_actor_portrait(material, texture)
+      if material.shader != previous_shader:
+       preload("res://scripts/native_combat_material_frame.gd").invalidate(effect.state)
+     count+=1
+ effect.erase("prepared_portrait_shaders")
+ effect.erase("hidden_portrait_root")
+ effect.erase("hidden_portrait_cursor")
  history.append({"event":"source_assign_portrait","side":side,"texture":texture_key,"materials":count,"source_scaled_age":moment})
 
 func on_source_audio_action(effect: Dictionary,action: Dictionary,_moment: float):
@@ -206,7 +265,8 @@ func _show_result():
  # EndGameScreen.Show. It does not destroy the hero spell or its particle tails.
  source_time_scale=saved_time_scale
  if is_instance_valid(screen):
-  state="result";screen.show(result)
+  # Game._process syncs after both the screen animation and the board camera advance.
+  state="result";screen.show(result, false)
  else:state="waiting_screen"
  history.append({"event":"all_hero_spells_finished","wall_time":clock_seconds,"scaled_time":scaled_seconds,"restored_scale":source_time_scale})
 

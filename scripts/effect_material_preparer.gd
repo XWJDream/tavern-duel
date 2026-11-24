@@ -426,6 +426,7 @@ func advance()->bool:
  if done:return true
  var started:int=Time.get_ticks_usec()
  var job:Dictionary=_jobs[cursor]
+ var job_finished := true
  if job.kind=="prepared_scene":
   job.owner.get_prepared_pool().prepare_step()
  elif job.kind=="animation_tracks":
@@ -503,7 +504,7 @@ func advance()->bool:
  elif job.kind=="baked_particle_clips":
   BakedParticles.prepare(job.game)
  elif job.kind=="endgame_screen":
-  job.owner.prepare_screen(job.victory)
+  job_finished = job.owner.prepare_screen_step(job.victory)
  elif job.kind=="combat_texture":
   job.assets.load_texture(job.key)
  elif job.kind=="history_assets":
@@ -560,7 +561,7 @@ func advance()->bool:
    if _warming_android and capture is ShaderMaterial:_warm_materials[capture.shader]=capture
    if job.scope=="spell" and capture is ShaderMaterial:
     RenderTexture.prepare_capture_shaders(capture.shader, job.assets.prepared_capture_shaders)
- cursor+=1
+ if job_finished:cursor+=1
  var elapsed:int=Time.get_ticks_usec()-started
  item_cpu_usec+=elapsed;max_item_usec=maxi(max_item_usec,elapsed)
  if cursor>=total:_finish()

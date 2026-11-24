@@ -3,6 +3,57 @@ extends "res://scripts/native_combat_assets.gd"
 ## All unchanged source shaders keep the already verified combat translation.
 var endgame_materials
 var endgame_textures=preload("res://scripts/native_endgame_textures.gd").new()
+var _texture_requests: Dictionary = {}
+
+func is_portrait_material(material: Material) -> bool:
+ var key: String = material.get_meta("source_key", "")
+ return str(objects.get(key, {}).get("name", "")).contains("portrait")
+
+func prefetch_prefab_textures(prefab_key: String) -> void:
+ for key in descendants(prefab_key):
+  for renderer_type in ["MeshRenderer", "ParticleSystemRenderer", "TrailRenderer"]:
+   var refs: Dictionary = component(key, renderer_type).get("refs", {})
+   for field in refs:
+    if str(field).begins_with(".m_Materials["):
+     for texture_key in _material_textures(refs[field]):
+      prefetch_texture(texture_key)
+
+func _material_textures(key: String) -> Array[String]:
+ var textures: Array[String] = []
+ var refs: Dictionary = objects.get(key, {}).get("refs", {})
+ for field in refs:
+  if str(field).begins_with(".m_SavedProperties.m_TexEnvs[") and str(field).ends_with(".m_Texture"):
+   textures.append(refs[field])
+ return textures
+
+func prefetch_texture(key: String) -> void:
+ if texture_cache.has(key) or _texture_requests.has(key) or endgame_textures.has_original_mips(key, self):return
+ var file: String = objects.get(key, {}).get("files", {}).get("png", "")
+ if file.is_empty():return
+ var path := base_path + file
+ if ResourceLoader.exists(path) and ResourceLoader.load_threaded_request(path, "Texture2D") == OK:
+  _texture_requests[key] = path
+
+func texture_ready(key: String) -> bool:
+ return not _texture_requests.has(key) or ResourceLoader.load_threaded_get_status(_texture_requests[key]) != ResourceLoader.THREAD_LOAD_IN_PROGRESS
+
+func collect_prefetched_textures() -> bool:
+ for key in _texture_requests.keys():
+  if texture_ready(key):load_texture(key)
+ return _texture_requests.is_empty()
+
+func result_node_textures_ready(key: String) -> bool:
+ return _renderer_textures_ready(component(key, "MeshRenderer"))
+
+func result_particle_textures_ready(key: String) -> bool:
+ return _renderer_textures_ready(component(key, "ParticleSystemRenderer"))
+
+func _renderer_textures_ready(renderer: Dictionary) -> bool:
+ for field in renderer.get("refs", {}):
+  if not str(field).begins_with(".m_Materials["):continue
+  for texture_key in _material_textures(renderer.refs[field]):
+   if not texture_ready(texture_key):return false
+ return true
 
 func queue_result_prefab(key: String, parent: Node3D, pending: Array) -> Dictionary:
  var state := _new_prefab_state(key)
@@ -35,6 +86,13 @@ func setup(card_renderer: Node=null,source_base: String="res://assets/original_e
   endgame_materials=load("res://scripts/native_endgame_materials.gd").new()
 func load_texture(key: String) -> Texture2D:
  if texture_cache.has(key):return texture_cache[key]
+ if _texture_requests.has(key):
+  var path: String = _texture_requests[key]
+  _texture_requests.erase(key)
+  var loaded := ResourceLoader.load_threaded_get(path) as Texture2D
+  if loaded != null:
+   texture_cache[key] = loaded
+   return loaded
  var original: Texture2D=endgame_textures.load_source_texture(key,self)
  if original!=null:
   texture_cache[key]=original;return original

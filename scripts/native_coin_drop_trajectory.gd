@@ -3,20 +3,22 @@ extends RefCounted
 ## seeded emitter-local checkpoints can be prepared while the coin is spinning.
 const STEP := 1.0/120.0
 const EPSILON := 1e-8
-var original: Dictionary
 var system_seed: int
-var task: int
+var task := -1
 var ready := false
 var signatures: Array = []
 var tracks: Array = []
+var births: Array = []
+var rng_after_births: int
+var topology := preload("res://scripts/particle_parallel_billboards.gd").Topology.new()
 
-func start(spec: Dictionary, seed_value: int) -> void:
-	original=spec
+func _init(seed_value: int) -> void:
 	system_seed=seed_value
-	task=WorkerThreadPool.add_task(_generate.bind(self),false,"Prepare coin trajectories")
 
-func _generate(_owner: RefCounted) -> void:
-	var solver = load("res://scripts/native_coin_drop_particles.gd").new()
+func start(original: Dictionary) -> void:
+	# Node construction, seed selection and renderer resources stay on the
+	# main thread. Prepare one emitter per update while the coin is spinning.
+	var solver = preload("res://scripts/native_coin_drop_particles.gd").new()
 	solver.raw=original.system.data
 	solver._configure_noise(original,system_seed)
 	if solver.fast_steps and not solver.raw.looping and not solver.raw.prewarm:
@@ -25,10 +27,21 @@ func _generate(_owner: RefCounted) -> void:
 		solver.start_delay=solver.Curves.minmax(solver.raw.startDelay,0.0,solver.rng.randf())
 		solver._build_emission_period()
 		solver._emit_until(0.0,Transform3D.IDENTITY,Vector3.ONE)
-		for particle in solver.particles:
-			signatures.append(_signature(particle))
-			tracks.append(_record(solver,particle))
+	var points: Array = solver.particles
+	var motion = solver.motion
+	var single_burst: bool = solver.period_events.size()==1 and solver.period_events[0].has("burst") and solver.period_events[0].at==0.0 and solver.dropped_at_capacity==0
+	rng_after_births=solver.rng.state
 	solver.free()
+	task=WorkerThreadPool.add_task(_generate.bind(self,points,motion,single_burst),false,"Prepare coin trajectories")
+
+func _generate(_owner: RefCounted, points: Array, motion: RefCounted, single_burst: bool) -> void:
+	for particle in points:
+		signatures.append(_signature(particle))
+		tracks.append(_record(motion,particle))
+	if single_burst:
+		births=points
+		topology.reserve(births.size())
+		for i in births.size():births[i].coin_track=tracks[i]
 	_publish.call_deferred(self)
 
 func _publish(_owner: RefCounted) -> void:
@@ -45,7 +58,7 @@ func bind(particles: Array) -> bool:
 	for i in particles.size(): particles[i].coin_track=tracks[i]
 	return true
 
-static func _record(solver, particle: Dictionary) -> Dictionary:
+static func _record(motion: RefCounted, particle: Dictionary) -> Dictionary:
 	var positions:=PackedVector3Array()
 	var speeds:=PackedVector3Array()
 	var render_speeds:=PackedVector3Array()
@@ -61,5 +74,5 @@ static func _record(solver, particle: Dictionary) -> Dictionary:
 		speeds[i]=state.velocity
 		render_speeds[i]=state.render_velocity
 		spins[i]=state.rotation
-		if i+1<count: state=solver._integrate_drop(particle,state,STEP)
+		if i+1<count: state=motion.step(particle,state,STEP)
 	return {"positions":positions,"speeds":speeds,"render_speeds":render_speeds,"spins":spins}

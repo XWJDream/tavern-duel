@@ -116,7 +116,7 @@ func _target(owner_node: Node3D, path: String) -> Node3D:
 	if not paths.has(path):paths[path]=owner_node.get_node_or_null(NodePath(path))
 	return paths[path]
 
-func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
+func sample_clip(clip_name: String,time: float, owner_id: String="", draw_drop_particles: bool=true) -> void:
 	if coin_object_finished:return
 	if not loaded:setup()
 	if not clips.has(clip_name):return
@@ -143,14 +143,14 @@ func sample_clip(clip_name: String,time: float, owner_id: String="") -> void:
 			if track.attribute=="m_IsActive":
 				node.visible=value>=0.5
 				if node.has_meta(&"coin_source_id"):
-					drop_source.set_source_active(node.get_meta(&"coin_source_id"),value>=0.5,clip_name,time)
+					drop_source.set_source_active(node.get_meta(&"coin_source_id"),value>=0.5,clip_name,time,true)
 			elif track.attribute=="m_Enabled":
 				var instance=node.get_node_or_null("OriginalMesh")
 				if instance!=null and not instance.get_meta("unported_shader_hidden",false):instance.visible=value>=0.5
 			elif track.attribute.begins_with("_") or track.attribute.begins_with("["):
 				_apply_material_track(node,track.attribute,value)
 
-	drop_source.sample_time(clip_name,time)
+	if draw_drop_particles:drop_source.sample_time(clip_name,time)
 
 func _apply_material_track(node:Node3D,attribute:String,value:float) -> void:
 	var instance=node.get_node_or_null("OriginalMesh")
@@ -224,7 +224,7 @@ func advance(delta: float) -> void:
 	if birth_age>=0.0 and birth_age<0.1 and next_birth_age>=0.1:
 		# Split both native animation and emission at the exact Wait boundary.
 		sample_clip("Coin2Card",0.1)
-		for emitter in birth_emitters:emitter.seek(0.1);emitter.stop_emitting(0.1)
+		for emitter in birth_emitters:emitter.emit_through_and_stop(0.1)
 	var finished:Array=[]
 	for item in playing:
 		var previous:float=item.age;item.age+=maxf(delta,0.0);_sample_with_activation_boundaries(item.name,previous,item.age)
@@ -244,9 +244,10 @@ func advance(delta: float) -> void:
 		birth_age=next_birth_age
 
 func _sample_with_activation_boundaries(clip_name:String,previous:float,time:float) -> void:
+	if clip_name=="MulliganCoinDrop2_Edit" and previous>0.0:drop_source.prepare_next_renderer()
 	var boundaries:PackedFloat64Array=_activation_times[clip_name]
 	for i in range(boundaries.bsearch(previous,false),boundaries.bsearch(time)):
-		sample_clip(clip_name,boundaries[i])
+		sample_clip(clip_name,boundaries[i],"",false)
 	sample_clip(clip_name,time)
 
 func _index_clip(clip_name:String) -> void:

@@ -14,5 +14,39 @@ func run():
 	for i in range(2):assert(player.birth_emitters[i].emitted_count==counts[i])
 	player.advance(2.0)
 	for emitter in player.birth_emitters:assert(emitter.live_count==0)
+	check_stop_frame(0.1)
+	check_stop_frame(0.137)
 	print("NATIVE_COIN_PARTICLES_PASS source Cone/Force/rates/curves/materials; StopEmitting .1 preserves particles then expires; no new emissions; Godot compatibility solver not Unity engine")
 	player.queue_free();quit()
+
+func check_stop_frame(final_age: float) -> void:
+	var base = preload("res://scripts/native_combat_particles.gd")
+	var actual = load("res://scripts/native_coin_player.gd").new()
+	var reference = load("res://scripts/native_coin_player.gd").new()
+	for coin in [actual, reference]:
+		root.add_child(coin)
+		coin.setup()
+		coin.place_at_source_bone()
+		coin.enable_source_ports(true)
+		coin.send_birth(false)
+		coin.advance(0.08)
+	reference.sample_clip("Coin2Card", 0.1)
+	for emitter in reference.birth_emitters:
+		emitter.seek(0.1)
+		emitter.stop_emitting(0.1)
+	reference.sample_clip("Coin2Card", final_age)
+	for emitter in reference.birth_emitters: emitter.seek(final_age)
+	base.seek_rows.clear()
+	base.profile_seek = true
+	actual.advance(final_age - 0.08)
+	base.profile_seek = false
+	assert(base.seek_rows.size() == 2, "Only the final pose of each coin emitter should draw")
+	for i in actual.birth_emitters.size():
+		var a = actual.birth_emitters[i]
+		var b = reference.birth_emitters[i]
+		assert(a.emitted_count > 0 and a.emitted_count == b.emitted_count)
+		assert(a.rng.state == b.rng.state and a.stop_time == b.stop_time)
+		assert(a.live_count == b.live_count and a.mesh.get_surface_count() == 1)
+		assert(a.mesh.surface_get_arrays(0) == b.mesh.surface_get_arrays(0))
+	actual.free()
+	reference.free()

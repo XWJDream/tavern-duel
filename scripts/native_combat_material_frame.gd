@@ -20,6 +20,14 @@ var _camera_objects: Dictionary[ShaderMaterial, Vector3] = {}
 static func invalidate(state: Dictionary) -> void:
 	state.erase(STATE_KEY)
 
+static func shader_uniforms(shader: Shader, uniform_cache: Dictionary) -> Dictionary:
+	if not uniform_cache.has(shader):
+		var declared := {}
+		for uniform in shader.get_shader_uniform_list():
+			declared[StringName(uniform.name)] = true
+		uniform_cache[shader] = declared
+	return uniform_cache[shader]
+
 func bind(state: Dictionary, scene_inputs := true, uniform_cache: Dictionary = {}) -> void:
 	var nodes: Dictionary = state.get("nodes", {})
 	var renderers: Dictionary = state.get("renderers", {})
@@ -30,13 +38,7 @@ func bind(state: Dictionary, scene_inputs := true, uniform_cache: Dictionary = {
 		for material in materials[key]:
 			if not material is ShaderMaterial or material.shader == null:
 				continue
-			var shader: Shader = material.shader
-			if not uniform_cache.has(shader):
-				var declared := {}
-				for uniform in shader.get_shader_uniform_list():
-					declared[StringName(uniform.name)] = true
-				uniform_cache[shader] = declared
-			var uniforms: Dictionary = uniform_cache[shader]
+			var uniforms := shader_uniforms(material.shader, uniform_cache)
 			if uniforms.has(&"_UnityTimeX"):
 				_clocks.append(material)
 			if not scene_inputs and uniforms.has(&"_ShaderTime"):
@@ -73,6 +75,16 @@ func bind(state: Dictionary, scene_inputs := true, uniform_cache: Dictionary = {
 				"fresnel": fresnel, "simple_lit": simple_lit, "lit": lit,
 				"main_position": main_position, "main_color": main_color,
 			})
+
+func append_particle_material(key: String, material: Material, state: Dictionary, uniform_cache: Dictionary) -> void:
+	# Use the same binding rules as a fresh frame. Already registered materials
+	# retain their bindings and only the new inputs need initialization.
+	bind({"nodes":state.get("nodes", {}), "renderers":state.get("renderers", {}),
+		"materials":{key:[material]}}, true, uniform_cache)
+	_clock = INF
+	_scene_initialized = false
+	_light_position = Vector4.INF
+	_light_color = Vector4.INF
 
 func set_clock(time_x: float) -> void:
 	if _clock == time_x:

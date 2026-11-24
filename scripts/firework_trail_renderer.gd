@@ -10,10 +10,12 @@ const OPENING_MOTES := [
 	"cab-69c88b234dfa427e02d1fcee9337ae34:1390340791404696109",
 	"cab-69c88b234dfa427e02d1fcee9337ae34:5612575755202167282",
 ]
-const SOURCES := [
+const VICTORY_TRAILS := [
 	"cab-69c88b234dfa427e02d1fcee9337ae34:3386225755921590020",
 	"cab-69c88b234dfa427e02d1fcee9337ae34:2778132981796972292",
 	"cab-69c88b234dfa427e02d1fcee9337ae34:1718764883822651140",
+]
+const SOURCES := VICTORY_TRAILS + [
 	"cab-69c88b234dfa427e02d1fcee9337ae34:-1667189069167925708", # Arcane Explosion ring trail
 	SLEEP_MOTES,
 ] + OPENING_MOTES
@@ -24,6 +26,11 @@ var original: Shader
 var draw: ShaderMaterial
 var image: Image
 var texture: ImageTexture
+var birth_layers: Array[Image] = []
+var layer_texture: Texture2DArray
+var atlas_width: int
+var atlas_rows: int
+var rows_uploaded := 0
 var capacity: int
 var lifetime: float
 var varying_lifetime := false
@@ -32,6 +39,8 @@ var seen := 0
 var first := 0
 var end := 0
 var uploaded_end := 0
+var last_slice_first := -1
+var last_slice_count := -1
 var last_time := -INF
 var last_frame: Transform3D
 var last_motion: Basis
@@ -41,6 +50,7 @@ var horizontal := false
 var accelerated := false
 var last_plane: Basis
 var last_near := -1.0
+var draw_sizes := PackedInt32Array()
 
 func setup(solver) -> bool:
 	var raw: Dictionary = solver.raw
@@ -119,18 +129,20 @@ func setup(solver) -> bool:
 			low_colors[i] = Vector4(rgb.r,rgb.g,rgb.b,float(low["ctime"+str(i)])/65535.0)
 		for i in int(low.m_NumAlphaKeys):
 			low_alphas[i] = Vector2(float(low["atime"+str(i)])/65535.0,low["key"+str(i)].a)
+	var victory_trail: bool = solver.source_key in VICTORY_TRAILS
+	_prepare_birth_texture(victory_trail)
 	original = draw.shader
-	var shader_key := [original,horizontal,accelerated]
+	var shader_key := [original,horizontal,accelerated,layer_texture != null]
 	if not variants.has(shader_key):
 		var variant := Shader.new()
 		var defines := "#define TRAIL_HORIZONTAL\n" if horizontal else ""
 		if accelerated: defines += "#define TRAIL_FORCE\n"
+		if layer_texture != null: defines += "#define TRAIL_LAYERED\n"
 		variant.code = original.code.replace("void vertex() {",defines+PREFIX)
 		variants[shader_key] = variant
 	_replace_shader(variants[shader_key])
-	image = Image.create_empty(128*(5 if accelerated else 4), ceili(capacity/128.0), false, Image.FORMAT_RGBAF)
-	texture = ImageTexture.create_from_image(image)
-	for pair in [[&"trail_births",texture],[&"trail_spin",raw.RotationModule.curve.scalar if raw.RotationModule.enabled else 0.0],[&"trail_capacity",capacity],[&"trail_size_keys",sizes],[&"trail_rgb_keys",colors],[&"trail_alpha_keys",alphas],[&"trail_sizes",keys.size()],[&"trail_colors",int(grad.m_NumColorKeys)],[&"trail_alphas",int(grad.m_NumAlphaKeys)],[&"trail_max_size",renderer.m_MaxParticleSize]]:
+	var birth_texture: Texture = layer_texture if layer_texture != null else texture
+	for pair in [[&"trail_births",birth_texture],[&"trail_spin",raw.RotationModule.curve.scalar if raw.RotationModule.enabled else 0.0],[&"trail_capacity",capacity],[&"trail_size_keys",sizes],[&"trail_rgb_keys",colors],[&"trail_alpha_keys",alphas],[&"trail_sizes",keys.size()],[&"trail_colors",int(grad.m_NumColorKeys)],[&"trail_alphas",int(grad.m_NumAlphaKeys)],[&"trail_max_size",renderer.m_MaxParticleSize]]:
 		draw.set_shader_parameter(pair[0],pair[1])
 	draw.set_shader_parameter(&"trail_paired",paired)
 	if paired:
@@ -138,11 +150,39 @@ func setup(solver) -> bool:
 		draw.set_shader_parameter(&"trail_low_alpha",low_alphas)
 		draw.set_shader_parameter(&"trail_low_colors",int(low.m_NumColorKeys))
 		draw.set_shader_parameter(&"trail_low_alphas",int(low.m_NumAlphaKeys))
-	if not geometries.has(capacity):
+	if victory_trail:
+		for size in [32, 128, 512, 2048]:
+			if size < capacity:
+				draw_sizes.append(size)
+				_geometry_for(size)
+	draw_sizes.append(capacity)
+	solver.mesh_instance.mesh = _geometry_for(draw_sizes[0])
+	known = solver.particles
+	warm_draws[draw.shader] = [weakref(draw), _geometry_for(capacity)]
+	return true
+
+func _prepare_birth_texture(victory_trail: bool) -> void:
+	atlas_width = 128 * (5 if accelerated else 4)
+	atlas_rows = ceili(capacity / 128.0)
+	if victory_trail:
+		# Keep the original ring coordinates. Each atlas row becomes a layer
+		# so updating a short burst only transfers the rows it wrote.
+		for row in atlas_rows:
+			birth_layers.append(Image.create_empty(atlas_width, 1, false, Image.FORMAT_RGBAF))
+		var layered := Texture2DArray.new()
+		if layered.create_from_images(birth_layers) == OK:
+			layer_texture = layered
+			return
+		birth_layers.clear()
+	image = Image.create_empty(atlas_width, atlas_rows, false, Image.FORMAT_RGBAF)
+	texture = ImageTexture.create_from_image(image)
+
+static func _geometry_for(quads: int) -> ArrayMesh:
+	if not geometries.has(quads):
 		var topology := Topology.new()
-		topology.reserve(capacity)
+		topology.reserve(quads)
 		var vertices := PackedVector3Array()
-		vertices.resize(4*capacity)
+		vertices.resize(4*quads)
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -151,11 +191,13 @@ func setup(solver) -> bool:
 		var geometry := ArrayMesh.new()
 		geometry.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		geometry.custom_aabb = AABB(Vector3.ONE * -256, Vector3.ONE * 512)
-		geometries[capacity] = geometry
-	solver.mesh_instance.mesh = geometries[capacity]
-	known = solver.particles
-	warm_draws[draw.shader] = [weakref(draw),geometries[capacity]]
-	return true
+		geometries[quads] = geometry
+	return geometries[quads]
+
+func _draw_size(count: int) -> int:
+	for size in draw_sizes:
+		if count <= size:return size
+	return capacity
 
 # The first opening cloud starts at rest and accelerates for at most four
 # seconds. Its speed stays below the source limiter throughout its lifetime.
@@ -191,8 +233,10 @@ func clear_births() -> void:
 	seen = 0
 	uploaded_end = 0
 	draw.set_shader_parameter(&"trail_count",0)
+	last_slice_count = 0
 
 func present(solver, now: float, frame: Transform3D, local_scale: Vector3) -> bool:
+	rows_uploaded = 0
 	if stream != null: stream.poll(solver)
 	var particles: Array = solver.particles
 	if not solver.capture_camera_right.is_zero_approx() or not solver.capture_camera_up.is_zero_approx(): return false
@@ -217,25 +261,44 @@ func present(solver, now: float, frame: Transform3D, local_scale: Vector3) -> bo
 	seen = particles.size()
 	while end < seen and particles[end].birth <= now: end += 1
 	while first < end and now - float(particles[first].birth) >= lifetime: first += 1
-	if end-first > capacity: return false
+	var count := end-first
+	if count > capacity: return false
+	# Draw a prefix with the same vertex IDs. The birth ring still uses the
+	# full capacity and the shader still handles holes from expired particles.
+	var geometry := _geometry_for(_draw_size(count))
+	if solver.mesh_instance.mesh != geometry:solver.mesh_instance.mesh = geometry
 	if end != uploaded_end:
+		var dirty_layers := PackedInt32Array()
+		var last_layer := -1
 		for i in range(maxi(first,uploaded_end),end):
 			var p: Dictionary = particles[i]
 			var slot := i % capacity
 			var x := (slot % 128)*(5 if accelerated else 4)
 			var y := floori(slot/128.0)
+			var destination := image
+			if layer_texture != null:
+				destination = birth_layers[y]
+				if y != last_layer:
+					if not dirty_layers.has(y):dirty_layers.append(y)
+					last_layer = y
+				y = 0
 			var pos: Vector3 = p.shape_point
 			var velocity: Vector3 = p.velocity
 			if horizontal and not accelerated: velocity += solver._velocity_over_life(p,0.0)
-			image.set_pixel(x,y,Color(pos.x,pos.y,pos.z,p.birth))
-			image.set_pixel(x+1,y,Color(velocity.x,velocity.y,velocity.z,p.life))
-			image.set_pixel(x+2,y,Color(p.rotation,p.size,p.color_mix,0))
-			image.set_pixel(x+3,y,p.color)
+			destination.set_pixel(x,y,Color(pos.x,pos.y,pos.z,p.birth))
+			destination.set_pixel(x+1,y,Color(velocity.x,velocity.y,velocity.z,p.life))
+			destination.set_pixel(x+2,y,Color(p.rotation,p.size,p.color_mix,0))
+			destination.set_pixel(x+3,y,p.color)
 			if accelerated:
 				var force: Vector3 = solver._acceleration(p,0.0,0)
 				var spin := Curves.minmax(solver.raw.RotationModule.curve,0.0,p.rotation_mix) if solver.raw.RotationModule.enabled else 0.0
-				image.set_pixel(x+4,y,Color(force.x,force.y,force.z,spin))
-		texture.update(image)
+				destination.set_pixel(x+4,y,Color(force.x,force.y,force.z,spin))
+		if layer_texture != null:
+			for layer in dirty_layers:layer_texture.update_layer(birth_layers[layer], layer)
+			rows_uploaded = dirty_layers.size()
+		else:
+			texture.update(image)
+			rows_uploaded = atlas_rows
 		uploaded_end = end
 	var motion: Basis = solver._motion_basis(frame,local_scale)
 	if last_time == -INF or frame != last_frame:
@@ -244,10 +307,15 @@ func present(solver, now: float, frame: Transform3D, local_scale: Vector3) -> bo
 	if last_time == -INF or motion != last_motion:
 		draw.set_shader_parameter(&"trail_motion",motion)
 		last_motion = motion
-	draw.set_shader_parameter(&"trail_first", first % capacity)
-	draw.set_shader_parameter(&"trail_count",end-first)
-	draw.set_shader_parameter(&"trail_time",now)
-	solver.live_count = end-first
+	var slice_first := first % capacity
+	if slice_first != last_slice_first:
+		draw.set_shader_parameter(&"trail_first", slice_first)
+		last_slice_first = slice_first
+	if count != last_slice_count:
+		draw.set_shader_parameter(&"trail_count", count)
+		last_slice_count = count
+	if count > 0:draw.set_shader_parameter(&"trail_time", now)
+	solver.live_count = count
 	if varying_lifetime:
 		for i in range(first,end):
 			if now-float(particles[i].birth) >= float(particles[i].life): solver.live_count -= 1

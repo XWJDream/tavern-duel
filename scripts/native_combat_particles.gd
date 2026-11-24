@@ -20,6 +20,7 @@ const STEP := 1.0 / 120.0
 const EPSILON := 0.00000001
 const SUPPORTED_MODULES := ["InitialModule", "ShapeModule", "EmissionModule", "SizeModule", "ColorModule", "UVModule", "VelocityModule", "ClampVelocityModule", "RotationModule", "RotationBySpeedModule", "ForceModule", "InheritVelocityModule", "CollisionModule", "SubModule"]
 const TrailRenderer = preload("res://scripts/firework_trail_renderer.gd")
+const FireworkBirthStream = preload("res://scripts/firework_birth_stream.gd")
 static var gpu_fireworks := OS.has_feature("android")
 var _firework: TrailRenderer
 static var retire_trail_history_async := OS.has_feature("android")
@@ -323,6 +324,16 @@ var _event_source: Array
 var _event_indices: Array[int] = []
 var _event_seen := 0
 var _event_time := -INF
+var _next_firework_event := -INF
+var _firework_events := false
+var _firework_capacity := {}
+var _firework_event_kernel: RefCounted
+var _firework_burst_stream: RefCounted
+var _prepared_hero_births: FireworkBirthStream.Batch
+var _hero_birth_draw_pending := false
+var _finite_hero_tail := false
+var _settled_hero_tail := false
+var _hero_emission_due := -INF
 var subemitter_emitted := 0
 var source_scope_root: Node3D
 var source_assets
@@ -332,6 +343,7 @@ var death_rng := RandomNumberGenerator.new()
 var death_events := 0
 var screen_size_clamped := 0
 var _resources_prepared := false
+var _emission_period_prepared := false
 
 func setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int) -> void:
 	_setup(spec, assets, parent_root, seed_value, false)
@@ -341,6 +353,11 @@ func prepare_resources(spec: Dictionary, assets, parent_root: Node3D) -> void:
 
 func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, preparing: bool) -> void:
 	_death_collision_kernel = null
+	_firework_event_kernel = null
+	_firework_events = bool(spec.get("firework_events", false))
+	_finite_hero_tail = bool(spec.get("defer_hero_initial_draw", false))
+	_settled_hero_tail = false
+	_hero_emission_due = -INF
 	var profile_start:int=Time.get_ticks_usec() if profile_setup else 0
 	var stage:int=profile_start
 	var stages:Dictionary={}
@@ -390,8 +407,17 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 		_load_renderer_mesh(spec, assets)
 		if profile_setup:stages.renderer=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
 	if preparing:
+		if source_render_mesh != null: prepare_mesh_particle_layout(source_render_mesh)
 		_load_subemitters(spec, true)
 		_prepare_firework_renderer()
+		if _firework_events and _uses_standard_sampling():
+			# Constant rates and authored burst keys never consume the instance RNG.
+			var rate: Dictionary = raw.get("EmissionModule", {}).get("rateOverTime", {})
+			if int(rate.get("minMaxState", 0)) == 0:
+				_build_emission_period()
+				_emission_period_prepared = true
+			if _firework == null:
+				_prepare_hero_draw_resources()
 		_resources_prepared = true
 		return
 	playback_speed = float(raw.get("simulationSpeed", 1.0))
@@ -404,12 +430,14 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 	if bool(raw.get("prewarm", false)) and bool(raw.get("looping", false)) and emission_playing:
 		warmup_seconds = duration
 		speed_segments[0].sim = warmup_seconds
-	_build_emission_period()
+	if not _emission_period_prepared: _build_emission_period()
 	if profile_setup:stages.emission=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
 	if _resources_prepared:
 		for template in subemitter_templates:
 			var child_spec: Dictionary = template.prepared_spec
 			child_spec.compatibility_basis = compatibility_basis
+			if _firework_events and bool(spec.get("defer_hero_initial_draw", false)):
+				child_spec.defer_hero_initial_draw = true
 			template.solver.setup(child_spec, assets, self, instance_seed + int(template.seed_offset))
 			template.erase("prepared_spec")
 			template.erase("seed_offset")
@@ -421,12 +449,76 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 	if bool(spec.get("defer_impact_geometry", false)) and _uses_standard_sampling() and subemitter_templates.is_empty():
 		_skip_initial_geometry = true
 	_prepare_firework_renderer()
-	seek(0.0)
+	if _firework_events and not emission_playing and _firework == null and int(raw.get("ShapeModule", {}).get("type", -1)) == 0 and _can_stream_firework_births():
+		# Event fragments bind the parent position only when the burst fires.
+		_firework_burst_stream = FireworkBirthStream.new()
+	if not bool(spec.get("defer_hero_initial_draw", false)) or not _begin_hero_particle_frame():
+		seek(0.0)
+	_prepared_hero_births = null
 	_skip_initial_geometry=false
 	defer_initial_geometry=false
 	if profile_setup:
 		stages.initial_seek=Time.get_ticks_usec()-stage
 		setup_rows.append({"frame":Engine.get_process_frames(),"source_key":source_key,"depth":subemitter_ancestry.size(),"usec":Time.get_ticks_usec()-profile_start,"stages":stages})
+
+func _can_defer_first_draw() -> bool:
+	return _uses_standard_sampling() and warmup_seconds == 0.0 and subemitter_templates.is_empty() \
+		and collision_planes.is_empty() and not bool(raw.get("CollisionModule", {}).get("enabled", false))
+
+func _begin_hero_particle_frame() -> bool:
+	if not _can_defer_first_draw():
+		if not _indexes_firework_capacity() or warmup_seconds != 0.0:return false
+		# A subemitter event due at time zero must still see the keyed pose.
+		for template in subemitter_templates:
+			if int(template.type) == 0 and float(template.rate) > 0.0:
+				if float(template.solver.start_delay) + 1.0 / float(template.rate) <= EPSILON:return false
+	# Emit at the original play pose. The owner's sample later this frame draws
+	# after the clip updates the transform, including any firework descendants.
+	_advance_emission(0.0, _emitter_transform(), _emitter_scale())
+	if not subemitter_templates.is_empty():
+		for particle in particles:
+			if float(particle.birth) + float(particle.life) <= EPSILON:return false
+	_hero_birth_draw_pending = true
+	return true
+
+func _prepare_hero_draw_resources() -> void:
+	var size: Dictionary = raw.get("SizeModule", {})
+	var color: Dictionary = raw.get("ColorModule", {})
+	if bool(size.get("enabled", false)):_draw_sampler(size.curve, CurveSampler)
+	if bool(color.get("enabled", false)):_draw_sampler(color.gradient, ColorSampler)
+	if native_billboards and native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT:
+		_prepare_native_billboards()
+		_prepare_native_numeric(collision_planes.size())
+
+func _can_stream_firework_births() -> bool:
+	if not _can_defer_first_draw() and not _indexes_firework_capacity():return false
+	if not bool(raw.get("ShapeModule", {}).get("enabled", false)):return false
+	if bool(raw.get("VelocityModule", {}).get("enabled", false)) or bool(raw.get("InheritVelocityModule", {}).get("enabled", false)):return false
+	var initial: Dictionary = raw.InitialModule
+	for field in ["startLifetime", "startSize", "startRotation", "startSpeed"]:
+		if int(initial[field].minMaxState) not in [0, 3]:return false
+	if float(initial.startLifetime.scalar) <= 0.0 or (int(initial.startLifetime.minMaxState) == 3 and float(initial.startLifetime.minScalar) <= 0.0):return false
+	return int(initial.startColor.minMaxState) == 0
+
+func prepare_hero_births(seed_value: int) -> void:
+	# The flare emits an immediate cone burst. Only prime the known first
+	# emission; the live emitter still consumes the delay/probability/count RNG.
+	if not _resources_prepared or not _can_defer_first_draw() or not _can_stream_firework_births():return
+	if int(raw.ShapeModule.type) != 4 or bool(raw.get("prewarm", false)):return
+	var delay: Dictionary = raw.get("startDelay", {})
+	if int(delay.get("minMaxState", 0)) != 0 or float(delay.get("scalar", 0.0)) != 0.0:return
+	var emission: Dictionary = raw.get("EmissionModule", {})
+	var bursts: Array = emission.get("m_Bursts", [])
+	if not bool(emission.get("enabled", false)) or bursts.size() != 1:return
+	var burst: Dictionary = bursts[0]
+	if float(burst.time) != 0.0:return
+	var seeded := RandomNumberGenerator.new()
+	seeded.seed = seed_value
+	seeded.randf() # The live solver samples startDelay even when it is zero.
+	if seeded.randf() > float(burst.get("probability", 1.0)):return
+	var count := int(Curves.minmax(burst.countCurve, 0.0, seeded.randf()))
+	if count >= 16 and count <= int(raw.InitialModule.maxNumParticles):
+		_prepared_hero_births = FireworkBirthStream.queue_batch(self, 0, seeded.state, count)
 
 func _prepare_firework_renderer() -> void:
 	if _firework == null and gpu_fireworks and source_key in TrailRenderer.SOURCES and _uses_standard_sampling():
@@ -614,6 +706,18 @@ func _build_emission_period() -> void:
 			r0 = r1
 	period_events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 
+## A clip crosses a stop key and will draw its final pose later in this update.
+## Births due at the key must see the keyed transform before emission closes.
+func emit_through_and_stop(seconds: float) -> void:
+	if _uses_standard_sampling() and subemitter_templates.is_empty() and collision_planes.is_empty() and _firework == null:
+		if not source_destroyed and is_instance_valid(source_node) and not source_node.is_queued_for_deletion():
+			elapsed_seconds = maxf(seconds, 0.0)
+			_advance_emission(_to_sim_time(elapsed_seconds), _emitter_transform(), _emitter_scale())
+			stop_emitting(seconds, true)
+			return
+	seek(seconds)
+	stop_emitting(seconds)
+
 func stop_emitting(seconds: float = -1.0, particle_sample_follows: bool = false) -> void:
 	# Unity Stop(bool) forwards StopEmitting (1), not StopEmittingAndClear.
 	var requested := elapsed_seconds if seconds < 0.0 else maxf(seconds, 0.0)
@@ -660,7 +764,10 @@ func _to_sim_time(seconds: float) -> float:
 
 func set_playback_speed(value: float, at_seconds: float = -1.0) -> void:
 	var at := elapsed_seconds if at_seconds < 0.0 else maxf(0.0, at_seconds)
-	seek(at)
+	# The deferred setup already advanced emission at exactly zero. Drawing it
+	# here would publish an intermediate pose before the owner's clip sample.
+	if not (_hero_birth_draw_pending and at == 0.0 and subemitter_templates.is_empty()):
+		seek(at)
 	var sim := _to_sim_time(at)
 	playback_speed = maxf(0.0, value)
 	speed_segments.append({"at": at, "sim": sim, "speed": playback_speed})
@@ -732,6 +839,8 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 		_emit_constant_rate(now, current, local_scale)
 		return
 	if period_events.is_empty() and pending_events.is_empty(): return
+	var track_due := _finite_hero_tail and runtime_emission_rate < 0.0
+	if track_due and now + EPSILON < _hero_emission_due:return
 	var end := minf(now, stop_time)
 	while not period_events.is_empty() and start_delay + next_cycle * duration <= end + EPSILON:
 		if next_cycle > 0 and not bool(raw.get("looping", false)): break
@@ -744,10 +853,12 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 	var remaining: Array = []
 	var maximum := int(raw.get("InitialModule", {}).get("maxNumParticles", 1000))
 	var use_capacity_bound := _uses_standard_sampling()
+	var next_pending := INF
 	for event in pending_events:
 		var at: float = event.at
 		if at > now + EPSILON:
 			remaining.append(event)
+			if track_due:next_pending = minf(next_pending, at)
 			continue
 		if at >= stop_time: continue
 		if runtime_emission_rate>=0.0 and not event.has("burst") and not bool(event.get("runtime_rate",false)):continue
@@ -757,6 +868,11 @@ func _emit_until(now: float, current: Transform3D, local_scale: Vector3) -> void
 			count = maxi(0, int(Curves.minmax(event.burst.countCurve, fposmod(at - start_delay, duration) / duration, rng.randf())))
 		_emit_births(count, at, now, current, local_scale, maximum, use_capacity_bound)
 	pending_events = remaining
+	if track_due:
+		_hero_emission_due = next_pending
+		var next_start := start_delay + next_cycle * duration
+		if not period_events.is_empty() and (next_cycle == 0 or bool(raw.get("looping", false))) and next_start <= stop_time + EPSILON:
+			_hero_emission_due = minf(_hero_emission_due, next_start)
 
 func _emit_constant_rate(now: float, current: Transform3D, local_scale: Vector3) -> void:
 	var end := minf(now, stop_time)
@@ -792,6 +908,8 @@ func _emit_births(count: int, at: float, now: float, current: Transform3D, local
 	var birth_batch: Dictionary = {}
 	if births > 1 and use_capacity_bound:
 		birth_batch.motion = _motion_basis(frame, birth_scale)
+		if at == 0.0 and _prepared_hero_births != null:
+			if _prepared_hero_births.take_initial_burst(self, births, frame, birth_scale, birth_batch.motion):return
 		birth_batch.phase = fposmod(maxf(0.0, at - start_delay), duration) / duration
 		birth_batch.initial = raw.get("InitialModule", {})
 		_snapshot_birth_shape(birth_batch)
@@ -902,9 +1020,13 @@ func _motion_basis(frame: Transform3D, local_scale: Vector3) -> Basis:
 	return frame.basis
 
 func _spawn_particle(at: float, frame: Transform3D, local_scale: Vector3, birth_batch: Dictionary = {}) -> void:
-	if _firework != null and _firework.stream != null:
+	_settled_hero_tail = false
+	if _prepared_hero_births != null and at == 0.0 and birth_batch.has("motion"):
+		if _prepared_hero_births.take(self, at, frame, local_scale, birth_batch.motion):return
+	var stream: RefCounted = _firework.stream if _firework != null else _firework_burst_stream
+	if stream != null:
 		var motion: Basis = birth_batch.motion if birth_batch.has("motion") else _motion_basis(frame,local_scale)
-		if _firework.stream.take(self,at,frame,local_scale,motion): return
+		if stream.take(self,at,frame,local_scale,motion): return
 	var sample := _sample_shape_with_pose(birth_batch) if birth_batch.has("shape_basis") else _sample_shape()
 	if sample.is_empty(): return
 	var initial: Dictionary = birth_batch.initial if birth_batch.has("initial") else raw.get("InitialModule", {})
@@ -1159,7 +1281,7 @@ func seek(seconds: float) -> void:
 func queue_leaf_seek(seconds: float) -> QueuedSeek:
 	# Child events may sample or alter other emitters. Only independent base
 	# solvers with an existing workload can enter the same-frame queue.
-	if _firework != null or particles.size() < 16 or not subemitter_templates.is_empty():
+	if _settled_hero_tail or _firework != null or particles.size() < 16 or not subemitter_templates.is_empty():
 		return null
 	if not _uses_standard_sampling() or source_destroyed or not is_instance_valid(source_node) or source_node.is_queued_for_deletion():
 		return null
@@ -1189,10 +1311,14 @@ func _sample_seek(seconds: float, pending: QueuedSeek) -> void:
 		source_destroy()
 		return
 	var now := _to_sim_time(elapsed_seconds)
+	var forward := now >= simulation_time
 	_death_draw_states.clear()
 	var frame := _emitter_transform()
 	var local_scale := _emitter_scale()
 	_advance_emission(now,frame,local_scale)
+	if _settled_hero_tail:
+		if forward:return
+		_settled_hero_tail = false
 	if profile_seek:
 		seek_times.emission_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
@@ -1202,6 +1328,7 @@ func _sample_seek(seconds: float, pending: QueuedSeek) -> void:
 			_record_seek_profile(seek_started, seek_times, 0)
 		return
 	_update_subemitters(now)
+	if _firework_burst_stream != null:_firework_burst_stream.poll(self)
 	if profile_seek:
 		seek_times.subemitters_usec=Time.get_ticks_usec()-seek_stage
 		seek_stage=Time.get_ticks_usec()
@@ -1448,11 +1575,27 @@ func _finish_seek(now: float) -> void:
 	var can_emit := emission_playing and bool(raw.get("EmissionModule", {}).get("enabled", false)) and (not period_events.is_empty() or _constant_births_per_period > 0 or runtime_emission_rate>0.0) and now < stop_time and (bool(raw.get("looping", false)) or now <= start_delay + duration)
 	active = live_count > 0 or can_emit
 	for template in subemitter_templates: active = active or template.solver.active
+	if _finite_hero_tail and not active and _firework == null and subemitter_ancestry.size() == 1 and _uses_standard_sampling() \
+			and subemitter_templates.is_empty() and int(raw.get("looping", 0)) == 0 \
+			and now > start_delay + duration and not bool(raw.get("CollisionModule", {}).get("enabled", false)):
+		# These one-shot emitters have no new births after their authored
+		# period. Preserve their history for rewinds without rebuilding the
+		# empty render surface on every frame of the result screen.
+		_settled_hero_tail = true
+		for particle in particles:
+			if float(particle.birth) + float(particle.life) > now:
+				_settled_hero_tail = false
+				break
 	if is_instance_valid(mesh_instance):
 		mesh_instance.visible = bool(source_renderer.get("m_Enabled", true)) and (not is_instance_valid(source_node) or source_node.is_visible_in_tree())
 
 func _record_seek_profile(started:int,times:Dictionary,upload_usec:int)->void:
 	var row:Dictionary=times.duplicate()
+	if _firework != null and source_key in TrailRenderer.VICTORY_TRAILS:
+		row.trail_draw_quads = _firework._draw_size(_firework.end - _firework.first)
+		row.trail_capacity = _firework.capacity
+		row.trail_upload_bytes = _firework.rows_uploaded * _firework.atlas_width * 16
+		row.trail_full_upload_bytes = _firework.atlas_rows * _firework.atlas_width * 16 if _firework.rows_uploaded > 0 else 0
 	if _native_numeric_samples > 0: row.native_numeric_samples = _native_numeric_samples
 	if _native_quads > 0: row.native_billboard_quads = _native_quads
 	row.source_key=source_key;row.script=get_script().resource_path
@@ -1762,6 +1905,8 @@ func _load_subemitters(spec: Dictionary, preparing := false) -> void:
 			sub_spec.source_scope_nodes = spec.source_scope_nodes
 		if spec.has("gpu_death_dust"):
 			sub_spec.gpu_death_dust = spec.gpu_death_dust
+		if _firework_events:
+			sub_spec.firework_events = true
 		var solver = _new_subemitter(sub_spec, event_type)
 		var seed_offset := 104729 * (index + 1)
 		if preparing:
@@ -1786,6 +1931,15 @@ func _update_subemitters(now: float) -> void:
 	var collision_enabled := bool(raw.get("CollisionModule", {}).get("enabled", false))
 	var base_events: bool = _uses_standard_sampling()
 	var can_reuse_expiry := base_events and not collision_enabled and collision_planes.is_empty()
+	var track_firework_deadline := _firework_events and can_reuse_expiry
+	if track_firework_deadline and is_same(_event_source, particles) and particles.size() == _event_seen \
+			and now >= _event_time and now + 2.0 * EPSILON < _next_firework_event:
+		# No birth, expiry or callback can change this parent's event cursors.
+		# Children still sample their existing particles at the current pose.
+		_event_time = now
+		for template in subemitter_templates:template.solver.seek(elapsed_seconds)
+		return
+	if track_firework_deadline:_next_firework_event = INF
 	var use_collision_snapshot := base_events and collision_enabled and not collision_planes.is_empty() and not particles.is_empty()
 	var reuse_collision: bool = reuse_death_collision_samples and use_collision_snapshot and native_numeric_mode == NativeNumericMode.DISABLED \
 		and get_script().resource_path == "res://scripts/native_death_particles.gd" \
@@ -1816,7 +1970,7 @@ func _update_subemitters(now: float) -> void:
 	# Collisionless parents cannot acquire new events after their lifetime.
 	# Keep expired records for diagnostics and rewinds without revisiting
 	# all earlier fireworks on every frame of a long result screen.
-	var indexed := can_reuse_expiry and gpu_fireworks
+	var indexed := can_reuse_expiry and (gpu_fireworks or _firework_events)
 	var next_indices: Array[int] = []
 	if indexed:
 		if not is_same(_event_source,particles) or particles.size() < _event_seen or now < _event_time:
@@ -1829,8 +1983,11 @@ func _update_subemitters(now: float) -> void:
 	for slot in (_event_indices.size() if indexed else particles.size()):
 		var particle_index := _event_indices[slot] if indexed else slot
 		var parent: Dictionary = particles[particle_index]
-		var until := minf(now - float(parent.birth), float(parent.life))
+		var birth: float = parent.birth
+		var until := minf(now - birth, float(parent.life))
 		if indexed and until < float(parent.life): next_indices.append(particle_index)
+		if track_firework_deadline and until < float(parent.life):
+			_next_firework_event = minf(_next_firework_event, birth if until < 0.0 else birth + float(parent.life))
 		if until < 0.0: continue
 		# Resolve parent collisions before deciding which lifetime events exist.
 		# A live collisionless parent cannot expire early. Do not integrate it
@@ -1880,10 +2037,14 @@ func _update_subemitters(now: float) -> void:
 				continue
 			if not bool(parent.sub_probabilities[index]) or float(template.rate) <= 0.0: continue
 			var delay: float = template.solver.start_delay
-			while delay + float(parent.sub_cursors[index]) / float(template.rate) <= until + EPSILON:
-				var age := delay + float(parent.sub_cursors[index]) / float(template.rate)
-				events.append({"at": float(parent.birth) + age, "age": age, "parent": parent, "template": template})
+			var rate: float = template.rate
+			var age := delay + float(parent.sub_cursors[index]) / rate
+			while age <= until + EPSILON:
+				events.append({"at": birth + age, "age": age, "parent": parent, "template": template})
 				parent.sub_cursors[index] += 1
+				age = delay + float(parent.sub_cursors[index]) / rate
+			if track_firework_deadline and age <= float(parent.life) + EPSILON:
+				_next_firework_event = minf(_next_firework_event, birth + age)
 	if indexed: _event_indices = next_indices
 	events.sort_custom(func(a, b): return float(a.at) < float(b.at))
 	if use_collision_snapshot and kernel == null and not events.is_empty():
@@ -1891,7 +2052,12 @@ func _update_subemitters(now: float) -> void:
 		kernel.snapshot_collision_frame(frame, motion, planes)
 	if can_reuse_expiry and not events.is_empty():
 		if not kernel_checked and _can_sample_hoist(true, true):
-			kernel = _new_worker_kernel(CollisionKernel, true)
+			if _firework_events:
+				if _firework_event_kernel == null:
+					_firework_event_kernel = _new_worker_kernel(CollisionKernel, true)
+				kernel = _firework_event_kernel
+			else:
+				kernel = _new_worker_kernel(CollisionKernel, true)
 		if not world_space:
 			frame = _emitter_transform()
 			motion = _motion_basis(frame, _emitter_scale())
@@ -1945,7 +2111,8 @@ func emit_death_from_parent(pos: Vector3, wall_seconds: float) -> int:
 
 func emit_from_parent(pos: Vector3, wall_seconds: float, count: int = 1) -> int:
 	if source_destroyed or not is_instance_valid(source_node): return 0
-	if _firework != null and count > 0:
+	var at := _to_sim_time(wall_seconds)
+	if (_firework != null or _indexes_firework_capacity()) and count > 0 and is_finite(at):
 		var batch := {}
 		var emitted := 0
 		for index in count:
@@ -1955,7 +2122,6 @@ func emit_from_parent(pos: Vector3, wall_seconds: float, count: int = 1) -> int:
 				dropped_at_capacity += count-index-1
 				break
 		return emitted
-	var at := _to_sim_time(wall_seconds)
 	var living := 0
 	for p in particles:
 		if float(p.birth) <= at and float(p.birth) + minf(float(p.life), float(p.get("kill_age", INF))) > at: living += 1
@@ -1981,6 +2147,9 @@ func emit_from_parent(pos: Vector3, wall_seconds: float, count: int = 1) -> int:
 		emitted += 1
 	return emitted
 
+func _indexes_firework_capacity() -> bool:
+	return _firework_events and _uses_standard_sampling() and collision_planes.is_empty() and not bool(raw.get("CollisionModule", {}).get("enabled", false))
+
 # The parent processes a single serialized Birth event per call. The base
 # solvers capture the child pose and capacity only within this event loop.
 func _emit_from_parent_batch(pos: Vector3, wall_seconds: float, batch: Dictionary) -> int:
@@ -1996,7 +2165,11 @@ func _emit_from_parent_batch(pos: Vector3, wall_seconds: float, batch: Dictionar
 	# lifetime intervals only after the emitter could have reached capacity.
 	var check_capacity := particles.size() >= maximum
 	# These collisionless leaves retain immutable lifetimes across parent frames.
-	var capacity_state := _firework.capacity_history if _firework != null else batch
+	var capacity_state := batch
+	if _firework != null:
+		capacity_state = _firework.capacity_history
+	elif _indexes_firework_capacity():
+		capacity_state = _firework_capacity
 	var living := 0
 	if check_capacity:
 		living = CapacityBatch.count(capacity_state, particles, at)
@@ -2041,7 +2214,7 @@ func _subemitter_audits() -> Array:
 	for template in subemitter_templates: result.append(template.solver.get_audit())
 	return result
 
-func _prepare_parallel_billboards(now: float, frame: Transform3D, local_scale: Vector3, queued: bool) -> ParallelBillboards:
+func _prepare_parallel_billboards(now: float, frame: Transform3D, local_scale: Vector3, queued: bool, minimum_count: int = 0) -> ParallelBillboards:
 	var mode := int(source_renderer.get("m_RenderMode", 0))
 	if _skip_initial_geometry or mode not in [0, 1, 2]:
 		return null
@@ -2055,7 +2228,7 @@ func _prepare_parallel_billboards(now: float, frame: Transform3D, local_scale: V
 		minimum = 65
 	elif world_space:
 		return null
-	if _worker_indices.size() < minimum:
+	if _worker_indices.size() < (minimum_count if minimum_count>0 else minimum):
 		return null
 	if bool(raw.get("CollisionModule", {}).get("enabled", false)) or not collision_planes.is_empty():
 		# Queued stretched emitters already integrate against captured planes.
@@ -2153,16 +2326,19 @@ func _collision_plane_samples() -> Array:
 			planes.append({"normal": plane.global_basis.y.normalized(), "position": plane.global_position})
 	return planes
 
-func _advance_native_numeric(indices: Array[int], now: float, frame: Transform3D, motion: Basis, planes: Array, constant_steps: bool) -> Array:
-	if indices.is_empty() or not is_finite(now) or planes.size() != collision_planes.size():
-		return []
-	if _native_numeric_plane_count != planes.size():
-		_native_numeric_plane_count = planes.size()
+func _prepare_native_numeric(plane_count: int) -> void:
+	if _native_numeric_plane_count != plane_count:
+		_native_numeric_plane_count = plane_count
 		_native_numeric_kernel = null
 		if ClassDB.class_exists(&"TavernParticleKernel"):
 			var kernel: RefCounted = ClassDB.instantiate(&"TavernParticleKernel")
-			if kernel != null and kernel.has_method(&"advance_effect_states") and kernel.has_method(&"prepare_effect_simulation") and kernel.prepare_effect_simulation(raw, planes.size()):
+			if kernel != null and kernel.has_method(&"advance_effect_states") and kernel.has_method(&"prepare_effect_simulation") and kernel.prepare_effect_simulation(raw, plane_count):
 				_native_numeric_kernel = kernel
+
+func _advance_native_numeric(indices: Array[int], now: float, frame: Transform3D, motion: Basis, planes: Array, constant_steps: bool) -> Array:
+	if indices.is_empty() or not is_finite(now) or planes.size() != collision_planes.size():
+		return []
+	_prepare_native_numeric(planes.size())
 	if _native_numeric_kernel == null:
 		return []
 	var states: Array = _native_numeric_kernel.advance_effect_states(particles, indices, now, compatibility_basis,
@@ -2188,16 +2364,19 @@ func _try_native_draw_states(now: float, frame: Transform3D, local_scale: Vector
 	_worker_states.assign(states)
 	return true
 
-func _try_native_billboards(now: float, frame: Transform3D, local_scale: Vector3) -> bool:
-	if not native_billboards or _worker_indices.is_empty() or _skip_initial_geometry or retain_screen_depth_surface: return false
+func _prepare_native_billboards() -> void:
 	if not _checked_billboards:
 		_checked_billboards = true
 		var packer := NativeBillboards.new()
 		if packer.setup(raw,source_renderer): _native_billboards = packer
+
+func _try_native_billboards(now: float, frame: Transform3D, local_scale: Vector3) -> bool:
+	if not native_billboards or _worker_indices.is_empty() or _skip_initial_geometry or retain_screen_depth_surface: return false
+	_prepare_native_billboards()
 	if _native_billboards == null: return false
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null: return false
-	if not _try_native_draw_states(now,frame,local_scale): return false
+	if _worker_states.is_empty() and not _try_native_draw_states(now,frame,local_scale): return false
 	_parallel_surface = _native_billboards.pack(self,_worker_indices,_worker_states,now,frame,_motion_basis(frame,local_scale),camera)
 	if not _parallel_surface.is_empty(): _native_quads = _worker_indices.size()
 	# A near-plane or screen-size fallback still uses the exact computed states.
@@ -2213,17 +2392,27 @@ func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3
 	_parallel_surface = []
 	_parallel_collision_hits = 0
 	_parallel_screen_clamps = 0
-	_worker_filtered = _uses_standard_sampling()
+	_worker_filtered = _can_snapshot_draw()
 	if not _worker_filtered: return
 
-	for index in _particle_candidates(now):
-		var particle: Dictionary = particles[index]
-		var age := now - float(particle.birth)
-		if age < 0.0 or age >= minf(float(particle.life), float(particle.get("kill_age", INF))):
-			continue
-		if float(particle.birth) > stop_time and not bool(particle.get("manual_emit", false)):
-			continue
-		_worker_indices.append(index)
+	_particle_candidates(now, true)
+	# Coin Noise supplies its own motion states, but its live billboards can
+	# share the indexed buffers and conservative screen-size test.
+	if not _uses_standard_sampling(): return
+	if _hero_birth_draw_pending:
+		_hero_birth_draw_pending = false
+		if now == 0.0 and not _worker_indices.is_empty():
+			# At the play key all live particles are newborns. Birth already
+			# initialized their numerical state and no integration is due.
+			for index in _worker_indices:
+				var p: Dictionary = particles[index]
+				_worker_states.append({"age":p.sim_age, "position":p.displacement, "rotation":p.sim_rotation,
+					"velocity":p.sim_velocity, "render_velocity":p.sim_render_velocity,
+					"kill_age":p.kill_age, "collision_hits":p.collision_hits, "collision_loss":p.collision_loss})
+			if native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT:
+				_try_native_billboards(now, frame, local_scale)
+			if profile_seek: _worker_profile.prepare_usec = Time.get_ticks_usec() - worker_started
+			return
 	if native_numeric_mode == NativeNumericMode.DEATH_AND_COMBAT and _try_native_billboards(now,frame,local_scale):
 		return
 	var draw: ParallelBillboards
@@ -2340,24 +2529,34 @@ func _resolve_parallel_screen_clamps(chunks: Array[ParallelBillboards.Chunk], ca
 	if profile_seek:
 		_worker_profile.geometry_clamp_candidates = candidates
 
-func _particle_candidates(now: float) -> Array[int]:
-	if not _uses_standard_sampling():
-		var unfiltered: Array[int] = []
-		for index in range(particles.size()): unfiltered.append(index)
-		return unfiltered
-	if not is_same(_candidate_source, particles) or now < _candidate_time or particles.size() < _candidate_seen:
+func _particle_candidates(now: float, collect_live := false) -> Array[int]:
+	var cache_candidates := _uses_standard_sampling()
+	if cache_candidates and (not is_same(_candidate_source, particles) or now < _candidate_time or particles.size() < _candidate_seen):
 		_candidate_indices = []
 		_candidate_seen = 0
 		_candidate_source = particles
+	var candidates: Array[int] = []
+	if cache_candidates:
+		candidates = _candidate_indices
+	for index in range(_candidate_seen if cache_candidates else 0, particles.size()):
+		candidates.append(index)
+	if not cache_candidates and not collect_live:
+		return candidates
 	var next: Array[int] = []
-	for index in _candidate_indices:
+	for index in candidates:
 		var p: Dictionary = particles[index]
-		# Retain both original boundary expressions: rendering subtracts birth,
-		# while emission-capacity accounting adds lifetime to birth.
-		if now - float(p.birth) < float(p.life) or float(p.birth) + float(p.life) > now: next.append(index)
-	for index in range(_candidate_seen, particles.size()):
-		var p: Dictionary = particles[index]
-		if now - float(p.birth) < float(p.life) or float(p.birth) + float(p.life) > now: next.append(index)
+		var birth := float(p.birth)
+		var life := float(p.life)
+		var age := now - birth
+		if cache_candidates:
+			# Keep both expressions since draw age and capacity use different
+			# arithmetic at the lifetime boundary.
+			if not (age < life or birth + life > now):continue
+			next.append(index)
+		if collect_live and not (age < 0.0 or age >= minf(life, float(p.get("kill_age", INF)))):
+			if not (birth > stop_time and not bool(p.get("manual_emit", false))):_worker_indices.append(index)
+	if not cache_candidates:
+		return candidates
 	_candidate_indices = next
 	_candidate_seen = particles.size()
 	_candidate_time = now

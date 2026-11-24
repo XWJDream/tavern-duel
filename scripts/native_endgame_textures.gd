@@ -3,13 +3,16 @@ extends RefCounted
 ## the existing PNG/mesh-UV convention. No recompression or generated mipmaps.
 var rows:Dictionary={}
 var loaded:Dictionary={}
+var _uniform_names: Dictionary = {}
+func has_original_mips(key: String, assets) -> bool:
+ if rows.is_empty():
+  var path: String = assets.base_path + "data/original_oriented_mips.json"
+  if FileAccess.file_exists(path):rows = JSON.parse_string(FileAccess.get_file_as_string(path))
+ return rows.has(key)
+
 func load_source_texture(key:String,assets)->Texture2D:
  if loaded.has(key):return loaded[key]
- if rows.is_empty():
-  var p:String=assets.base_path+"data/original_oriented_mips.json"
-  if not FileAccess.file_exists(p):return null
-  rows=JSON.parse_string(FileAccess.get_file_as_string(p))
- if not rows.has(key):return null
+ if not has_original_mips(key, assets):return null
  var r:Dictionary=rows[key]
  var bytes=FileAccess.get_file_as_bytes(assets.base_path+str(r.file))
  assert(bytes.size()==int(r.bytes))
@@ -38,8 +41,13 @@ func bind_source_sampler(material:Material,slot:String,texture:Texture2D,assets)
  material.set_meta("source_sampler_bindings",bindings)
  # Preserve every current material override across the generated shader swap.
  var values:Dictionary={}
- var expression:=RegEx.new();expression.compile("(?m)^\\s*uniform\\s+\\w+\\s+(\\w+)")
- for found in expression.search_all(material.shader.code):values[found.get_string(1)]=material.get_shader_parameter(found.get_string(1))
+ var shader: Shader = material.shader
+ if not _uniform_names.has(shader):
+  var expression:=RegEx.new();expression.compile("(?m)^\\s*uniform\\s+\\w+\\s+(\\w+)")
+  var names := PackedStringArray()
+  for found in expression.search_all(shader.code):names.append(found.get_string(1))
+  _uniform_names[shader] = names
+ for name in _uniform_names[shader]:values[name]=material.get_shader_parameter(name)
  material.shader=assets.samplers.variant(material.shader,bindings)
  for n in values:material.set_shader_parameter(n,values[n])
  material.set_shader_parameter(slot,texture)

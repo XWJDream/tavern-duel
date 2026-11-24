@@ -29,12 +29,16 @@ var allocated: int=0
 var retired: int=0
 var _bound_passes_id := 0
 var _bound_amount := -1.0
+var composite_shader: Shader
 
 func setup(owner_game: Node):
  game=owner_game;set_process(false)
- if not game.headless:BackgroundPasses.prepare_mask()
+ if not game.headless:
+  BackgroundPasses.prepare_mask()
+  _shaders_ready()
+  if OS.has_feature("android"):BackgroundPasses.pass_shader("graded")
 
-func begin() -> Node3D:
+func begin(prepared_capture: Node = null) -> Node3D:
  blockers.clear()
  generation+=1;age=0.0;from_amount=amount;phase="active";set_process(false)
  history.append({"event":"StartEffect","preset":"BlurVignetteDesaturatePerspective","generation":generation})
@@ -43,7 +47,7 @@ func begin() -> Node3D:
   blockers.append("Original FullScreenFX shader translation not available")
   return null
  _ensure_canvas()
- _make_result_view()
+ _make_result_view(prepared_capture)
  _update_uniforms()
  return result_scene
 
@@ -57,7 +61,8 @@ func _ensure_canvas():
  passes=BackgroundPasses.new();passes.setup(self,board_view.get_texture(),dimensions)
  layer=CanvasLayer.new();layer.name="OriginalEndGameBackgroundScope";layer.layer=1;add_child(layer)
  overlay=ColorRect.new();overlay.name="FullScreenFXThenOriginalResult";overlay.size=game.presentation_size;overlay.mouse_filter=Control.MOUSE_FILTER_IGNORE;overlay.visibility_layer=2
- var material:=ShaderMaterial.new();material.shader=load(SHADER_PATH);overlay.material=material;layer.add_child(overlay)
+ if composite_shader==null:composite_shader=load(SHADER_PATH)
+ var material:=ShaderMaterial.new();material.shader=composite_shader;overlay.material=material;layer.add_child(overlay)
  allocated+=2+passes.views.size()
 
 func refresh_layout():
@@ -75,7 +80,7 @@ func refresh_layout():
  if is_instance_valid(transmission):transmission.sync()
  _update_uniforms()
 
-func _make_result_view():
+func _make_result_view(prepared_capture: Node = null):
  _retire_result()
  var source_camera: Camera3D=game.spatial_scene.camera
  var source_view: Viewport=source_camera.get_viewport()
@@ -95,7 +100,13 @@ func _make_result_view():
   if child is DirectionalLight3D:result_scene.add_child(child.duplicate())
  result_camera=Camera3D.new();result_camera.name="OriginalResultRegistrationCamera";result_scene.add_child(result_camera);result_camera.current=true
  _copy_camera(source_camera)
- transmission=Transmission.new();add_child(transmission);transmission.setup(result_view,result_scene,environment.environment)
+ transmission=prepared_capture
+ if transmission == null:
+  transmission=Transmission.new()
+  add_child(transmission)
+ # show() syncs after attaching the real result meshes. An empty-world sync
+ # here would evict the prepared surface materials before the first frame.
+ transmission.setup(result_view,result_scene,environment.environment,prepared_capture==null)
  overlay.size=game.presentation_size
  overlay.material.set_shader_parameter("_ResultColor",transmission.get_color_texture())
  overlay.material.set_shader_parameter("_ResultTransmission",transmission.get_texture())
@@ -138,9 +149,12 @@ func sync():
  _update_uniforms()
 
 func _shaders_ready() -> bool:
- if not ResourceLoader.exists(SHADER_PATH):return false
+ if composite_shader==null:
+  if not ResourceLoader.exists(SHADER_PATH):return false
+  composite_shader=load(SHADER_PATH)
+  if composite_shader==null:return false
  for suffix in ["desaturation","vignette","blur","blend"]:
-  if not ResourceLoader.exists("res://shaders/native_endgame_bg_"+suffix+".gdshader"):return false
+  if BackgroundPasses.pass_shader(suffix)==null:return false
  return true
 
 func _update_uniforms():
