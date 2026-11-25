@@ -197,6 +197,8 @@ class QueuedSeek extends RefCounted:
 	var jobs: Array[int] = []
 	var draw: ParallelBillboards
 	var chunks: Array[ParallelBillboards.Chunk] = []
+	var keep_foreground := false
+	var foreground: Callable
 
 class BlastMarkSurface extends RefCounted:
 	var previous: Array = []
@@ -1270,6 +1272,12 @@ func seek(seconds: float) -> void:
 	_sample_seek(seconds, null)
 
 func queue_leaf_seek(seconds: float) -> QueuedSeek:
+	return _queue_leaf_seek(seconds, false)
+
+func queue_leaf_seek_with_foreground(seconds: float) -> QueuedSeek:
+	return _queue_leaf_seek(seconds, true)
+
+func _queue_leaf_seek(seconds: float, keep_foreground: bool) -> QueuedSeek:
 	# Child events may sample or alter other emitters. Only independent base
 	# solvers with an existing workload can enter the same-frame queue.
 	if _settled_hero_tail or _firework != null or particles.size() < 16 or not subemitter_templates.is_empty():
@@ -1279,10 +1287,21 @@ func queue_leaf_seek(seconds: float) -> QueuedSeek:
 	if _skip_initial_geometry:
 		return null
 	var pending := QueuedSeek.new()
+	pending.keep_foreground = keep_foreground
 	_sample_seek(seconds, pending)
 	return pending
 
+func run_queued_foreground(pending: QueuedSeek) -> void:
+	if not pending.foreground.is_valid():return
+	var started := Time.get_ticks_usec() if profile_seek else 0
+	pending.foreground.call()
+	pending.foreground = Callable()
+	if profile_seek:
+		_worker_profile.foreground_usec = Time.get_ticks_usec() - started
+		pending.worker_elapsed += _worker_profile.foreground_usec
+
 func finish_leaf_seek(pending: QueuedSeek) -> void:
+	run_queued_foreground(pending)
 	var stage := Time.get_ticks_usec() if profile_seek else 0
 	_collect_worker_states(pending.jobs, pending.draw, pending.chunks, stage)
 	if profile_seek:
@@ -2462,7 +2481,7 @@ func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3
 			# Keep collision arithmetic when every serialized plane is invalid.
 			kernel.snapshot_collision_frame(emitter_frame, emitter_motion, plane_samples)
 		var enqueue_started := Time.get_ticks_usec() if profile_seek else 0
-		if pending == null and chunk == task_count - 1:
+		if (pending == null or pending.keep_foreground) and chunk == task_count - 1:
 			foreground_kernel = kernel
 		elif draw != null:
 			tasks.append(WorkerThreadPool.add_task(batch.integrate_billboards.bind(chunk, task_count, kernel, draw, chunks[chunk], profile_seek), true, "Particle state and billboards"))
@@ -2475,6 +2494,11 @@ func _prepare_worker_states(now: float, frame: Transform3D, local_scale: Vector3
 		pending.jobs = tasks
 		pending.draw = draw
 		pending.chunks = chunks
+		if foreground_kernel != null:
+			if draw != null:
+				pending.foreground = batch.integrate_billboards.bind(task_count - 1, task_count, foreground_kernel, draw, chunks[-1], profile_seek)
+			else:
+				pending.foreground = batch.integrate_slice.bind(task_count - 1, task_count, foreground_kernel)
 		return
 	var foreground_started := Time.get_ticks_usec() if profile_seek else 0
 	if draw != null:

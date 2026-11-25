@@ -16,6 +16,7 @@ const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const CameraPolicy=preload("res://scripts/source_board_camera_policy.gd")
 const BoardProbe=preload("res://original_board/scripts/board_probe.gd")
 const SourceManifest=preload("res://scripts/native_source_manifest.gd")
+const ParticleSolver=preload("res://scripts/native_combat_particles.gd")
 const PREFIX="cab-69c88b234dfa427e02d1fcee9337ae34:"
 const OPENING_PHASES=["intro","deal","mulligan","replace","coin","gather"]
 const WELD_LINE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-2139291312852994735"
@@ -509,6 +510,17 @@ func advance(delta:float):
  ui.banner.root.visible=phase in ["deal","mulligan"]
  ui.confirm.root.visible=(phase=="mulligan" and button_birth_age>=0) or (phase=="replace" and t<1.5)
  _button_sample(t-button_birth_age if phase=="mulligan" else t)
+ var queued_seeks: Dictionary={}
+ if phase=="deal" and particles.size()>1:
+  # The banner emitters are independent. Queue their numerical work once
+  # their source poses are final, then publish their meshes in source order.
+  for row in particles:
+   var age: float=match_time-float(row.start)
+   if age<0.0:continue
+   var player: ParticleSolver=row.node
+   player.show()
+   var pending:=player.queue_leaf_seek_with_foreground(age)
+   if pending!=null:queued_seeks[player]=pending
  var added_hidden_card := false
  for i in game.flow.first_hand_count:
   if not cards.has(i):
@@ -538,11 +550,19 @@ func advance(delta:float):
   _prepare_dismissal_particle()
  _set_tooltip_active(phase=="mulligan" and not game.flow.selected.is_empty())
  _audio_tick(t)
+ # Run one slice per emitter on this thread while the background slices
+ # are active. Join them only after all of this work is complete.
+ for player: ParticleSolver in queued_seeks:
+  player.run_queued_foreground(queued_seeks[player])
  for row in particles:
-  row.node.visible=match_time>=float(row.start)
-  if row.node.visible:
-   row.node.seek(match_time-float(row.start))
-   if row.node.material is ShaderMaterial:row.node.material.set_shader_parameter("_UnityTimeX",float(game.elapsed)/20.0)
+  var player: ParticleSolver=row.node
+  var age: float=match_time-float(row.start)
+  player.visible=age>=0.0
+  if not player.visible:continue
+  var pending: ParticleSolver.QueuedSeek=queued_seeks.get(player)
+  if pending!=null:player.finish_leaf_seek(pending)
+  else:player.seek(age)
+  if player.material is ShaderMaterial:player.material.set_shader_parameter("_UnityTimeX",float(game.elapsed)/20.0)
 
 func _enter_phase(next:String):
  if next=="replace":
@@ -641,7 +661,7 @@ func _relocate_dismissal(player: Node3D, frame: Transform3D) -> void:
  player.source_transform=frame
 
 func _create_particle(source:Dictionary,particle_seed:int,dormant:bool)->Node3D:
- var player=preload("res://scripts/native_combat_particles.gd").new()
+ var player=ParticleSolver.new()
  player.visible=not dormant
  var spec:=source.duplicate()
  spec.autoplay=true

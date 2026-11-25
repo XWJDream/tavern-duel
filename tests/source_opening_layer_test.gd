@@ -35,18 +35,28 @@ func run():
  for state in layer.ui.values():
   for label in state.get("labels",{}).values():
    assert(label.outline_render_priority<label.render_priority,"Separate Godot outline must precede the text face")
+ var serial_emitters: Array[Solver]=[]
  for name in ["intro","deal","mulligan"]:
   game.flow.phase=name
   for t in [0.0,.1,.5,1.3,2.4,4.8]:
-   game.flow.phase_time=t;layer.advance(.016);layer._process(0.0)
+   game.flow.phase_time=t;layer.advance(.016)
    if name=="deal" and t==0.0:
     assert(layer.particles.size()==prepared_deal.size())
     for row in layer.particles:
      assert(row.node==prepared_deal[row.node.source_key] and row.node.mesh_instance.is_visible_in_tree())
+     if not check_preview:
+      var spec: Dictionary=layer.ui.banner.particles[row.node.source_node.get_meta("source_key")]
+      serial_emitters.append(layer._create_particle(spec,row.node.instance_seed,false))
+   if name=="deal" and not serial_emitters.is_empty():
+    _check_deal_samples(layer,serial_emitters)
+   layer._process(0.0)
   if name=="intro":
    # Let the late camera shake consume its launch draws before dealing.
    game.flow.phase_time=layer.intro_duration()-.016
    layer.advance(.016);layer._process(0.0)
+  if name=="deal":
+   for emitter in serial_emitters:emitter.free()
+   serial_emitters.clear()
  assert(layer.cards.size()==game.flow.first_hand_count)
  for index in range(game.flow.first_hand_count):
   var card:Dictionary=layer.cards[index]
@@ -88,6 +98,17 @@ func run():
  print("SOURCE_OPENING_LAYER_PASS seat=",seat," cards=",game.flow.first_hand_count," original_hero_labels=2 source_highlights=true collider_hit=true replacement_ids=authoritative")
  print("SOURCE_OPENING_SHADER_LIMITS ",JSON.stringify(layer.assets.opening_shader_limits))
  game.headless=true;game.queue_free();await process_frame;quit()
+
+func _check_deal_samples(layer: Node, serial_emitters: Array[Solver]) -> void:
+ for i in serial_emitters.size():
+  var actual: Solver=layer.particles[i].node
+  var serial:=serial_emitters[i]
+  serial.seek(actual.elapsed_seconds)
+  assert(actual.live_count==serial.live_count and actual.rng.state==serial.rng.state)
+  assert(actual.particles==serial.particles)
+  assert(actual.mesh.get_surface_count()==serial.mesh.get_surface_count())
+  for surface in actual.mesh.get_surface_count():
+   assert(actual.mesh.surface_get_arrays(surface)==serial.mesh.surface_get_arrays(surface))
 
 func _check_dismissal_preparation(layer: Node) -> Node3D:
  # Selection audio can advance the cosmetic stream, so wait for a fresh sample.
