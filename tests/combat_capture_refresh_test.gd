@@ -132,10 +132,50 @@ func _run() -> void:
 	assert(entry.geometry.watched.is_empty() and entry.geometry.meshes.is_empty())
 	capture.free()
 	projection.free()
+	_check_glow_input()
 	_check_blast_mark()
 	_check_authored_impact_mark()
 	print("COMBAT_CAPTURE_REFRESH_PASS")
 	quit()
+
+func _check_glow_input() -> void:
+	var projection := Node3D.new()
+	root.add_child(projection)
+	var plane := MeshInstance3D.new()
+	plane.mesh = QuadMesh.new()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/native_combat_area_render.gdshader")
+	plane.material_override = material
+	projection.add_child(plane)
+	var source := MeshInstance3D.new()
+	source.mesh = ArrayMesh.new()
+	projection.add_child(source)
+	var assets := CombatAssets.new()
+	assets.rendertexture_records.append({
+		"key":"glow:1", "class_name":"OffScreenRenderFX",
+		"refs":{".m_GameObject":"plane", ".ObjectToRender":"source"},
+		"data":{"RenderResolutionX":16, "RenderResolutionY":16}
+	})
+	var capture := RenderTexture.new()
+	projection.add_child(capture)
+	capture.setup({"nodes":{"plane":plane, "source":source}, "renderers":{"plane":plane}}, assets, projection, 1)
+	assert(not capture.can_skip_glow(plane))
+	source.mesh = QuadMesh.new()
+	capture.sync(0.1)
+	assert(not capture.can_skip_glow(plane))
+	source.hide()
+	capture.sync(0.2)
+	assert(capture.can_skip_glow(plane))
+	source.show()
+	capture.sync(0.3)
+	assert(not capture.can_skip_glow(plane))
+	source.mesh = ArrayMesh.new()
+	capture.sync(0.4)
+	assert(capture.can_skip_glow(plane))
+	material.set_shader_parameter("_MainTex", null)
+	assert(not capture.can_skip_glow(plane))
+	capture.dispose()
+	projection.free()
 
 func _check_blast_mark() -> void:
 	var source := RenderTexture.plane_mesh(2.0, 2.0)

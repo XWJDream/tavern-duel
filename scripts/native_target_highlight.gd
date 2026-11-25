@@ -3,6 +3,7 @@ extends Node
 ## CPU rasterization and Godot plane projection are explicit engine compatibility.
 ## Never synthesizes an ellipse, frame contour, hero, or unavailable shader.
 const CAB := "cab-69c88b234dfa427e02d1fcee9337ae34:"
+const DYNAMIC_HIGHLIGHT_SHADER := preload("res://shaders/native_target_dynamic_highlight.gdshader")
 var bindings: Dictionary = {}
 var surfaces: Dictionary = {}
 var assets
@@ -13,9 +14,11 @@ var blockers: Array = []
 var rng := RandomNumberGenerator.new()
 var source_clock := 0.0
 var diagnostic_directory: String = ""
+var _material_templates: Dictionary = {}
 
 func setup(_game: Node, source_assets, source_base: String = "res://assets/original_targeting_v34/") -> void:
  assets=source_assets
+ _material_templates.clear()
  bindings=JSON.parse_string(FileAccess.get_file_as_string(source_base+"data/eligibility_bindings.json"))
  surfaces=JSON.parse_string(FileAccess.get_file_as_string(source_base+"data/eligibility_surface_bindings.json"))
  rng.randomize() # Local visual seed only; source Setup consumes Unity.Random.value.
@@ -42,33 +45,47 @@ func set_actor_state(id, actor: Dictionary, kind: String, state: int, attachment
   mesh.mesh=assets.geometry(str(spec.mesh.key))
   if mesh.mesh==null:_block("Original highlight plane mesh unavailable");mesh.free();return false
   plane.add_child(mesh);mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-  entries[id]={"actor":actor,"kind":kind,"state":1,"plane":plane,"mesh":mesh,"seed":rng.randf(),"mask_key":"","material":null,"audit":{}}
+  entries[id]={"actor":actor,"kind":kind,"state":1,"plane":plane,"mesh":mesh,"seed":rng.randf(),"mask_key":"","material":null,"materials":{},"audit":{}}
  var e: Dictionary=entries[id]
  e.actor=actor;e.attachments=attachments
  if not refresh(id):e.mesh.visible=false;return false
  if int(e.state)!=state or e.material==null:
   var material_key: String=str(state_binding.material_key)
-  var mat: Material=assets.material(material_key,e.mask)
-  if not mat is ShaderMaterial or not "native_summon_highlight" in mat.shader.resource_path:
-   _block("Original highlight shader route unavailable for "+material_key);e.mesh.visible=false;return false
-  # Dynamic RenderTexture uses Clamp, unlike some authored baked textures.
-  # Keep shared summon shader untouched and preserve every material parameter.
-  var parameters: Dictionary={}
-  for uniform in mat.shader.get_shader_uniform_list():parameters[str(uniform.name)]=mat.get_shader_parameter(str(uniform.name))
-  mat.shader=load("res://shaders/native_target_dynamic_highlight.gdshader")
-  for parameter in parameters:mat.set_shader_parameter(parameter,parameters[parameter])
-  mat.set_meta("source_dynamic_rt_wrap","Clamp U/V/W")
-  # Copy source material values through the existing exact loader. Source copies
-  # material before overriding _MainTex with the generated scalar silhouette.
-  mat.set_shader_parameter("_Seed",e.seed)
+  var mat: ShaderMaterial=e.materials.get(material_key)
+  if mat==null:
+   var template:=_material_template(material_key)
+   if template==null:
+    _block("Original highlight shader route unavailable for "+material_key);e.mesh.visible=false;return false
+   mat=template.duplicate() as ShaderMaterial
+   mat.set_shader_parameter("_Seed",e.seed)
+   mat.render_priority=-1 if kind=="hero" else 0 # source2999/3000 compressed locally
+   e.materials[material_key]=mat
+  # A cached state can have a different mask from the actor's current silhouette.
+  if e.material!=mat:
+   mat.set_shader_parameter("_MainTex",e.mask)
+   e.material=mat;e.mesh.material_override=mat
   mat.set_shader_parameter("_ShaderTime",source_clock)
-  mat.render_priority=-1 if kind=="hero" else 0 # source2999/3000 compressed locally
-  e.material=mat;e.mesh.material_override=mat;e.state=state
+  e.state=state
   var off: Dictionary=state_binding.offset
   e.mesh.position=Vector3(float(off.x),float(off.y),float(off.z))
   history.append({"event":"state","id":id,"state":state,"material":material_key})
  e.mesh.visible=true
  return true
+
+func _material_template(material_key: String) -> ShaderMaterial:
+ if _material_templates.has(material_key):return _material_templates[material_key]
+ var material:=assets.material(material_key) as ShaderMaterial
+ if material==null or material.shader==null or not "native_summon_highlight" in material.shader.resource_path:return null
+ # Preserve the original appearance. The live mask is bound per actor.
+ var parameters: Dictionary={}
+ for uniform in material.shader.get_shader_uniform_list():
+  var name: String=uniform.name
+  if name!="_MainTex":parameters[name]=material.get_shader_parameter(name)
+ material.shader=DYNAMIC_HIGHLIGHT_SHADER
+ for parameter in parameters:material.set_shader_parameter(parameter,parameters[parameter])
+ material.set_meta("source_dynamic_rt_wrap","Clamp U/V/W")
+ _material_templates[material_key]=material
+ return material
 
 func hide(id) -> void:
  if not entries.has(id):return
@@ -91,7 +108,7 @@ func advance(delta: float, shared_shader_time: float = -1.0) -> void:
  for id in entries:
   var e: Dictionary=entries[id]
   if not is_instance_valid(e.mesh) or not is_instance_valid(e.actor.get("root")):continue
-  if e.material is ShaderMaterial:e.material.set_shader_parameter("_ShaderTime",source_clock)
+  if e.state!=1 and e.material is ShaderMaterial:e.material.set_shader_parameter("_ShaderTime",source_clock)
 
 func relative_transform(node: Node3D, reference: Node3D) -> Transform3D:
  # Source SetupRenderObjects normalizes the Actor's world transform before

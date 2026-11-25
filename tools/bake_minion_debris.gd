@@ -26,6 +26,13 @@ class DustRecorder extends Node3D:
 		pass
 
 class DebrisRecorder extends Particle:
+	func _resolve_collisions(particle: Dictionary, previous: Dictionary, next: Dictionary, normalized: float) -> Dictionary:
+		var earliest_kill_age: float = next.kill_age
+		var resolved := super._resolve_collisions(particle, previous, next, normalized)
+		# Later collision samples cannot make a one-shot fragment visible again.
+		resolved.kill_age = minf(earliest_kill_age, float(resolved.kill_age))
+		return resolved
+
 	func _new_subemitter(spec: Dictionary, event_type: int) -> Node3D:
 		assert(event_type == 2 and spec.system.key in Particle.DUST_SYSTEMS)
 		return DustRecorder.new()
@@ -58,6 +65,7 @@ func bake() -> void:
 			var live := PackedInt32Array()
 			for frame in range(roundi(HORIZON * FPS) + 1):
 				recorder.seek(float(frame) / FPS)
+				assert(live.is_empty() or recorder.live_count <= live[-1], "Expired debris reappeared in seed %d at frame %d" % [seed_value, frame])
 				var mesh: ArrayMesh
 				if recorder.mesh.get_surface_count() > 0:
 					mesh = recorder.mesh.duplicate()

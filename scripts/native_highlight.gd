@@ -149,7 +149,7 @@ func sync_from_game(delta: float=0.0, boards: Array=[], pointer_target: Variant=
      # Original response mode3 does NOT fall through to ordinary options.
      if game._target_is_legal({"type":"unit","unit":unit,"pos":unit.pos}):state=27 if hovered else 26
      elif hovered:state=2
-    elif int(unit.side)==0 and game.player_turn and game.can_attack(unit):state=7 if hovered else 6
+    elif game.has_attack_ready_glow(unit):state=7 if hovered else 6
     elif hovered:state=2
    if game.headless:state_audit[id]={"state":state,"kind":"minion","gpu":false};continue
    var piece: Dictionary=game.spatial_scene.pieces.get(int(unit.id),{})

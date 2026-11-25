@@ -152,10 +152,36 @@ func _run():
 	game.native_combat.advance(8.0)
 	assert(game.health[0] == hp[0] - 1 and game.mana == 3 and game.power_used)
 	assert(game.health[1] == hp[1] and not game.targeting_power)
-	_tap(game, attacker.pos)
-	_tap(game, enemy_hero)
+
+	var waiting: Dictionary = game._new_unit("CS2_182", 0, Vector2.ZERO)
+	waiting.summoning_sick = false
+	waiting.ready = true
+	game.allies.append(waiting)
+	game.source_phone_layout.update_units(1.0)
+	var attacker_glow := "unit:%d" % attacker.id
+	var waiting_glow := "unit:%d" % waiting.id
+	game.native_highlight.sync_from_game()
+	assert(game.native_highlight.state_audit[waiting_glow].state == 6)
+	_touch(game, attacker.pos, true)
+	_drag(game, enemy_hero)
+	game._process(1.0 / 60.0)
+	assert(game.native_highlight.state_audit[waiting_glow].state == 1)
+	_touch(game, enemy_hero, false)
+	game._process(1.0 / 60.0)
+	assert(game.busy and attacker.animating and game.health[1] == hp[1])
+	assert(game.selected_unit == -1 and game.native_targeting.active.is_empty())
+	assert(game.native_highlight.state_audit[attacker_glow].state == 1)
+	assert(game.native_highlight.state_audit[waiting_glow].state == 6, "Other ready minions regain their green outline on release, before contact")
+	_tap(game, waiting.pos)
+	assert(game.selected_unit == -1 and not game.can_attack(waiting))
+	var attack: Dictionary = game.native_combat.instances.back()
+	game.native_combat.advance(float(attack.contact_time) - float(attack.age) + 0.001)
+	game.native_highlight.sync_from_game()
+	assert(attack.stage == "return" and game.busy and game.native_highlight.state_audit[waiting_glow].state == 6)
 	game.native_combat.advance(8.0)
 	assert(game.health[1] == hp[1] - attacker.atk and not attacker.ready and not game.busy)
+	assert(game.can_attack(waiting))
+	game.allies.erase(waiting)
 
 	game.power_used = false
 	_check_crowded_targets(game, power, defender)

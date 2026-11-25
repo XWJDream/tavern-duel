@@ -635,6 +635,7 @@ func _collect_geometry(entry: Dictionary) -> Array:
 
 func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array) -> void:
 	var seen: Dictionary={}
+	capture.has_visible_surfaces = false
 	for source in geometry:
 		if source.mesh==null:continue
 		var id: int=source.get_instance_id(); seen[id]=true
@@ -646,6 +647,8 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array) -> v
 				pair_entry[kind]=mirror
 			capture.mirrors[id]=pair_entry
 		var visible: bool=source.is_visible_in_tree()
+		var surface_count: int = source.mesh.get_surface_count() if visible else 0
+		if surface_count > 0: capture.has_visible_surfaces = true
 		var pair_item: Dictionary=capture.mirrors[id]
 		var pose := Transform3D.IDENTITY
 		if visible:
@@ -660,7 +663,7 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array) -> v
 			if mirror.mesh!=source.mesh:mirror.mesh=source.mesh
 			if mirror.sorting_offset!=source.sorting_offset:mirror.sorting_offset=source.sorting_offset
 			if mirror.extra_cull_margin!=source.extra_cull_margin:mirror.extra_cull_margin=source.extra_cull_margin
-			for surface in range(source.mesh.get_surface_count()):
+			for surface in range(surface_count):
 				var material: Material=source.get_active_material(surface)
 				var capture_material := _frame_capture_material(material,kind)
 				var bound := _bind_capture_material(capture_material,pair_item,kind,surface,mirror,capture[kind].camera)
@@ -670,6 +673,28 @@ func _sync_capture(entry: Dictionary, capture: Dictionary, geometry: Array) -> v
 		if not seen.has(id):
 			for kind in ["color","alpha"]:capture.mirrors[id][kind].queue_free()
 			capture.mirrors.erase(id)
+	if capture.has_visible_surfaces:
+		capture.had_visible_surfaces = true
+
+func can_skip_glow(plane: MeshInstance3D) -> bool:
+	# An empty capture keeps its clear RGB. Only use this shortcut when the
+	# glow shader samples the unfiltered combine output as its color input.
+	for entry in entries:
+		if entry.plane != plane: continue
+		var capture: Dictionary = entry.main_capture
+		# Let the glow graph build during the lead-in before particles arrive.
+		if not capture.get("had_visible_surfaces", false) or capture.has_visible_surfaces:
+			return false
+		if entry.output != capture.combined:
+			return false
+		if capture.color.environment.background_color != Color.BLACK:
+			return false
+		for surface in range(plane.mesh.get_surface_count()):
+			var material := plane.get_active_material(surface) as ShaderMaterial
+			if material == null or material.get_shader_parameter(&"_MainTex") != entry.output:
+				return false
+		return true
+	return false
 
 func _frame_capture_material(source: Material, kind: String) -> Material:
 	# Keep the full instance ID and use one entry across normal and bloom passes.

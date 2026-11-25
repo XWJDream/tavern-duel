@@ -23,6 +23,7 @@ func run():
  for n in data.nodes:
   transforms[n.id]=(Transform3D.IDENTITY if n.parent=="" else transforms[n.parent])*source.source_transform(n.position,n.rotation,n.scale)
  var motion=load("res://scripts/native_held_motion.gd").new();motion.setup(host)
+ assert(motion.source_mesh_file==motion.MESH and not motion.triangle_vertices.is_empty())
  var plane=Node3D.new();probe.add_child(plane);plane.transform=transforms[motion.PLANE];probe.source_nodes[motion.PLANE]=plane
  var camera_root=Node3D.new();probe.add_child(camera_root);camera_root.transform=source.raw_transform(config.unity_camera_root.data)
  probe.camera=Camera3D.new();camera_root.add_child(probe.camera);probe.camera.transform=source.raw_transform(config.unity_camera.transform)

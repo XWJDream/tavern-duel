@@ -16,6 +16,8 @@ func run() -> void:
 			assert(clip.frames.size() == clip.live.size() and clip.live[0] > 0 and clip.live[-1] == 0)
 			assert(clip.frames[0].get_surface_count() == 1 and clip.frames[-1] == null)
 			assert(clip.dust.size() == clip.live[0])
+			for frame in range(1, clip.live.size()):
+				assert(clip.live[frame] <= clip.live[frame - 1], "Expired debris reappeared in seed %d at frame %d" % [clip.seed, frame])
 			var last := 0.0
 			for event in clip.dust:
 				assert(event.w >= last and event.w < 1.5)

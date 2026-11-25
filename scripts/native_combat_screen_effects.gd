@@ -116,8 +116,10 @@ func sync(effects:Array,source_camera:Camera3D)->void:
 	if disposed or not is_instance_valid(game) or not is_instance_valid(source_camera):return
 	frame_serial+=1;active_components.clear()
 	var selected:Array=[]
+	var needs_capture := false
 	for effect in effects:
 		var state:Dictionary=effect.get('state',{})
+		var render_texture: Node = effect.get('rendertexture')
 		for registration in registrations:
 			var key:String=registration.refs.get('.m_GameObject','')
 			var owner_node:Node3D=state.get('nodes',{}).get(key)
@@ -125,8 +127,13 @@ func sync(effects:Array,source_camera:Camera3D)->void:
 			active_components.append(registration.key)
 			# The current two original components remain on Default (RenderGlowOnly=false).
 			var source:MeshInstance3D=state.get('renderers',{}).get(key)
-			if is_instance_valid(source) and source.is_visible_in_tree() and source.layers!=0:selected.append(source)
-	if active_components.is_empty():
+			if not is_instance_valid(source) or not source.is_visible_in_tree() or source.layers==0 or source.mesh==null:continue
+			selected.append(source)
+			if not needs_capture:
+				needs_capture = not is_instance_valid(render_texture) or not render_texture.can_skip_glow(source)
+	# Black RGB contributes zero to the composite. Keep all selected planes in
+	# the depth pass whenever any of them can contribute glow.
+	if active_components.is_empty() or (not needs_capture and not capture_alpha_for_diagnostics):
 		if enabled:_park_graph()
 		return
 	if helper==null:

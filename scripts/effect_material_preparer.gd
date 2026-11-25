@@ -93,6 +93,7 @@ var prepared_spell_meshes:int=0
 var prepared_spell_mesh_layouts:int=0
 var prepared_spell_materials:int=0
 var prepared_spell_scenes:int=0
+var prepared_attack_scenes:int=0
 var prepared_summon_meshes:int=0
 var prepared_summon_textures:int=0
 var prepared_opponent_hand:int=0
@@ -212,6 +213,11 @@ func setup(game:Node)->void:
  if _extended and ColorDomain.enabled():
   _radiance=Transmission.new()
   _radiance.radiance_mode=true
+  var effect_player: Node=game.native_combat.effect_player
+  if effect_player.has_method("prepare_attack_scene"):
+   for label in ATTACK_ROOTS:
+    var root_key: String=combat.manifest.root_labels.get(label,"")
+    if combat.objects.has(root_key):_jobs.append({"kind":"attack_scene","owner":effect_player,"key":root_key})
   _queue_spells(combat,game.native_combat.effect_player.routes)
   if game.native_combat.effect_player.routes.has("CS2_057/impact"):
    for key in SHADOW_IMPACT_MATERIALS:
@@ -433,6 +439,8 @@ func advance()->bool:
   for clip in job.clips:job.sampler.data_for(clip)
  elif job.kind=="spell_scene":
   if job.owner.prepare_spell_scene(job.key):prepared_spell_scenes+=1
+ elif job.kind=="attack_scene":
+  if job.owner.prepare_attack_scene(job.key):prepared_attack_scenes+=1
  elif job.kind=="targeting":
   if job.owner.prepare_visual_step():prepared_targeting_steps+=1
  elif job.kind=="targeting_shaders":
@@ -639,4 +647,4 @@ func progress()->int:
  return cursor
 
 func audit()->Dictionary:
- return {"enabled":enabled,"extended":_extended,"summon_enabled":_summon_enabled,"summon_tasks":summon_tasks,"prepared_glyphs":prepared_glyphs,"prepared_transmissions":prepared_transmissions,"prepared_spell_meshes":prepared_spell_meshes,"prepared_spell_mesh_layouts":prepared_spell_mesh_layouts,"prepared_spell_materials":prepared_spell_materials,"prepared_spell_scenes":prepared_spell_scenes,"prepared_summon_meshes":prepared_summon_meshes,"prepared_summon_textures":prepared_summon_textures,"prepared_opponent_hand":prepared_opponent_hand,"prepared_minion_actors":prepared_minion_actors,"prepared_hand_out":prepared_hand_out,"prepared_hand_highlight":prepared_hand_highlight,"prepared_targeting_steps":prepared_targeting_steps,"prepared_world_shaders":prepared_world_shaders,"prepared_screen_depth_shaders":prepared_screen_depth_shaders,"prepared_debris_layouts":prepared_debris_layouts,"prepared_death_portraits":prepared_death_portraits,"prepared_history_assets":prepared_history_assets,"prepared_highlight_pipelines":prepared_highlight_pipelines,"prepared_hero_masks":prepared_hero_masks,"prepared_status_meshes":prepared_status_meshes,"prepared_status_textures":prepared_status_textures,"transmission_cpu_usec":transmission_cpu_usec,"done":done,"error":error,"warnings":warnings.duplicate(),"completed":cursor,"total":total,"prepared_sources":prepared_sources,"prepared_captures":prepared_captures,"skipped_captures":skipped_captures.duplicate(true),"setup_usec":setup_usec,"item_cpu_usec":item_cpu_usec,"max_item_usec":max_item_usec,"wall_usec":(_finished_usec if done else Time.get_ticks_usec())-_started_usec}
+ return {"enabled":enabled,"extended":_extended,"summon_enabled":_summon_enabled,"summon_tasks":summon_tasks,"prepared_glyphs":prepared_glyphs,"prepared_transmissions":prepared_transmissions,"prepared_spell_meshes":prepared_spell_meshes,"prepared_spell_mesh_layouts":prepared_spell_mesh_layouts,"prepared_spell_materials":prepared_spell_materials,"prepared_spell_scenes":prepared_spell_scenes,"prepared_attack_scenes":prepared_attack_scenes,"prepared_summon_meshes":prepared_summon_meshes,"prepared_summon_textures":prepared_summon_textures,"prepared_opponent_hand":prepared_opponent_hand,"prepared_minion_actors":prepared_minion_actors,"prepared_hand_out":prepared_hand_out,"prepared_hand_highlight":prepared_hand_highlight,"prepared_targeting_steps":prepared_targeting_steps,"prepared_world_shaders":prepared_world_shaders,"prepared_screen_depth_shaders":prepared_screen_depth_shaders,"prepared_debris_layouts":prepared_debris_layouts,"prepared_death_portraits":prepared_death_portraits,"prepared_history_assets":prepared_history_assets,"prepared_highlight_pipelines":prepared_highlight_pipelines,"prepared_hero_masks":prepared_hero_masks,"prepared_status_meshes":prepared_status_meshes,"prepared_status_textures":prepared_status_textures,"transmission_cpu_usec":transmission_cpu_usec,"done":done,"error":error,"warnings":warnings.duplicate(),"completed":cursor,"total":total,"prepared_sources":prepared_sources,"prepared_captures":prepared_captures,"skipped_captures":skipped_captures.duplicate(true),"setup_usec":setup_usec,"item_cpu_usec":item_cpu_usec,"max_item_usec":max_item_usec,"wall_usec":(_finished_usec if done else Time.get_ticks_usec())-_started_usec}

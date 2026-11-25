@@ -28,6 +28,8 @@ var minion_shake=preload("res://scripts/native_combat_minion_shake.gd").new()
 
 var profile_rows:Array=[]
 var _prepared_spell_scenes:Dictionary={}
+var _prepared_attack_roots: Array[String] = []
+var _attack_scene_idle_frame := -1
 
 func setup(owner_game: Node,source_assets):
 	game=owner_game;assets=source_assets;visual_rng.seed=320947;minion_shake.setup(game)
@@ -270,6 +272,28 @@ func prepare_spell_scene(root_key:String)->bool:
 	_prepared_spell_scenes[root_key].append({"container":container,"projection":projection,"state":state})
 	return true
 
+func prepare_attack_scene(root_key: String) -> bool:
+	if not prepare_spell_scene(root_key):return false
+	if not _prepared_attack_roots.has(root_key):_prepared_attack_roots.append(root_key)
+	return true
+
+func _refill_attack_scene() -> void:
+	if _prepared_attack_roots.is_empty():return
+	if game.native_initial_loading or game.busy or not game.flow.accepts_actions() or game.mouse_down or game.interaction_state!=game.Interaction.IDLE:
+		_attack_scene_idle_frame = -1
+		return
+	var frame := Engine.get_process_frames()
+	if _attack_scene_idle_frame < 0:
+		_attack_scene_idle_frame = frame
+		return
+	if frame - _attack_scene_idle_frame < 2:return
+	for root_key in _prepared_attack_roots:
+		if _prepared_spell_scenes.get(root_key,[]).is_empty():
+			# Keep one fresh instance per attack effect. Active instances are discarded after playback.
+			prepare_spell_scene(root_key)
+			_attack_scene_idle_frame = frame
+			return
+
 func _take_prepared_scene(root_key:String)->Dictionary:
 	var available:Array=_prepared_spell_scenes.get(root_key,[])
 	if available.is_empty():return {}
@@ -279,6 +303,7 @@ func _exit_tree():
 	for available in _prepared_spell_scenes.values():
 		for prepared in available:prepared.container.free()
 	_prepared_spell_scenes.clear()
+	_prepared_attack_roots.clear()
 
 func _spawn(root_key: String,anchor: Vector2,route_id: String,owner_serial: int) -> Dictionary:
 	if not assets.objects.has(root_key):return {}
@@ -971,6 +996,7 @@ func advance(delta: float):
 		effect.age+=shake_update_delta;_sample(effect)
 		if float(effect.expires)>0.0 and float(effect.age)>=float(effect.expires):_dispose(effect)
 	minion_shake.advance(delta)
+	_refill_attack_scene()
 	# Main camera requests from all owners are sampled once by game, afterwards.
 
 func _record_materials(effect: Dictionary):
@@ -1025,6 +1051,7 @@ func _dispose(effect: Dictionary):
 
 func cancel_all():
 	for effect in effects.duplicate():_dispose(effect)
+	_attack_scene_idle_frame = -1
 	camera_offset=Vector2.ZERO;active_camera_shake={};minion_shake.cancel_all()
 
 func get_audit() -> Dictionary:

@@ -1,6 +1,17 @@
 extends SceneTree
 
 const Highlight = preload("res://scripts/native_target_highlight_gpu.gd")
+const Assets = preload("res://scripts/native_state_assets.gd")
+
+class MaterialProbe extends "res://scripts/native_target_highlight_gpu.gd":
+	var mask: Texture2D
+
+	func refresh(id) -> bool:
+		var entry: Dictionary = entries[id]
+		entry.mask = mask
+		if entry.material is ShaderMaterial:
+			entry.material.set_shader_parameter("_MainTex", mask)
+		return true
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -37,5 +48,44 @@ func _run() -> void:
 	assert(renderer._idle_pass_stacks.size() == 1)
 
 	renderer.free()
+	_check_material_reuse()
 	print("TARGET_HIGHLIGHT_LIFETIME_PASS")
 	quit()
+
+func _check_material_reuse() -> void:
+	var renderer := MaterialProbe.new()
+	root.add_child(renderer)
+	var assets := Assets.new()
+	assets.setup(null, "res://assets/original_summon_v31/")
+	var channels: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/original_targeting_v34/data/mesh_color_channels.json"))
+	assets.mesh_color_channels.merge(channels.get("meshes", channels), true)
+	renderer.setup(null, assets)
+	var actor := Node3D.new()
+	root.add_child(actor)
+	var plane := Node3D.new()
+	actor.add_child(plane)
+	var plane_key: String = renderer.bindings.models.minion.plane.key
+	var geometry := {"root": actor, "nodes": {plane_key: plane}}
+	renderer.mask = PlaceholderTexture2D.new()
+	assert(renderer.set_actor_state("unit", geometry, "minion", 6))
+	var entry: Dictionary = renderer.entries.unit
+	var ready: ShaderMaterial = entry.material
+	var ready_color: Color = ready.get_shader_parameter("_Color")
+	renderer.hide("unit")
+	renderer.advance(0.0, 4.0)
+	assert(not entry.mesh.visible)
+	assert(renderer.set_actor_state("unit", geometry, "minion", 6))
+	assert(entry.material == ready and ready.get_shader_parameter("_ShaderTime") == 4.0)
+	assert(renderer.set_actor_state("unit", geometry, "minion", 26))
+	var target: ShaderMaterial = entry.material
+	assert(target != ready and target.get_shader_parameter("_Seed") == ready.get_shader_parameter("_Seed"))
+	var next_mask := PlaceholderTexture2D.new()
+	renderer.mask = next_mask
+	assert(renderer.set_actor_state("unit", geometry, "minion", 6))
+	assert(entry.material == ready and ready.get_shader_parameter("_MainTex") == next_mask)
+	assert(ready.get_shader_parameter("_Color") == ready_color)
+	assert(renderer.set_actor_state("unit", geometry, "minion", 26) and entry.material == target)
+	renderer.retire_actor("unit")
+	assert(renderer.entries.is_empty())
+	actor.free()
+	renderer.free()

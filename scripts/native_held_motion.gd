@@ -10,7 +10,12 @@ var triangle_vertices:=PackedVector3Array()
 var source_mesh_file:=""
 func setup(host):
  game=host
- _load_source_mesh(MESH)
+ var bridge=game.original_board_bridge
+ if is_instance_valid(bridge) and is_instance_valid(bridge.probe):
+  _prepare_source_mesh(bridge.probe)
+func _prepare_source_mesh(probe)->void:
+ var mesh_file:=str(probe.get_meta("source_drag_plane_mesh_file",MESH))
+ if source_mesh_file!=mesh_file:_load_source_mesh(mesh_file)
 func _load_source_mesh(path:String)->void:
  triangle_vertices.clear();source_mesh_file=path
  var data=JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -24,9 +29,8 @@ func hit(board_pointer:Vector2)->Dictionary:
  if not is_instance_valid(bridge.probe) or not is_instance_valid(bridge.probe.camera):return {}
  var probe=bridge.probe
  var plane_id=str(probe.get_meta("source_drag_plane_id",PLANE))
- var mesh_file=str(probe.get_meta("source_drag_plane_mesh_file",MESH))
  if not probe.source_nodes.has(plane_id):return {}
- if source_mesh_file!=mesh_file:_load_source_mesh(mesh_file)
+ _prepare_source_mesh(probe)
  var node:Node3D=probe.source_nodes[plane_id]
  var camera:Camera3D=probe.camera
  var point=(board_pointer+game.presentation_offset)*Vector2(bridge.viewport.size)/game.presentation_size

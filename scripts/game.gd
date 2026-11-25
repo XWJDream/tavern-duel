@@ -493,6 +493,9 @@ func _advance_initial_loading(dt:float):
 			native_startup_timing.mark("board_build_slice",{"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0})
 		if is_instance_valid(original_board_bridge.probe):native_startup_timing.once("board_probe_ready_observed",str(original_board_bridge.generation),{"created_this_advance":not had_probe,"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0 if native_startup_timing.enabled else 0.0})
 	if not audio_ready or native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
+	if _phone_hand_enabled() and source_held_motion.game==null:
+		source_held_motion.setup(self)
+		return
 	if is_instance_valid(native_rope_host) and native_rope_host.prepare_for_loading():
 		native_startup_timing.mark("rope_session_prepared",{"cpu_ms":native_rope_host.setup_msec})
 		return
@@ -1703,9 +1706,11 @@ func unit_by_id(id):
 	return {}
 
 func can_attack(u: Dictionary) -> bool:
-	# One rule source for controls, target validation, and the green readiness halo.
+	return not busy and _is_attack_ready(u)
+
+func _is_attack_ready(u: Dictionary) -> bool:
 	# `ready` tracks summoning sickness / exhausted attacks; Charge starts it true.
-	if u.is_empty() or game_over or busy or (flow!=null and not flow.accepts_actions()): return false
+	if u.is_empty() or game_over or (flow!=null and not flow.accepts_actions()): return false
 	if not u.get("ready",false) or u.get("dead",true) or u.get("frozen",false): return false
 	if u.get("hp",0)<=0 or u.get("atk",0)<=0 or u.get("hidden",false) or u.get("animating",false): return false
 	if u.side != (0 if player_turn else 1): return false
@@ -1713,8 +1718,13 @@ func can_attack(u: Dictionary) -> bool:
 	return board.any(func(live):return is_same(live,u))
 
 func has_attack_ready_glow(u: Dictionary) -> bool:
-	# Opponent AI actions never advertise a player-interactable green control.
-	return u.get("side",-1)==0 and can_attack(u) and not help_visible and not settings_visible
+	if u.get("side",-1)!=0 or help_visible or settings_visible: return false
+	# A committed friendly attack keeps inputs locked through its return animation.
+	# The other ready minions can show their green outline once targeting has ended.
+	if busy and not (is_instance_valid(native_combat) and native_combat.instances.any(
+		func(action): return action.kind=="attack" and action.unit.side==0
+	)): return false
+	return _is_attack_ready(u)
 
 func legal_attack(u, t) -> bool:
 	if not can_attack(u) or not _valid_character(t): return false
