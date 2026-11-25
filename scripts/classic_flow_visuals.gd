@@ -268,6 +268,7 @@ func _prepare_next_opening() -> bool:
 		_next_coin=_create_source_coin()
 		return true
 	if game.native_card_renderer.cards.has("GAME_005") and _next_coin.prepare_source_card():return true
+	if not _next_coin.prepare_birth_step():return true
 	_standby_ready=true
 	return false
 
@@ -393,7 +394,8 @@ func _prepare_source_coin_step()->bool:
 	if not is_instance_valid(prepared_source_coin):
 		prepared_source_coin=_acquire_source_coin()
 		return false
-	return game.flow.first_side!=1 or not prepared_source_coin.prepare_source_card()
+	if game.flow.first_side==1 and prepared_source_coin.prepare_source_card():return false
+	return prepared_source_coin.prepare_birth_step()
 
 func _advance_source_coin_piece(delta:float):
 	if delta<=0 or not is_instance_valid(source_coin):return

@@ -27,6 +27,8 @@ var _desktop_underlay: WorldCanvas
 var _desktop_backdrop: TextureRect
 var _startup_frames := 0
 var _startup_preview: Node
+var _startup_coin_preview: Node
+var _startup_banner_preview := false
 var _draw_world_fallback := true
 @onready var startup_splash: CanvasLayer = $StartupSplash
 ## The match's authored scene composition. Game rules never create this hierarchy.
@@ -255,7 +257,14 @@ func set_startup_splash(active: bool) -> void:
 		RenderingServer.frame_post_draw.disconnect(_on_startup_frame_drawn)
 	if is_instance_valid(_startup_preview):
 		_startup_preview.set_startup_preview(false)
+	if is_instance_valid(_startup_coin_preview):
+		_startup_coin_preview.set_startup_preview(false)
+	if _startup_banner_preview:
+		turn_banner.set_startup_preview(false)
+		turn_banner.cancel_original()
 	_startup_preview = null
+	_startup_coin_preview = null
+	_startup_banner_preview = false
 	_startup_frames = 0
 
 func prepare_startup_reveal(game: Node) -> bool:
@@ -272,9 +281,21 @@ func prepare_startup_reveal(game: Node) -> bool:
 		if is_instance_valid(opening) and game.flow.phase == "intro":
 			_startup_preview = opening
 			opening.set_startup_preview(true)
+			_startup_coin_preview = game.flow.visuals.prepared_source_coin
+			if is_instance_valid(_startup_coin_preview):
+				_startup_coin_preview.set_startup_preview(true)
+			if OS.has_feature("android") and game.flow.first_side == 0 and is_instance_valid(game.native_turn_banner):
+				_startup_banner_preview = true
+				turn_banner.set_startup_preview(true)
 	elif is_instance_valid(_startup_preview):
 		_startup_preview.set_startup_preview(false)
 		_startup_preview = null
+		if is_instance_valid(_startup_coin_preview):
+			_startup_coin_preview.set_startup_preview(false)
+			_startup_coin_preview = null
+		if _startup_banner_preview:
+			turn_banner.set_startup_preview(false)
+			_startup_banner_preview = false
 	else:
 		return true
 	RenderingServer.frame_post_draw.connect(_on_startup_frame_drawn, CONNECT_ONE_SHOT)

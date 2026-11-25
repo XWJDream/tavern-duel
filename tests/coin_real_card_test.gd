@@ -13,7 +13,11 @@ func run():
  var d:Dictionary=definitions.GAME_005;d.frame="frame-spell-neutral"
  host.native_card_renderer.build_card("GAME_005",d,load("res://assets/original_classic_v13/art/GAME_005.png"))
  var source=load("res://scripts/native_coin_presentation.gd").new();host.add_child(source);source.setup(host)
- source.begin_source_drop(false);source.begin_source_birth(false);source.begin_source_card()
+ source.begin_source_drop(false)
+ assert(source.sprite.z_index < 4 and source.background_copy.z_index == source.sprite.z_index)
+ source.begin_source_birth(false)
+ assert(source.sprite.z_index > 4 and source.background_copy.z_index == source.sprite.z_index)
+ source.begin_source_card()
  assert(not source.card_actor.root.visible)
  source.advance_card(1.5166667)
  assert(source.card_actor.root.visible)

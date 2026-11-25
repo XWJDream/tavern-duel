@@ -4,6 +4,8 @@ extends Node
 const CameraPolicy=preload("res://scripts/source_board_camera_policy.gd")
 const Player=preload("res://scripts/native_coin_player.gd")
 const BoardProbe=preload("res://original_board/scripts/board_probe.gd")
+const TOKEN_LAYER := 3
+const COIN_CARD_LAYER := 5
 var game
 var camera_config:Dictionary={}
 var viewport:SubViewport
@@ -13,6 +15,7 @@ var player:Node3D
 var sprite:Sprite2D
 var transmission:Node
 var background_copy:BackBufferCopy
+var _birth_preview_active := false
 var source_reflection=Transform3D(Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK),Vector3.ZERO)
 func setup(host):
  game=host
@@ -30,10 +33,11 @@ func setup(host):
  # Same proven spatial C + RGB_T * background path as the main board.
  # A plain Sprite alpha blend would discard the source additive RGB at alpha0.
  transmission=preload("res://scripts/native_combat_transmission.gd").new();add_child(transmission);transmission.setup(viewport,player)
- background_copy=BackBufferCopy.new();background_copy.name="PreSourceCoinBackgroundCopy";background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;background_copy.z_index=5;game.world_canvas.add_child(background_copy)
+ background_copy=BackBufferCopy.new();background_copy.name="PreSourceCoinBackgroundCopy";background_copy.copy_mode=BackBufferCopy.COPY_MODE_VIEWPORT;game.world_canvas.add_child(background_copy)
  process_priority=100 # Run after host source/card/gather animation updates.
- sprite=Sprite2D.new();sprite.name="SourceCoinPresentation";sprite.texture=transmission.get_color_texture();sprite.visible=false;sprite.z_index=5;game.world_canvas.add_child(sprite)
+ sprite=Sprite2D.new();sprite.name="SourceCoinPresentation";sprite.texture=transmission.get_color_texture();sprite.visible=false;game.world_canvas.add_child(sprite)
  sprite.material=transmission.make_composite_material();sprite.modulate=Color(1,1,1,2)
+ _set_composite_layer(TOKEN_LAYER)
  refresh_layout()
  set_active(false)
 func refresh_layout():
@@ -44,6 +48,11 @@ func set_active(value:bool):
  sprite.visible=value;viewport.render_target_update_mode=SubViewport.UPDATE_ALWAYS if value else SubViewport.UPDATE_DISABLED
  background_copy.visible=value
  transmission.transmission_view.render_target_update_mode=viewport.render_target_update_mode
+
+func _set_composite_layer(layer: int) -> void:
+ # The copy must capture the same background the paired sprite draws over.
+ background_copy.z_index = layer
+ sprite.z_index = layer
 func _process(_delta:float):
  if not is_instance_valid(sprite) or not sprite.visible:return
  var opening=game.flow.visuals.source_opening if game.get("flow")!=null and game.flow.visuals!=null else null
@@ -56,17 +65,57 @@ func sync_composite():
  if not is_instance_valid(sprite) or not sprite.visible:return
  sync_source_camera()
  if is_instance_valid(transmission):transmission.sync()
+
+func prepare_birth_step() -> bool:
+ var previous: int = player.prepared_birth_emitters.size()
+ var ready: bool = player.prepare_birth_step()
+ if player.prepared_birth_emitters.size() > previous:
+  transmission.prepare_surface_material(player.prepared_birth_emitters.back().material, true)
+ return ready
+
+func set_startup_preview(active: bool) -> void:
+ if _birth_preview_active == active:return
+ _birth_preview_active = active
+ if active:
+  sync_source_camera()
+  # Match the indexed billboard vertex layout and both capture targets. The
+  # preview draws behind the splash without sampling either emitter's clock.
+  var arrays := [];arrays.resize(Mesh.ARRAY_MAX)
+  arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(-.01,-.01,0), Vector3(.01,-.01,0), Vector3(0,.01,0)])
+  arrays[Mesh.ARRAY_NORMAL] = PackedVector3Array([Vector3.BACK, Vector3.BACK, Vector3.BACK])
+  arrays[Mesh.ARRAY_COLOR] = PackedColorArray([Color.WHITE, Color.WHITE, Color.WHITE])
+  arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN])
+  arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 2, 1])
+  var preview := ArrayMesh.new()
+  preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+  for emitter in player.prepared_birth_emitters:
+   emitter.mesh_instance.mesh = preview
+   emitter.global_transform = camera.global_transform.translated_local(Vector3(0,0,-camera.near-1.0))
+   emitter.show()
+ else:
+  for emitter in player.prepared_birth_emitters:
+   emitter.hide()
+   emitter.mesh_instance.mesh = emitter.mesh
+   transmission.prepare_surface_material(emitter.material, true)
+ set_active(active)
+ set_process(not active)
+ transmission.sync()
+
 func _exit_tree():
  if is_instance_valid(sprite):sprite.texture=null;sprite.queue_free()
  if is_instance_valid(background_copy):background_copy.queue_free()
 
 func begin_source_drop(friendly_goes_first:bool=false):
+ _set_composite_layer(TOKEN_LAYER)
  player.place_at_source_bone()
  player.enable_source_ports(true)
  player.play_drop(friendly_goes_first)
  set_active(true)
 
 func begin_source_birth(play_sound:bool=true):
+ # The token sits behind the selectable cards. Its card reveal draws above
+ # them after the starting hand has moved out of the way.
+ _set_composite_layer(COIN_CARD_LAYER)
  player.send_birth(play_sound)
 
 func advance_source(delta:float,scene_seconds:float):

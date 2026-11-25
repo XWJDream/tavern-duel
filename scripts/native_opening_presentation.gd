@@ -748,9 +748,13 @@ func _card_pose(index:int,t:float)->Dictionary:
  if phase in ["coin","gather"] and game.get("native_phone_hand")!=null:
   var rest:Dictionary=game.native_phone_hand.source_pose(index,count+(1 if game.flow.first_side==1 else 0),false)
   var age=t if phase=="coin" else coin_motion_age+t
-  pose.position=target.lerp(rest.position,Rotation.ease_out_expo_progress(age,.5))
-  pose.rotation=Rotation.interpolate(Vector3.ZERO,rest.rotation,Rotation.ease_out_expo_progress(age,.25))
-  pose.scale=pose.scale.lerp(rest.scale,Rotation.ease_out_expo_progress(age,.25))
+  # The short exponential tween puts most of the phone card displacement into
+  # its first few frames. A shared ease keeps the fan motion readable at 60 Hz.
+  var travel := smoothstep(0.0, 0.5, age) if mobile else Rotation.ease_out_expo_progress(age,.5)
+  var shape := travel if mobile else Rotation.ease_out_expo_progress(age,.25)
+  pose.position=target.lerp(rest.position,travel)
+  pose.rotation=Rotation.interpolate(Vector3.ZERO,rest.rotation,shape)
+  pose.scale=pose.scale.lerp(rest.scale,shape)
  return pose
 func _replacement_clip(pose:Dictionary,age:float,reverse:bool):
  var node_name="MulliganCardFlipDownToDeck_iPhone" if mobile else "MulliganCardFlipDownToDeck"

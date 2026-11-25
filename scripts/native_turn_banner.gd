@@ -26,6 +26,7 @@ var screen_sprite:Sprite2D
 var font
 var native_glyph_bundle={}
 var keep_color_target_allocated:bool=false
+var _keep_startup_targets := false
 func setup(_game):
  viewport=_new_stage_rt(true)
  var root=Node3D.new();root.scale.z=-1;viewport.add_child(root)
@@ -165,15 +166,30 @@ func _build_text_layer(entry,canvas,scale_px):
 func _draw_glyph_source(target,material,rt_size,char_size,width,_height):
  _draw_native_glyphs(target,material,rt_size,char_size,width)
 
+func set_startup_preview(active: bool) -> void:
+ # Draw the first-turn banner behind the splash, retaining its attachments
+ # until the actual first turn. Leave the timeline and its serial untouched.
+ if active:
+  _keep_startup_targets = true
+  if is_instance_valid(burst):burst.restart(0)
+  set_display(true,0.0)
+ else:
+  if is_instance_valid(burst):burst.cancel()
+  set_display(false,0.0)
+
 func show_original():
+ _keep_startup_targets = false
  timeline.start()
  if is_instance_valid(burst):burst.restart()
  _apply_original_timeline(timeline.get_audit())
 
 func cancel_original():
+ var release_startup_targets := _keep_startup_targets and not display_active
+ _keep_startup_targets = false
  timeline.cancel()
  if is_instance_valid(burst):burst.cancel()
  _apply_original_timeline(timeline.get_audit())
+ if release_startup_targets:_set_banner_redraw(false)
 
 func _apply_original_timeline(state):
  # Original _Color alpha is overwritten, not multiplied by serialized initial alpha.
@@ -364,6 +380,6 @@ func _set_banner_redraw(active:bool):
   for target in targets:target.render_target_update_mode=SubViewport.UPDATE_DISABLED
  for target in targets:
   var keep_allocated:bool=keep_color_target_allocated and target==viewport
-  target.size=STAGE_SIZE if active or keep_allocated else IDLE_STAGE_SIZE
+  target.size=STAGE_SIZE if active or keep_allocated or _keep_startup_targets else IDLE_STAGE_SIZE
  if active:
   for target in targets:target.render_target_update_mode=SubViewport.UPDATE_ALWAYS

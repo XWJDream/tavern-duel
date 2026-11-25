@@ -3,6 +3,7 @@ extends Node3D
 ## Shader/particle compatibility is explicitly incomplete; unsupported material
 ## tracks are retained in sampled_properties, never replaced by fake sparkles.
 const DIR="res://assets/native_coin/"
+const ParticleSolver = preload("res://scripts/native_combat_particles.gd")
 # CoinEffect.DoAnim addresses these specific Animation components. A clip may
 # also be listed on other serialized components without being played there.
 const CLIP_OWNERS={"CoinSpawn1_edit":"6286280539688441038","Coin2Card":"-1712065791383071538","MulliganCoinDrop1_Edit":"-7538021581227256626","MulliganCoinDrop2_Edit":"-7538021581227256626","MulliganCoinDropGo2Card":"-7538021581227256626","MulliganCoinDrop1Glow_Edit":"980181346625688782","MulliganCoinDrop2Glow_Edit":"980181346625688782"}
@@ -21,6 +22,7 @@ var sampled_properties: Dictionary={}
 var playing: Array=[]
 var unmatched_material_tracks:Dictionary={}
 var birth_emitters:Array=[]
+var prepared_birth_emitters: Array[ParticleSolver] = []
 var birth_age:float=-1.0
 var audio_enabled=true
 var audio_history:Array=[]
@@ -281,18 +283,31 @@ func source_spawn_bone() -> Dictionary:
 	if not loaded:setup()
 	return manifest.spawn_bone.duplicate(true)
 
+func _birth_spec(original: Dictionary) -> Dictionary:
+	return {"system": original.system, "renderer": original.renderer, "node": nodes[original.node_id], "autoplay": true}
+
+func prepare_birth_step() -> bool:
+	var emitters: Array = _json(DIR+"particles.json").emitters
+	var index := prepared_birth_emitters.size()
+	if index == emitters.size():return true
+	var emitter := ParticleSolver.new()
+	emitter.prepare_resources(_birth_spec(emitters[index]), source_materials, self)
+	emitter.hide()
+	add_child(emitter)
+	prepared_birth_emitters.append(emitter)
+	return prepared_birth_emitters.size() == emitters.size()
+
 func _start_birth_particles() -> void:
-	if coin_object_finished:return
 	for emitter in birth_emitters:
 		emitter.source_destroy();emitter.queue_free()
 	birth_emitters.clear();birth_age=0.0
-	var data=_json(DIR+"particles.json")
-	for i in range(data.emitters.size()):
-		var original:Dictionary=data.emitters[i]
-		var spec=original.duplicate(true);spec.node=nodes[original.node_id];spec.autoplay=true
-		var emitter=load("res://scripts/native_combat_particles.gd").new()
-		emitter.setup(spec,source_materials,self,370100+i)
+	var emitters: Array = _json(DIR+"particles.json").emitters
+	for i in emitters.size():
+		var emitter := prepared_birth_emitters[i] if i < prepared_birth_emitters.size() else ParticleSolver.new()
+		emitter.show()
+		emitter.setup(_birth_spec(emitters[i]), source_materials, self, 370100+i)
 		birth_emitters.append(emitter)
+	prepared_birth_emitters.clear()
 
 func particle_audit() -> Array:
 	var report:Array=[]
@@ -319,6 +334,8 @@ func finish_coin_object() -> void:
 			# root. Hide/clear synchronously before deferred resource release.
 			emitter.source_destroy();emitter.visible=false;emitter.queue_free()
 	birth_emitters.clear()
+	for emitter in prepared_birth_emitters:emitter.queue_free()
+	prepared_birth_emitters.clear()
 	var coin_root:Node3D=nodes.get("-6567163448337853234")
 	if is_instance_valid(coin_root):
 		coin_root.visible=false;coin_root.queue_free()

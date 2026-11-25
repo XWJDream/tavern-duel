@@ -90,14 +90,30 @@ func run():
    assert(prepared_dismissal.last_emitter==confirmation_pose)
  for index in [0,2]:assert(layer.cards[index].key==game.flow.opening_hand[index])
  var hand_renderer: Node = game.spatial_scene.phone_hand_renderer
- game.flow.phase_time=game.flow.visuals.replace_duration()-.25
+ game.flow.phase_time=game.flow.visuals.replace_duration()-1.25
  hand_renderer.sync()
  assert(hand_renderer._opening_pieces.size()==1 and hand_renderer._opening_pieces[0].key==game.flow.opening_hand[0])
- assert(not hand_renderer._opening_pieces[0].root.is_inside_tree())
+ var prepared_hand_root: Node3D = hand_renderer._opening_pieces[0].root
+ assert(prepared_hand_root.get_parent()==hand_renderer and not prepared_hand_root.visible)
+ _check_hand_travel(game,layer)
  _check_idle_preparation(game,layer)
  print("SOURCE_OPENING_LAYER_PASS seat=",seat," cards=",game.flow.first_hand_count," original_hero_labels=2 source_highlights=true collider_hit=true replacement_ids=authoritative")
  print("SOURCE_OPENING_SHADER_LIMITS ",JSON.stringify(layer.assets.opening_shader_limits))
  game.headless=true;game.queue_free();await process_frame;quit()
+
+func _check_hand_travel(game, layer: Node) -> void:
+ layer.phase="coin"
+ var start: Vector3=layer.row_position(0)
+ var count: int=game.flow.first_hand_count+(1 if game.flow.first_side==1 else 0)
+ var rest: Dictionary=game.native_phone_hand.source_pose(0,count,false)
+ var previous: Vector3=start
+ var distance: float=start.distance_to(rest.position)
+ for frame in range(1,31):
+  var pose: Dictionary=layer._card_pose(0,float(frame)/60.0)
+  assert(previous.distance_to(pose.position)<=distance*0.051)
+  previous=pose.position
+ assert(previous.is_equal_approx(rest.position))
+ assert(layer._card_pose(0,0.5).scale.is_equal_approx(rest.scale))
 
 func _check_deal_samples(layer: Node, serial_emitters: Array[Solver]) -> void:
  for i in serial_emitters.size():

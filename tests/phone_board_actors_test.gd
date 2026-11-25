@@ -1,4 +1,8 @@
 extends SceneTree
+class Flow extends RefCounted:
+ var enemy_power_used := false
+ var active := true
+ func accepts_actions() -> bool:return active
 class Host extends Node:
  var native_card_renderer
  var raw_portraits={}
@@ -7,7 +11,12 @@ class Host extends Node:
  var source_phone_layout={}
  var native_endgame=null
  var power_used=false
- var flow={"enemy_power_used":false}
+ var flow=Flow.new()
+ var mana := 2
+ var player_turn := true
+ var busy := false
+ var pending_battlecry := {}
+ var elapsed := 0.0
 func _initialize():call_deferred("run")
 func run():
  var host=Host.new();root.add_child(host)
@@ -42,13 +51,25 @@ func run():
   renderer.advance_world_power_animation(power,1.0)
   assert(not power.power_exhausted and not power.power_animation.playing)
   assert(power.root.quaternion.is_equal_approx(Quaternion(0,0,0,-1)) or power.root.quaternion.is_equal_approx(Quaternion.IDENTITY))
- host.power_used=true;board.sync()
  var friendly=board.actors["power:0"].actor
+ assert(friendly.ready_highlight.visible and not board.actors["power:1"].actor.ready_highlight.visible)
+ host.mana=1;board.sync()
+ assert(not friendly.ready_highlight.visible and not friendly.power_exhausted)
+ host.mana=2;host.player_turn=false;board.sync()
+ assert(not friendly.ready_highlight.visible)
+ host.player_turn=true;host.flow.active=false;board.sync()
+ assert(not friendly.ready_highlight.visible)
+ host.flow.active=true;host.busy=true;board.sync()
+ assert(not friendly.ready_highlight.visible)
+ host.busy=false;host.pending_battlecry={"index":0};board.sync()
+ assert(not friendly.ready_highlight.visible)
+ host.pending_battlecry.clear();host.power_used=true;board.sync()
+ assert(not friendly.ready_highlight.visible)
  assert(friendly.power_exhausted and friendly.power_animation.name=="HeroPower_Used_phone")
  renderer.advance_world_power_animation(friendly,1.0)
  assert(absf(friendly.root.quaternion.z)>.99)
  assert(not board.actors["power:1"].actor.power_exhausted)
  host.power_used=false;board.sync();renderer.advance_world_power_animation(friendly,1.0)
- assert(not friendly.power_exhausted and absf(friendly.root.quaternion.w)>.99)
+ assert(not friendly.power_exhausted and absf(friendly.root.quaternion.w)>.99 and friendly.ready_highlight.visible)
  print("PHONE_BOARD_ACTORS_PASS power front/back winding, initial Restore, Used, and refresh")
  host.queue_free();quit()

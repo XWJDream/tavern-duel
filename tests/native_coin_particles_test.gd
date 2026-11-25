@@ -28,7 +28,16 @@ func check_stop_frame(final_age: float) -> void:
 		coin.setup()
 		coin.place_at_source_bone()
 		coin.enable_source_ports(true)
-		coin.send_birth(false)
+		if coin == actual:
+			assert(not coin.prepare_birth_step())
+			assert(coin.prepare_birth_step())
+			var prepared: Array = coin.prepared_birth_emitters.duplicate()
+			for emitter in prepared:
+				assert(not emitter.visible and emitter.particles.is_empty())
+			coin.send_birth(false)
+			assert(coin.prepared_birth_emitters.is_empty() and coin.birth_emitters == prepared)
+		else:
+			coin.send_birth(false)
 		coin.advance(0.08)
 	reference.sample_clip("Coin2Card", 0.1)
 	for emitter in reference.birth_emitters:

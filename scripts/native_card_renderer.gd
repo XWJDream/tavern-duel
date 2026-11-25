@@ -766,7 +766,49 @@ func build_world_hero(key: String, definition: Dictionary, portrait: Texture2D) 
 	return _build_world_source_character("hero_in_play",key,definition,portrait)
 
 func build_world_hero_power(key: String, definition: Dictionary, portrait: Texture2D) -> Dictionary:
-	return _build_world_source_character("hero_power",key,definition,portrait)
+	var state := _build_world_source_character("hero_power",key,definition,portrait)
+	var profile: Dictionary = profiles.hero_power
+	var binding: Dictionary = profile.readyHighlight
+	for spec in profile.renderers:
+		if str(spec.nodeId) != str(binding.nodeId):continue
+		var source: Dictionary = materials[spec.materialKeys[0]]
+		var shader := preload("res://shaders/native_hand_highlight.gdshader")
+		var material := ShaderMaterial.new()
+		material.shader = shader
+		var uniforms := {}
+		for uniform in shader.get_shader_uniform_list():uniforms[uniform.name] = true
+		for entry in source.floats:
+			if uniforms.has(entry.name):material.set_shader_parameter(entry.name, float(entry.value))
+		for entry in source.colors:
+			if uniforms.has(entry.name):material.set_shader_parameter(entry.name, col(entry.value))
+		for entry in source.textures:
+			if uniforms.has(entry.name):material.set_shader_parameter(entry.name, textures.get(entry.key))
+		material.set_shader_parameter("_MainTex", textures[binding.staticTextureKey])
+		var glow := MeshInstance3D.new()
+		glow.name = "SourcePowerSelection"
+		glow.mesh = static_selection_mesh(_geometry(meshes[spec.meshKey]))
+		glow.material_override = material
+		glow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		glow.hide()
+		state.nodes["cab-69c88b234dfa427e02d1fcee9337ae34:"+str(spec.nodeId)].add_child(glow)
+		state.ready_highlight = glow
+		break
+	return state
+
+static func static_selection_mesh(source: ArrayMesh) -> ArrayMesh:
+	var cache_key := &"static_selection_mesh"
+	if source.has_meta(cache_key):return source.get_meta(cache_key)
+	var arrays := source.surface_get_arrays(0)
+	var colors := PackedColorArray()
+	for i in arrays[Mesh.ARRAY_VERTEX].size():
+		var red: float = arrays[Mesh.ARRAY_COLOR][i].r if arrays[Mesh.ARRAY_COLOR] != null else 1.0
+		var uvx: float = arrays[Mesh.ARRAY_TEX_UV2][i].x if arrays[Mesh.ARRAY_TEX_UV2] != null else arrays[Mesh.ARRAY_TEX_UV][i].x
+		colors.append(Color(red, uvx, 0, 1))
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	source.set_meta(cache_key, mesh)
+	return mesh
 
 func _build_world_source_character(profile_name: String, key: String, definition: Dictionary, portrait: Texture2D) -> Dictionary:
 	# Actor.SetCard 0x060127f5: parent Actor to Card, Identity Actor and m_rootObject.

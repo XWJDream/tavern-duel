@@ -47,7 +47,7 @@ func make_piece(key:String,kind:String)->Dictionary:
   piece = _build_piece(key, kind, template)
  if not piece.is_empty():
   piece.seed = selector.seed_rng.randf()
-  add_child(piece.root)
+  if piece.root.get_parent() != self:add_child(piece.root)
  return piece
 
 func _build_piece(key:String,kind:String,template:Array)->Dictionary:
@@ -71,7 +71,7 @@ func _build_piece(key:String,kind:String,template:Array)->Dictionary:
   var parent=actor.root.get_node_or_null(profile_path(profile,str(spec.nodeId)))
   if parent==null:break
   var mesh:ArrayMesh=renderer._geometry(renderer.meshes[spec.meshKey])
-  var glow=MeshInstance3D.new();glow.name="SourceStaticSelection";glow.mesh=_selection_mesh(mesh)
+  var glow=MeshInstance3D.new();glow.name="SourceStaticSelection";glow.mesh=renderer.static_selection_mesh(mesh)
   var material=ShaderMaterial.new();material.shader=HighlightShader;glow.material_override=material;parent.add_child(glow)
   piece.highlight=glow;piece.source_plane=spec.nodeId;piece.source_mesh=spec.meshKey;break
  return piece
@@ -98,32 +98,18 @@ func _prepare_opening_piece() -> void:
  var kind := "minion_in_hand" if game.definitions[key].kind == "minion" else "spell_in_hand"
  var piece := _build_piece(key, kind, _card_template(key))
  if not piece.is_empty():
+  piece.root.hide()
+  add_child(piece.root)
   _opening_pieces.append(piece)
 
 func _discard_opening_pieces() -> void:
  for piece in _opening_pieces:
-  piece.root.free()
+  piece.root.queue_free()
  _opening_pieces.clear()
  _opening_piece_cursor = 0
 
 func _exit_tree() -> void:
  _discard_opening_pieces()
-
-func _selection_mesh(source: ArrayMesh) -> ArrayMesh:
- # The geometry is shared. Each card still owns its glow material and seed.
- if source.has_meta(&"phone_hand_selection_mesh"):
-  return source.get_meta(&"phone_hand_selection_mesh")
- var arrays := source.surface_get_arrays(0)
- var colors := PackedColorArray()
- for i in arrays[Mesh.ARRAY_VERTEX].size():
-  var red: float = arrays[Mesh.ARRAY_COLOR][i].r if arrays[Mesh.ARRAY_COLOR] != null else 1.0
-  var uvx: float = arrays[Mesh.ARRAY_TEX_UV2][i].x if arrays[Mesh.ARRAY_TEX_UV2] != null else arrays[Mesh.ARRAY_TEX_UV][i].x
-  colors.append(Color(red, uvx, 0, 1))
- arrays[Mesh.ARRAY_COLOR] = colors
- var mesh := ArrayMesh.new()
- mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
- source.set_meta(&"phone_hand_selection_mesh", mesh)
- return mesh
 
 func _card_template(key: String) -> Array:
  var source: Dictionary = game.native_card_renderer.cards.get(key, {})
@@ -173,13 +159,12 @@ func _remap_slots() -> void:
 func sync():
  var phase: Variant = game.flow.get("phase")
  var preparing: bool = game.cards.is_empty() and (phase in ["coin", "gather"]
-  or (phase == "replace" and game.flow.phase_time >= game.flow.visuals.replace_duration() - 0.35))
+  or (phase == "replace" and game.flow.phase_time >= game.flow.visuals.replace_duration() - 1.5))
  if (preparing or _opening_piece_cursor != 0) and _opening_piece_generation != game.flow.burn_generation:
   _discard_opening_pieces()
   _opening_piece_generation = game.flow.burn_generation
  if preparing:
-  # Build one detached actor per frame from the final hand while the ending
-  # mulligan effects play, before the opening actors fly into the hand.
+  # Attach one hidden actor per frame so the handoff only reveals existing nodes.
   _prepare_opening_piece()
  # One reflection snapshot per synchronous hand update; never retained across frames.
  var highlight_uniforms:Dictionary={}

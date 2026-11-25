@@ -40,4 +40,11 @@ func sync():
     # OnActorChanged -> ActivateStateSpells also plays Restore on initial false.
     game.native_card_renderer.set_world_power_exhausted(state,exhausted,true)
     if advance:game.native_card_renderer.advance_world_power_animation(state,delta)
+    var glow: MeshInstance3D = state.get("ready_highlight")
+    if is_instance_valid(glow):
+     glow.visible = side == 0 and entry.root.visible and game.player_turn and not exhausted \
+      and game.mana >= int(state.stats.cost) and not game.busy and game.flow.accepts_actions() \
+      and game.pending_battlecry.is_empty()
+     if glow.visible:
+      glow.material_override.set_shader_parameter("_ShaderTime", fmod(float(game.elapsed)/20.0,65535.0))
 
