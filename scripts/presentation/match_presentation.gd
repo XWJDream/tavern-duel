@@ -269,7 +269,7 @@ func prepare_startup_reveal(game: Node) -> bool:
 			game.native_transmission.sync()
 		world.show()
 		var opening: Node = game.flow.visuals.source_opening
-		if shared_world and is_instance_valid(opening) and game.flow.phase == "intro":
+		if is_instance_valid(opening) and game.flow.phase == "intro":
 			_startup_preview = opening
 			opening.set_startup_preview(true)
 	elif is_instance_valid(_startup_preview):

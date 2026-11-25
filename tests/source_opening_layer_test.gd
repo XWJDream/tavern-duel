@@ -29,7 +29,7 @@ func run():
  game.spatial_scene.set_process(false)
  var layer=load("res://scripts/native_opening_presentation.gd").new();game.add_child(layer);layer.setup(game)
  game.flow.visuals.source_opening=layer
- if check_preview:_check_cloud_preview(layer)
+ var prepared_deal := _check_deal_preparation(layer,check_preview)
  assert(layer.hero_labels.states.size()==2,"Original hero labels failed to attach")
  for state in layer.ui.values():
   for label in state.get("labels",{}).values():
@@ -38,6 +38,14 @@ func run():
   game.flow.phase=name
   for t in [0.0,.1,.5,1.3,2.4,4.8]:
    game.flow.phase_time=t;layer.advance(.016);layer._process(0.0)
+   if name=="deal" and t==0.0:
+    assert(layer.particles.size()==prepared_deal.size())
+    for row in layer.particles:
+     assert(row.node==prepared_deal[row.node.source_key] and row.node.mesh_instance.is_visible_in_tree())
+  if name=="intro":
+   # Let the late camera shake consume its launch draws before dealing.
+   game.flow.phase_time=layer.intro_duration()-.016
+   layer.advance(.016);layer._process(0.0)
  assert(layer.cards.size()==game.flow.first_hand_count)
  for index in range(game.flow.first_hand_count):
   var card:Dictionary=layer.cards[index]
@@ -64,6 +72,11 @@ func run():
  for t in [0.0,.25,.5,1.0,1.5,2.0,3.5,4.5]:
   game.flow.phase_time=t;layer.advance(.016);layer._process(0.0)
  for index in [0,2]:assert(layer.cards[index].key==game.flow.opening_hand[index])
+ var hand_renderer: Node = game.spatial_scene.phone_hand_renderer
+ game.flow.phase_time=game.flow.visuals.replace_duration()-.25
+ hand_renderer.sync()
+ assert(hand_renderer._opening_pieces.size()==1 and hand_renderer._opening_pieces[0].key==game.flow.opening_hand[0])
+ assert(not hand_renderer._opening_pieces[0].root.is_inside_tree())
  print("SOURCE_OPENING_LAYER_PASS seat=",seat," cards=",game.flow.first_hand_count," original_hero_labels=2 source_highlights=true collider_hit=true replacement_ids=authoritative")
  print("SOURCE_OPENING_SHADER_LIMITS ",JSON.stringify(layer.assets.opening_shader_limits))
  game.flow.visuals.source_opening=null
@@ -158,27 +171,29 @@ func _check_selection(game, layer) -> void:
   assert(marker.x.root.visible == (i == 1) and marker.text.root.visible == (i == 1))
  _tap_opening_card(game, layer, 1)
 
-func _check_cloud_preview(layer: Node) -> void:
+func _check_deal_preparation(layer: Node, draw_preview: bool) -> Dictionary:
  while not layer.prepare_card_step():pass
  while not layer.prepare_deal_particle_step():pass
  var seed_state: int = layer.cosmetic.state
- var clouds := []
- for cloud in layer._prepared_deal_particles.values():
-  if is_instance_valid(cloud.mesh_instance):
-   clouds.append([cloud, cloud.mesh_instance.visible, cloud.rng.state, cloud.simulation_time])
- assert(clouds.size()==2,"Expected both authored deal clouds")
+ var prepared: Dictionary = layer._prepared_deal_particles.duplicate()
+ var particles := []
+ assert(prepared.size()==3,"Expected all three deal emitters")
+ for player in prepared.values():
+  assert(is_instance_valid(player.mesh_instance) and player.material!=null)
+  particles.append([player,player.mesh_instance.visible,player.rng.state,player.simulation_time])
  layer.set_startup_preview(true)
- for row in clouds:
-  var cloud: Node3D = row[0]
-  var mesh: MeshInstance3D = cloud.mesh_instance
-  assert(mesh.is_visible_in_tree(),"Cloud mesh must draw behind the splash")
+ for row in particles:
+  var player: Node3D = row[0]
+  var mesh: MeshInstance3D = player.mesh_instance
+  assert(mesh.is_visible_in_tree(),"Deal renderer must be visible in the startup preview")
   assert(layer.transmission.mirrors[mesh.get_instance_id()].is_visible_in_tree())
   var radiance: Node = layer.transmission.radiance_capture
   if is_instance_valid(radiance):assert(radiance.mirrors[mesh.get_instance_id()].is_visible_in_tree())
- RenderingServer.force_draw(false)
+ if draw_preview:RenderingServer.force_draw(false)
  layer.set_startup_preview(false)
- for row in clouds:
-  var cloud: Node3D = row[0]
-  assert(cloud.get_parent()==layer and not cloud.visible and cloud.mesh_instance.visible==row[1])
-  assert(cloud.rng.state==row[2] and cloud.simulation_time==row[3])
+ for row in particles:
+  var player: Node3D = row[0]
+  assert(player.get_parent()==layer and not player.visible and player.mesh_instance.visible==row[1])
+  assert(player.rng.state==row[2] and player.simulation_time==row[3])
  assert(layer.cosmetic.state==seed_state)
+ return prepared

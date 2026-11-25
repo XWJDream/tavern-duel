@@ -1,6 +1,8 @@
 extends SceneTree
 func _init():call_deferred("run")
 func run():
+	# This probe toggles the Noise gate on the reference integrator directly.
+	preload("res://scripts/native_coin_drop_particles.gd").optimized_drop=false
 	var player=load("res://scripts/native_coin_player.gd").new();root.add_child(player)
 	player.setup();player.place_at_source_bone();player.enable_source_ports(true)
 	player.drop_source.inject_source_seeds([37,255])

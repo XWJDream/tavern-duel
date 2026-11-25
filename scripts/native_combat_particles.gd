@@ -386,14 +386,12 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 		last_emitter = source_node.global_transform
 		last_local_scale = source_node.scale
 		source_transform = last_emitter
-	var prepare_simulation_only: bool = bool(spec.get("prepare_simulation_only", false))
 	if profile_setup:stages.before_material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	if not _resources_prepared and not prepare_simulation_only:
+	if not _resources_prepared:
 		_load_particle_material(spec.renderer, assets)
 	if profile_setup:stages.material=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	if not _resources_prepared and not prepare_simulation_only:
-		_attach_particle_mesh()
 	if not _resources_prepared:
+		_attach_particle_mesh()
 		for module in raw:
 			if raw[module] is Dictionary and bool(raw[module].get("enabled", false)):
 				enabled_modules.append(module)
@@ -445,7 +443,7 @@ func _setup(spec: Dictionary, assets, parent_root: Node3D, seed_value: int, prep
 	else:
 		_load_subemitters(spec)
 	if profile_setup:stages.subemitters=Time.get_ticks_usec()-stage;stage=Time.get_ticks_usec()
-	_skip_initial_geometry=prepare_simulation_only or (defer_initial_geometry and death_initial_geometry_defer_enabled and get_script().resource_path=="res://scripts/native_death_particles.gd" and subemitter_ancestry.size()==1)
+	_skip_initial_geometry=defer_initial_geometry and death_initial_geometry_defer_enabled and get_script().resource_path=="res://scripts/native_death_particles.gd" and subemitter_ancestry.size()==1
 	if bool(spec.get("defer_impact_geometry", false)) and _uses_standard_sampling() and subemitter_templates.is_empty():
 		_skip_initial_geometry = true
 	_prepare_firework_renderer()
@@ -524,13 +522,6 @@ func _prepare_firework_renderer() -> void:
 	if _firework == null and gpu_fireworks and source_key in TrailRenderer.SOURCES and _uses_standard_sampling():
 		var trail := TrailRenderer.new()
 		if trail.setup(self): _firework = trail
-
-func activate_prepared_renderer(renderer_record: Dictionary) -> void:
-	if is_instance_valid(mesh_instance): return
-	_load_particle_material(renderer_record, source_assets)
-	mesh = ArrayMesh.new()
-	_attach_particle_mesh()
-	_prepare_firework_renderer()
 
 func _load_particle_material(renderer_record: Dictionary, assets) -> void:
 	material = assets.material(str(renderer_record.get("refs", {}).get(".m_Materials[0]", "")))

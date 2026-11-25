@@ -147,7 +147,10 @@ func visual_time_scale() -> float:return source_time_scale
 
 func advance(delta: float):
  frame_id+=1
- if _refilling and state=="idle" and not game.busy and not game.game_over and game.flow.phase=="playing":
+ # On rematch the first draw starts on the same frame the opening hand seats.
+ # Let the first turn entrance finish before rebuilding spent endgame scenes.
+ if _refilling and state=="idle" and not game.busy and not game.game_over and game.flow.phase=="playing" \
+   and not (game.flow.mode=="normal" and game.turn==1 and game.banner_time>0.0):
   var now:=Time.get_ticks_usec()
   if now>=_next_refill_us:
    _next_refill_us=now+125000

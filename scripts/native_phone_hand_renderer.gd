@@ -171,13 +171,15 @@ func _remap_slots() -> void:
  pieces = next_slots
 
 func sync():
- var preparing: bool = game.cards.is_empty() and game.flow.get("phase") == "gather"
+ var phase: Variant = game.flow.get("phase")
+ var preparing: bool = game.cards.is_empty() and (phase in ["coin", "gather"]
+  or (phase == "replace" and game.flow.phase_time >= game.flow.visuals.replace_duration() - 0.35))
  if (preparing or _opening_piece_cursor != 0) and _opening_piece_generation != game.flow.burn_generation:
   _discard_opening_pieces()
   _opening_piece_generation = game.flow.burn_generation
  if preparing:
-  # The mulligan is final. Build one detached actor per frame and let the real
-  # hand take each actor in slot order when the normal presentation starts.
+  # Build one detached actor per frame from the final hand while the ending
+  # mulligan effects play, before the opening actors fly into the hand.
   _prepare_opening_piece()
  # One reflection snapshot per synchronous hand update; never retained across frames.
  var highlight_uniforms:Dictionary={}

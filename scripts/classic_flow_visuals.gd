@@ -259,10 +259,7 @@ func prepare_opening_step()->bool:
 	if not source_opening.prepare_step():return false
 	if not source_opening.prepare_card_step():return false
 	if not source_opening.prepare_deal_particle_step():return false
-	if not is_instance_valid(prepared_source_coin):
-		prepared_source_coin=_create_source_coin()
-		return false
-	if game.flow.first_side==1 and prepared_source_coin.prepare_source_card():return false
+	if not _prepare_source_coin_step():return false
 	if not source_opening.weld.prepare_instance_step():return false
 	if not source_opening.prepare_generated_mirror_shader_step():return false
 	return true
@@ -367,6 +364,12 @@ func _create_source_coin()->Node:
 	game.add_child(coin);coin.setup(game)
 	return coin
 
+func _prepare_source_coin_step()->bool:
+	if not is_instance_valid(prepared_source_coin):
+		prepared_source_coin=_create_source_coin()
+		return false
+	return game.flow.first_side!=1 or not prepared_source_coin.prepare_source_card()
+
 func _advance_source_coin_piece(delta:float):
 	if delta<=0 or not is_instance_valid(source_coin):return
 	source_coin.advance_source(delta,float(game.elapsed))
@@ -376,6 +379,9 @@ func _tick_source_coin(delta:float):
 	if game.headless:return
 	var phase:String=game.flow.phase
 	var t:float=game.flow.phase_time
+	# When there was no loading screen or standby coin, build it during the intro.
+	if phase=="intro" and t>=1.0 and not is_instance_valid(_next_coin):
+		_prepare_source_coin_step()
 	if not phase in ["deal","mulligan","replace","coin","gather"]:
 		if is_instance_valid(source_coin):_clear_source_coin()
 		return

@@ -15,6 +15,7 @@ const Rotation=preload("res://scripts/source_itween_rotation.gd")
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const CameraPolicy=preload("res://scripts/source_board_camera_policy.gd")
 const BoardProbe=preload("res://original_board/scripts/board_probe.gd")
+const SourceManifest=preload("res://scripts/native_source_manifest.gd")
 const PREFIX="cab-69c88b234dfa427e02d1fcee9337ae34:"
 const OPENING_PHASES=["intro","deal","mulligan","replace","coin","gather"]
 const WELD_LINE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-2139291312852994735"
@@ -28,6 +29,7 @@ var assets
 var layout:Dictionary={}
 var roots:Dictionary={}
 var camera_config:Dictionary={}
+var _fallback_deck_top:Vector3
 var last_late_composite_frame:=-1
 var mobile:=true
 var viewport:SubViewport
@@ -51,7 +53,7 @@ var _deal_particle_cursor:=0
 var _deal_particle_rng:=RandomNumberGenerator.new()
 var _prepared_deal_particles:Dictionary={}
 var _deal_particles_ready := false
-var _preview_cloud_meshes: Array[MeshInstance3D] = []
+var _preview_particle_meshes: Array[MeshInstance3D] = []
 var _generated_mirror_shader_step := 0
 var phase:=""
 var match_time:=0.0
@@ -108,6 +110,8 @@ func prepare_step()->bool:
  return false
 
 func _setup_assets():
+ var deck:=SourceManifest.load_source_dictionary("res://assets/native_cards/phone_deck_runtime.json")
+ _fallback_deck_top=array_vector(deck.rows["Zone_Friendly_Deck:m_TicknessFullTopOfDeck"].phone_world_position)
  intro_audio=IntroAudio.new();add_child(intro_audio);intro_audio.setup(game);intro_audio.muted=not game.sound_enabled
  starting_taunts=preload("res://scripts/source_opening_starting_taunts.gd").new();add_child(starting_taunts);starting_taunts.setup(game);starting_taunts.muted=not game.sound_enabled
  # Opening meshes, texture decoding and source tables belong to the match
@@ -179,7 +183,9 @@ func prepare_deal_particle_step()->bool:
   var particle_seed:=_deal_particle_rng.randi()
   var system:Dictionary=spec.system.data
   if bool(system.get("SubModule",{}).get("enabled",false)) or bool(system.get("CollisionModule",{}).get("enabled",false)):continue
-  _prepared_deal_particles[spec.system.key]=_create_particle(spec,particle_seed,true)
+  var player:=_create_particle(spec,particle_seed,true)
+  transmission.prepare_surface_material(player.material,true)
+  _prepared_deal_particles[spec.system.key]=player
   return false
  _deal_particles_ready=true
  return true
@@ -336,26 +342,26 @@ func set_startup_preview(active: bool) -> void:
   var card: Dictionary=cards[index]
   card.root.position=row_position(index) if active else Vector3.ZERO
   card.root.visible=active
- # Draw the prepared cloud material through the same opening and transmission
+ # Draw the prepared particles through the same opening and transmission
  # viewports once. Restore its dormant owner before the intro becomes visible.
- for cloud in _prepared_deal_particles.values():
-  if not is_instance_valid(cloud.mesh_instance):continue
+ for player in _prepared_deal_particles.values():
+  if not is_instance_valid(player.mesh_instance):continue
   if active:
-   if cloud.get_parent()!=world:cloud.reparent(world,false)
-   cloud.show()
+   if player.get_parent()!=world:player.reparent(world,false)
+   player.show()
    # The initial hidden banner also hid its mesh at time zero. Both
    # mirrors need a visible surface to exercise the actual draw pipeline.
-   var mesh: MeshInstance3D = cloud.mesh_instance
-   if not mesh.visible and cloud.source_renderer.get("m_Enabled",true) and cloud.source_node.is_visible_in_tree():
-    _preview_cloud_meshes.append(mesh)
+   var mesh: MeshInstance3D = player.mesh_instance
+   if not mesh.visible and player.source_renderer.get("m_Enabled",true) and player.source_node.is_visible_in_tree():
+    _preview_particle_meshes.append(mesh)
     mesh.show()
   else:
-   cloud.hide()
-   if cloud.get_parent()!=self:cloud.reparent(self,false)
+   player.hide()
+   if player.get_parent()!=self:player.reparent(self,false)
  if not active:
-  for mesh in _preview_cloud_meshes:
+  for mesh in _preview_particle_meshes:
    if is_instance_valid(mesh):mesh.hide()
-  _preview_cloud_meshes.clear()
+  _preview_particle_meshes.clear()
  weld.set_startup_preview(active)
  if active: transmission.sync()
  else: set_active(false)
@@ -453,10 +459,7 @@ func _apply_pose(card:Dictionary,pose:Dictionary):
  card.root.visible=bool(pose.get("visible",true))
 func _deck_top()->Vector3:
  if is_instance_valid(game.spatial_scene.phone_deck_renderer):return game.spatial_scene.phone_deck_renderer.top_of_deck(0)
- # Desktop candidate may not have the phone deck actor. The source full bone
- # is read from the same verified original hierarchy, never from screen pixels.
- var d=JSON.parse_string(FileAccess.get_file_as_string("res://assets/native_cards/phone_deck_runtime.json"))
- return array_vector(d.rows["Zone_Friendly_Deck:m_TicknessFullTopOfDeck"].phone_world_position)
+ return _fallback_deck_top
 
 func advance(delta:float):
  if disposed:return
@@ -503,11 +506,13 @@ func advance(delta:float):
   _apply_pose(card,pose)
   if is_instance_valid(card.highlight):
    card.highlight.visible=phase=="mulligan" and not game.flow.selected.has(i)
-   var state_id=7 if game.is_pointer_hover_allowed() and card_contains(i,game.pointer) else 5
-   card.highlight.material_override=card.highlights.get(state_id)
-   if card.highlight.material_override!=null:card.highlight.material_override.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
+   if card.highlight.visible:
+    var state_id=7 if game.is_pointer_hover_allowed() and card_contains(i,game.pointer) else 5
+    var material: ShaderMaterial=card.highlights.get(state_id)
+    if card.highlight.material_override!=material:card.highlight.material_override=material
+    if material!=null:material.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
   _selection(i,card)
- if phase=="intro" and OS.has_feature("android") and not added_hidden_card and not _deal_particles_ready and not shake_started:
+ if phase=="intro" and not added_hidden_card and not _deal_particles_ready and not shake_started:
   prepare_deal_particle_step()
  _set_tooltip_active(phase=="mulligan" and not game.flow.selected.is_empty())
  _audio_tick(t)
@@ -567,9 +572,8 @@ func _start_particles(state:Dictionary,start:float,filter:String=""):
   if player==null:
    player=_create_particle(spec,particle_seed,false)
   else:
+   # Preparation already sampled age zero with this seed and emitter pose.
    player.reparent(world,false)
-   player.activate_prepared_renderer(spec.renderer)
-   player.seek(0.0)
    player.show()
   particles.append({"node":player,"start":match_time+start})
 
@@ -578,9 +582,6 @@ func _create_particle(source:Dictionary,particle_seed:int,dormant:bool)->Node3D:
  player.visible=not dormant
  var spec:=source.duplicate()
  spec.autoplay=true
- # Keep the authored cloud mesh hidden outside the draw world until the deal.
- # Its birth texture and material can already be prepared with the preview seed.
- spec.prepare_simulation_only=dormant and not (player.gpu_fireworks and source.system.key in player.TrailRenderer.OPENING_MOTES)
  spec.source_scope_root=world
  spec.compatibility_basis=world.global_basis
  player.setup(spec,assets,world,particle_seed)

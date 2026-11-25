@@ -45,17 +45,23 @@ func check_prepared_burst() -> void:
 	camera.current = true
 	var prepared = make_player()
 	var reference = make_player()
+	var legacy = make_player()
 	prepared.place_at_source_bone()
 	reference.place_at_source_bone()
+	legacy.place_at_source_bone()
 	prepared.play_drop(true, false)
 	# Start the same clip without a preparation job, then enable the original
 	# live emitter before its activation key. Both paths use the same seeds.
 	reference.enable_source_ports(false)
 	reference.play_drop(true, false)
 	reference.enable_source_ports(true)
+	drop.optimized_drop = false
+	legacy.play_drop(true, false)
+	drop.optimized_drop = true
 	for delta in [0.1, 0.1, 3.66]:
 		prepared.advance(delta)
 		reference.advance(delta)
+		legacy.advance(delta)
 	assert(prepared.drop_source.runtime_emitters.is_empty())
 	var jobs: Array = prepared.drop_source._trajectory_jobs.values()
 	assert(jobs.size() == 2)
@@ -74,10 +80,14 @@ func check_prepared_burst() -> void:
 	for row in base.seek_rows:
 		assert(row.worker_stages.jobs > 0)
 	reference.advance(0.011)
+	drop.optimized_drop = false
+	legacy.advance(0.011)
+	drop.optimized_drop = true
 	for delta in [0.0, 0.019, 0.052]:
 		if delta > 0.0:
 			prepared.advance(delta)
 			reference.advance(delta)
+			legacy.advance(delta)
 		for key in prepared.drop_source.runtime_emitters:
 			var actual = prepared.drop_source.runtime_emitters[key].solver
 			var expected = reference.drop_source.runtime_emitters[key].solver
@@ -85,6 +95,9 @@ func check_prepared_burst() -> void:
 			assert(actual.live_count == expected.live_count and actual.rng.state == expected.rng.state)
 			var mesh: Array = actual.mesh.surface_get_arrays(0)
 			var reference_mesh: Array = expected.mesh.surface_get_arrays(0)
+			var old = legacy.drop_source.runtime_emitters[key].solver
+			assert(not old.fast_steps and old.live_count == actual.live_count and old.rng.state == actual.rng.state)
+			var legacy_mesh: Array = old.mesh.surface_get_arrays(0)
 			assert(mesh[Mesh.ARRAY_INDEX] == reference_mesh[Mesh.ARRAY_INDEX])
 			assert(mesh[Mesh.ARRAY_COLOR] == reference_mesh[Mesh.ARRAY_COLOR])
 			assert(mesh[Mesh.ARRAY_TEX_UV] == reference_mesh[Mesh.ARRAY_TEX_UV])
@@ -92,10 +105,13 @@ func check_prepared_burst() -> void:
 			assert(vertices.size() == actual.live_count * 4)
 			for i in vertices.size():
 				assert(vertices[i].is_equal_approx(reference_mesh[Mesh.ARRAY_VERTEX][i]))
+				assert(vertices[i].is_equal_approx(legacy_mesh[Mesh.ARRAY_VERTEX][i]))
 	prepared.finish_coin_object()
 	reference.finish_coin_object()
+	legacy.finish_coin_object()
 	prepared.queue_free()
 	reference.queue_free()
+	legacy.queue_free()
 	camera.queue_free()
 	drop.optimized_drop = previous_mode
 	print("COIN_BURST_FRAME_PASS two submissions, matching live reference at uneven intervals, activation CPU usec=", elapsed)
