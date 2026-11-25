@@ -16,7 +16,7 @@ var button_textures={"available":load("res://assets/original_flow_v20/end-turn-y
 var coin_texture = load("res://assets/original_flow_v20/coin_token.webp")
 var game
 var source_opening:Node
-static var prepare_android_opening := OS.has_feature("android")
+static var prepare_standby_opening := OS.has_feature("android") or OS.has_feature("pc")
 var _next_opening:Node
 var _next_coin:Node
 var _next_prepare_us := 0
@@ -232,27 +232,44 @@ func _acquire_opening() -> Node:
 	var opening: Node = _next_opening
 	_next_opening=null
 	_standby_ready=false
+	_next_prepare_us=0
 	opening.standby=false
+	if opening.assets!=null:opening.assets.renderer=game.native_card_renderer
+	if is_instance_valid(opening.weld):opening.weld.assets.renderer=game.native_card_renderer
 	if is_instance_valid(opening.hero_labels): opening.hero_labels.sample(0.0)
 	return opening
 
-func _prepare_next_opening() -> void:
-	if not prepare_android_opening or _standby_ready or game.busy or game.game_over or game.native_initial_loading: return
-	if not game.has_meta(&"opening_source_library") or game.flow.phase!="playing": return
+func prepare_idle_step() -> void:
+	if game.native_initial_loading or not game.flow.accepts_actions() or game.busy or game.mouse_down or game.board_gesture:
+		return
+	if game.help_visible or game.settings_visible or game.interaction_state!=game.Interaction.IDLE:
+		return
+	if game.banner_time>0.0 or (not game.player_turn and game.ai_timer<0.3):
+		return
 	var now:=Time.get_ticks_usec()
-	if now < _next_prepare_us: return
-	_next_prepare_us=now+650000
+	if now<_next_prepare_us or game.cards.any(func(card):return card.get("drawing",false) or card.get("returning",false)):
+		return
+	# Share the idle budget between spent models and the next opening scene.
+	if game.spatial_scene.refill_minion_actor() or game.native_summon.refill_opponent_hand() or _prepare_next_opening():
+		_next_prepare_us=now+650000
+
+func _prepare_next_opening() -> bool:
+	if not prepare_standby_opening or _standby_ready or not game.has_meta(&"opening_source_library"):
+		return false
 	if not is_instance_valid(_next_opening):
 		_next_opening=game._create_opening_presentation()
 		_next_opening.standby=true
-		return
-	if not _next_opening.prepare_step(): return
-	if not _next_opening.weld.prepare_instance_step(): return
+		return true
+	if not _next_opening.prepare_step():return true
+	if not _next_opening.prepare_deal_banner_step():return true
+	if not _next_opening.weld.prepare_instance_step():return true
+	if not _next_opening.prepare_generated_mirror_shader_step():return true
 	if not is_instance_valid(_next_coin):
 		_next_coin=_create_source_coin()
-		return
-	if game.native_card_renderer.cards.has("GAME_005") and _next_coin.prepare_source_card(): return
+		return true
+	if game.native_card_renderer.cards.has("GAME_005") and _next_coin.prepare_source_card():return true
 	_standby_ready=true
+	return false
 
 func prepare_opening_step()->bool:
 	if not is_instance_valid(source_opening):source_opening=_acquire_opening()
@@ -268,7 +285,6 @@ func _tick_source_opening(dt:float):
 	if game.headless:return
 	if not game.flow.phase in ["intro","deal","mulligan","replace","coin","gather"]:
 		if is_instance_valid(source_opening):_clear_source_opening()
-		_prepare_next_opening()
 		return
 	if not is_instance_valid(source_opening):
 		source_opening=_acquire_opening()
@@ -364,9 +380,18 @@ func _create_source_coin()->Node:
 	game.add_child(coin);coin.setup(game)
 	return coin
 
+func _acquire_source_coin() -> Node:
+	var coin := _next_coin
+	_next_coin=null
+	if is_instance_valid(coin):
+		if coin.card_actor.is_empty() or coin.card_renderer_id==game.native_card_renderer.get_instance_id():
+			return coin
+		coin.queue_free()
+	return _create_source_coin()
+
 func _prepare_source_coin_step()->bool:
 	if not is_instance_valid(prepared_source_coin):
-		prepared_source_coin=_create_source_coin()
+		prepared_source_coin=_acquire_source_coin()
 		return false
 	return game.flow.first_side!=1 or not prepared_source_coin.prepare_source_card()
 
@@ -380,7 +405,7 @@ func _tick_source_coin(delta:float):
 	var phase:String=game.flow.phase
 	var t:float=game.flow.phase_time
 	# When there was no loading screen or standby coin, build it during the intro.
-	if phase=="intro" and t>=1.0 and not is_instance_valid(_next_coin):
+	if phase=="intro" and t>=1.0:
 		_prepare_source_coin_step()
 	if not phase in ["deal","mulligan","replace","coin","gather"]:
 		if is_instance_valid(source_coin):_clear_source_coin()
@@ -389,14 +414,8 @@ func _tick_source_coin(delta:float):
 		if phase=="deal" and t+delta<0.37:return
 		if is_instance_valid(prepared_source_coin):
 			source_coin=prepared_source_coin
-		elif is_instance_valid(_next_coin) and (_next_coin.card_actor.is_empty() or _next_coin.card_renderer_id==game.native_card_renderer.get_instance_id()):
-			source_coin=_next_coin
-			_next_coin=null
 		else:
-			if is_instance_valid(_next_coin):
-				_next_coin.queue_free()
-				_next_coin=null
-			source_coin=_create_source_coin()
+			source_coin=_acquire_source_coin()
 		prepared_source_coin=null
 		source_coin.player.audio_enabled=game.sound_enabled
 		source_coin.begin_source_drop(game.flow.first_side==0)

@@ -26,6 +26,7 @@ func setup(host,source_assets,parent_world:Node3D)->void:
 	game=host;world=parent_world;rng.randomize()
 	if game.has_meta(&"opening_weld_library"):
 		assets=game.get_meta(&"opening_weld_library")
+		assets.renderer=source_assets.renderer
 		return
 	assets=Assets.new();assets.setup(source_assets.renderer)
 	assets.objects=assets.objects.duplicate()

@@ -819,8 +819,10 @@ func _process(dt):
 	if is_instance_valid(native_screen_effects):native_screen_effects.sync(native_combat.effect_player.effects,spatial_scene.camera)
 	if profile_frame_stages:stage_started=_profile_frame_stage("screen_effects_sync",stage_started)
 	if is_instance_valid(presentation):presentation.update_frame(self)
+	if profile_frame_stages:stage_started=_profile_frame_stage("redraw_requests",stage_started)
+	if not headless:flow.visuals.prepare_idle_step()
 	if profile_frame_stages:
-		stage_started=_profile_frame_stage("redraw_requests",stage_started)
+		_profile_frame_stage("idle_preparation",stage_started)
 		last_frame_stages["total_usec"]=Time.get_ticks_usec()-profile_started
 
 # Opt-in CPU timings; preserve original _process operation order.

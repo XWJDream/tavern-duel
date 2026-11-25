@@ -41,6 +41,7 @@ var phone_blockers:Array[String]=[]
 var _desktop_camera_state: Dictionary = {}
 var _prepared_minion_actors: Dictionary = {}
 var _prepared_minion_renderer_id := 0
+var _minion_refills: Dictionary = {}
 
 func prepare_minion_actor(key: String) -> bool:
 	var renderer: Node = game.native_card_renderer
@@ -58,7 +59,15 @@ func prepare_minion_actor(key: String) -> bool:
 	if source_projection() != null and is_instance_valid(game.native_damage):
 		game.native_damage.prepare_minion_splat(actor.root, true)
 	_prepared_minion_actors[key] = {"actor":actor, "definition":definition.duplicate(true), "portrait":portrait}
+	_minion_refills.erase(key)
 	return true
+
+func refill_minion_actor() -> bool:
+	if _minion_refills.is_empty():
+		return false
+	var key: String = _minion_refills.keys()[0]
+	_minion_refills.erase(key)
+	return prepare_minion_actor(key)
 
 func _free_prepared_minion_actors() -> void:
 	for prepared in _prepared_minion_actors.values():
@@ -717,6 +726,7 @@ func _make_native_piece(definition: Dictionary,id: int,signature: String) -> Dic
 			prepared.actor.root.free()
 	if actor.is_empty():
 		actor = renderer.build_world_minion(key, definition, portrait)
+	_minion_refills[key] = true
 	projection.add_child(actor.root)
 	var damage: Node = game.get("native_damage")
 	if is_instance_valid(damage):

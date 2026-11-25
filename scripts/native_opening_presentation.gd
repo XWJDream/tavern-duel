@@ -20,6 +20,7 @@ const PREFIX="cab-69c88b234dfa427e02d1fcee9337ae34:"
 const OPENING_PHASES=["intro","deal","mulligan","replace","coin","gather"]
 const WELD_LINE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-2139291312852994735"
 const MULLIGAN_REPLACE_MATERIAL := "cab-3563ba8b89db13ca6eb196aa111591f1:-3574521398674857064"
+const DISMISS_EMITTER := PREFIX+"5083806127347241517"
 enum Preparation { ASSETS, VIEWPORTS, TOOLTIP_VIEWPORT, WELD, HERO_LABELS, VERSUS, BANNER, INTERFACE, READY }
 var preparation:=Preparation.ASSETS
 var disposed:=false
@@ -53,6 +54,11 @@ var _deal_particle_cursor:=0
 var _deal_particle_rng:=RandomNumberGenerator.new()
 var _prepared_deal_particles:Dictionary={}
 var _deal_particles_ready := false
+var _deal_banner_prepared := false
+var _prepared_dismissal: Node3D
+var _dismissal_candidate: Array = []
+var _dismissal_prepared_snapshot: Array = []
+var _dismissal_stable_frame := 0
 var _preview_particle_meshes: Array[MeshInstance3D] = []
 var _generated_mirror_shader_step := 0
 var phase:=""
@@ -119,6 +125,7 @@ func _setup_assets():
  if game.has_meta(&"opening_source_library"):
   var library: Dictionary = game.get_meta(&"opening_source_library")
   assets=library.assets
+  assets.renderer=game.native_card_renderer
   roots=assets.manifest.root_labels
   layout=library.layout
   audio_bindings=library.audio
@@ -164,6 +171,18 @@ func prepare_card_step()->bool:
   _selection_nodes(index)
   return false
  return true
+
+func prepare_deal_banner_step() -> bool:
+ if _deal_banner_prepared:return true
+ _prepare_mesh_materials(ui.banner.renderers.values())
+ _deal_banner_prepared=true
+ return false
+
+func _prepare_mesh_materials(meshes: Array) -> void:
+ for mesh: MeshInstance3D in meshes:
+  for surface in mesh.mesh.get_surface_count():
+   transmission.prepare_surface_material(mesh.get_active_material(surface),true)
+  if mesh.material_overlay!=null:transmission.prepare_surface_material(mesh.material_overlay,true)
 
 func prepare_deal_particle_step()->bool:
  if _deal_particles_ready:return true
@@ -497,6 +516,7 @@ func advance(delta:float):
    # order across the invisible interval when a new hand hasn't been prepared.
    if phase=="intro" and added_hidden_card and t<1.0:break
    cards[i]=_source_card(game.flow.opening_hand[i])
+   if phase=="intro":_prepare_mesh_materials(cards[i].actor.renderers.values())
    added_hidden_card=true
   var card:Dictionary=cards[i]
   var pose:Dictionary=_card_pose(i,t)
@@ -513,7 +533,9 @@ func advance(delta:float):
     if material!=null:material.set_shader_parameter("_ShaderTime",fmod(float(game.elapsed)/20.0,65535.0))
   _selection(i,card)
  if phase=="intro" and not added_hidden_card and not _deal_particles_ready and not shake_started:
-  prepare_deal_particle_step()
+  if prepare_deal_banner_step():prepare_deal_particle_step()
+ if phase=="mulligan" and button_birth_age>=0 and not game.mouse_down:
+  _prepare_dismissal_particle()
  _set_tooltip_active(phase=="mulligan" and not game.flow.selected.is_empty())
  _audio_tick(t)
  for row in particles:
@@ -549,6 +571,24 @@ func _place_confirm():
   if not entry.is_empty():hero_z=SourceProjection.render_to_source(entry.actor.root.global_position).z
  var scale_value:Vector3=ui.confirm.root.scale
  ui.confirm.root.transform=Transform3D(Rotation.source_basis(Vector3(90,90,90)).scaled(scale_value),Vector3(anchor("StartingHandZone").x,anchor("Zone_Friendly_Hand").y,hero_z))
+
+func _prepare_dismissal_particle() -> void:
+ var spec: Dictionary=ui.confirm.particles.get(DISMISS_EMITTER,{})
+ if spec.is_empty() or spec.renderer.is_empty():return
+ var snapshot := [cosmetic.state,spec.node.global_basis,spec.node.scale]
+ if snapshot==_dismissal_prepared_snapshot:return
+ if snapshot!=_dismissal_candidate:
+  _dismissal_candidate=snapshot
+  _dismissal_stable_frame=phase_frames+2
+  return
+ # Let hover and selection settle before preparing a new seeded sample.
+ if phase_frames<_dismissal_stable_frame:return
+ if is_instance_valid(_prepared_dismissal):_prepared_dismissal.queue_free()
+ _deal_particle_rng.state=cosmetic.state
+ _prepared_dismissal=_create_particle(spec,_deal_particle_rng.randi(),true)
+ transmission.prepare_surface_material(_prepared_dismissal.material,true)
+ _dismissal_prepared_snapshot=snapshot
+
 func _start_particles(state:Dictionary,start:float,filter:String=""):
  for key in state.particles:
   var spec:Dictionary=state.particles[key]
@@ -561,14 +601,26 @@ func _start_particles(state:Dictionary,start:float,filter:String=""):
    if not accepted:continue
   if spec.renderer.is_empty():continue
   var particle_seed:=cosmetic.randi()
-  var player:Node3D=_prepared_deal_particles.get(spec.system.key)
-  _prepared_deal_particles.erase(spec.system.key)
+  var player: Node3D
+  if key==DISMISS_EMITTER:
+   player=_prepared_dismissal
+   _prepared_dismissal=null
+  else:
+   player=_prepared_deal_particles.get(spec.system.key)
+   _prepared_deal_particles.erase(spec.system.key)
   if is_instance_valid(player):
    # An intervening cosmetic event or a changed emitter pose needs a fresh
    # exact time-zero sample. The hidden preview has never entered the timeline.
-   if player.instance_seed!=particle_seed or player.source_node!=spec.node or player.last_emitter!=spec.node.global_transform or player.last_local_scale!=spec.node.scale or player.compatibility_basis!=world.global_basis:
+   var frame: Transform3D=spec.node.global_transform
+   if player.instance_seed!=particle_seed or player.source_node!=spec.node or player.last_local_scale!=spec.node.scale or player.compatibility_basis!=world.global_basis:
     player.queue_free()
     player=null
+   elif player.last_emitter!=frame:
+    if key==DISMISS_EMITTER and player.last_emitter.basis.is_equal_approx(frame.basis):
+     _relocate_dismissal(player,frame)
+    else:
+     player.queue_free()
+     player=null
   if player==null:
    player=_create_particle(spec,particle_seed,false)
   else:
@@ -576,6 +628,17 @@ func _start_particles(state:Dictionary,start:float,filter:String=""):
    player.reparent(world,false)
    player.show()
   particles.append({"node":player,"start":match_time+start})
+
+func _relocate_dismissal(player: Node3D, frame: Transform3D) -> void:
+ # Hover translates the emitter under the button. This collisionless local
+ # burst keeps its sampled motion and draws at the new pose after the delay.
+ var motion: Basis=player._motion_basis(frame,player.last_local_scale)
+ for particle in player.particles:
+  particle.birth_frame=frame
+  particle.start=frame*particle.shape_point
+  particle.motion_basis=motion
+ player.last_emitter=frame
+ player.source_transform=frame
 
 func _create_particle(source:Dictionary,particle_seed:int,dormant:bool)->Node3D:
  var player=preload("res://scripts/native_combat_particles.gd").new()

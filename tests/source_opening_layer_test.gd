@@ -1,5 +1,6 @@
 extends SceneTree
 const Solver = preload("res://scripts/native_combat_particles.gd")
+const Visuals = preload("res://scripts/classic_flow_visuals.gd")
 func _initialize():call_deferred("run")
 func run():
  if OS.get_cmdline_user_args().has("--wide"):
@@ -64,6 +65,8 @@ func run():
  assert(layer.ui.confirm.root.position.x==layer.anchor("StartingHandZone").x)
  assert(layer.ui.confirm.root.position.y==layer.anchor("Zone_Friendly_Hand").y)
  _check_selection(game,layer)
+ var prepared_dismissal := _check_dismissal_preparation(layer)
+ var confirmation_pose: Transform3D=prepared_dismissal.source_node.global_transform
  game.flow.selected.assign([0,2]);game.flow.confirm_mulligan()
  for key in game.flow.opening_hand:
   if not game.native_card_renderer.cards.has(key):
@@ -71,16 +74,82 @@ func run():
    game.native_card_renderer.build_card(key,d,game.raw_portraits[d.get("portrait",0)])
  for t in [0.0,.25,.5,1.0,1.5,2.0,3.5,4.5]:
   game.flow.phase_time=t;layer.advance(.016);layer._process(0.0)
+  if t==0.0:
+   assert(layer.particles.size()==1 and layer.particles[0].node==prepared_dismissal)
+   assert(not prepared_dismissal.visible and prepared_dismissal.elapsed_seconds==0.0)
+   assert(prepared_dismissal.last_emitter==confirmation_pose)
  for index in [0,2]:assert(layer.cards[index].key==game.flow.opening_hand[index])
  var hand_renderer: Node = game.spatial_scene.phone_hand_renderer
  game.flow.phase_time=game.flow.visuals.replace_duration()-.25
  hand_renderer.sync()
  assert(hand_renderer._opening_pieces.size()==1 and hand_renderer._opening_pieces[0].key==game.flow.opening_hand[0])
  assert(not hand_renderer._opening_pieces[0].root.is_inside_tree())
+ _check_idle_preparation(game,layer)
  print("SOURCE_OPENING_LAYER_PASS seat=",seat," cards=",game.flow.first_hand_count," original_hero_labels=2 source_highlights=true collider_hit=true replacement_ids=authoritative")
  print("SOURCE_OPENING_SHADER_LIMITS ",JSON.stringify(layer.assets.opening_shader_limits))
- game.flow.visuals.source_opening=null
  game.headless=true;game.queue_free();await process_frame;quit()
+
+func _check_dismissal_preparation(layer: Node) -> Node3D:
+ # Selection audio can advance the cosmetic stream, so wait for a fresh sample.
+ layer.cosmetic.randi()
+ var rng_state: int=layer.cosmetic.state
+ for i in 3:layer.advance(0.0)
+ var player: Node3D=layer._prepared_dismissal
+ assert(is_instance_valid(player) and player.get_parent()==layer and not player.visible)
+ assert(layer.cosmetic.state==rng_state and player.elapsed_seconds==0.0)
+ var preview_rng:=RandomNumberGenerator.new()
+ preview_rng.state=rng_state
+ assert(player.instance_seed==preview_rng.randi())
+ var button: Node3D=player.source_node.get_parent()
+ # The button can move into its hover pose on the final pointer event.
+ button.global_position+=Vector3(0.1,0.0,0.0)
+ return player
+
+func _check_idle_preparation(game, layer: Node) -> void:
+ var visuals = game.flow.visuals
+ visuals._clear_source_opening()
+ assert(not layer.sprite.visible)
+ game.flow.phase="playing"
+ game.banner_time=0.0
+ game.player_turn=true
+ var spatial: Node=game.spatial_scene
+ var key: String="CS2_120"
+ var unit: Dictionary=game._new_unit(key,0,Vector2(800,540))
+ game.allies.append(unit)
+ spatial.sync_from_game()
+ var live: Node3D=spatial.pieces[unit.id].actor.root
+ game.mouse_down=true
+ visuals.prepare_idle_step()
+ assert(spatial._minion_refills.has(key) and not spatial._prepared_minion_actors.has(key))
+ game.mouse_down=false
+ visuals.prepare_idle_step()
+ var spare: Node3D=spatial._prepared_minion_actors[key].actor.root
+ assert(spare!=live and not spare.is_inside_tree() and not spatial._minion_refills.has(key))
+ var second: Dictionary=game._new_unit(key,0,Vector2(880,540))
+ game.allies.append(second)
+ spatial.sync_from_game()
+ assert(spatial.pieces[second.id].actor.root==spare and spatial._minion_refills.has(key))
+ var staging:=Node3D.new()
+ staging.hide()
+ spatial.add_child(staging)
+ var summon: Node=game.native_summon
+ var opponent: Dictionary=summon._take_opponent_hand(staging)
+ var previous_setting: bool=Visuals.prepare_standby_opening
+ Visuals.prepare_standby_opening=true
+ for i in 24:
+  visuals._next_prepare_us=0
+  visuals.prepare_idle_step()
+ Visuals.prepare_standby_opening=previous_setting
+ var opponent_spare: Node3D=summon._prepared_opponent_hand.root
+ assert(opponent_spare!=opponent.root and not opponent_spare.is_inside_tree())
+ assert(summon._take_opponent_hand(staging).root==opponent_spare)
+ staging.queue_free()
+ var standby: Node=visuals._next_opening
+ assert(visuals._standby_ready and standby._deal_banner_prepared and standby.cards.is_empty())
+ assert(not standby.sprite.visible and not standby.is_processing())
+ assert(standby.viewport.render_target_update_mode==SubViewport.UPDATE_DISABLED)
+ visuals.source_opening=visuals._acquire_opening()
+ assert(visuals.source_opening==standby and not standby.standby)
 
 func _tap_opening_card(game, layer, slot: int) -> void:
  var point: Vector2 = game.board_to_screen(layer.project(layer.cards[slot].pose.position))

@@ -25,6 +25,7 @@ var source_routes: Dictionary={}
 var hand_bindings: Dictionary={}
 var camera_requests:Dictionary={}
 var _prepared_opponent_hand:Dictionary={}
+var _opponent_hand_refill_pending := false
 var _prepared_hand_renderer_id:int=0
 var _prepared_friendly_renderer_id := 0
 var _prepared_hand_out: Dictionary = {}
@@ -179,7 +180,13 @@ func prepare_opponent_hand() -> bool:
 	staging.remove_child(_prepared_opponent_hand.root)
 	staging.free()
 	_prepared_hand_renderer_id=renderer.get_instance_id()
+	_opponent_hand_refill_pending=false
 	return true
+
+func refill_opponent_hand() -> bool:
+	if not _opponent_hand_refill_pending:
+		return false
+	return prepare_opponent_hand()
 
 func _build_opponent_hand(parent:Node3D) -> Dictionary:
 	var state:Dictionary=assets.instantiate(assets.manifest.root_labels.hidden_actor,parent)
@@ -189,6 +196,7 @@ func _build_opponent_hand(parent:Node3D) -> Dictionary:
 	return state
 
 func _take_opponent_hand(parent:Node3D) -> Dictionary:
+	_opponent_hand_refill_pending=true
 	if _prepared_opponent_hand.is_empty():return _build_opponent_hand(parent)
 	if _prepared_hand_renderer_id!=game.native_card_renderer.get_instance_id():
 		_free_prepared_opponent_hand()
