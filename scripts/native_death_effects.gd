@@ -54,7 +54,7 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
     if name!="":effect.variables[name]=pair[1]
   "GetCardPortraitTextureAction":
    var name: String=str(params.get("storedTexture",{}).get("name",""))
-   effect.variables[name]=assets.load_texture(str(assets.portrait_by_card[effect.card_id])) if assets.portrait_by_card.has(effect.card_id) and not game.headless else effect.get("portrait")
+   effect.variables[name]=effect.get("portrait") if game.headless else preload("res://assets/card_art/collection.tres").texture(effect.card_id)
    effect.events.append({"event":"source_portrait_read","card_id":effect.card_id,"time":moment})
   "SetMaterial":
    if key!=MESH:effect.unsupported.append("SetMaterial target "+key);return

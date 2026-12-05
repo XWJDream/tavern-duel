@@ -617,9 +617,6 @@ func build_world_minion(key: String, definition: Dictionary, portrait: Texture2D
 	var prof: Dictionary=profiles.minion_in_play
 	if summon_source_assets==null:
 		summon_source_assets=load("res://scripts/native_summon_assets.gd").new();summon_source_assets.setup(self)
-	if key=="CS2_182":
-		var original_portrait=summon_source_assets.load_texture(summon_source_assets.manifest.root_labels.get("yeti_portrait",""))
-		if original_portrait!=null:portrait=original_portrait
 	var nodes: Dictionary={};var paths: Dictionary={};var render_nodes: Dictionary={};var material_nodes: Dictionary={}
 	var actor: Node3D
 	for n in prof.nodes:

@@ -529,7 +529,7 @@ func _setup_spatial_presentation():
 
 func _load_portraits():
 	portraits.clear();raw_portraits.clear();missing_portrait_indices.clear()
-	# Public original paintings; source and hashes are kept with the package.
+	# Slot order is shared by the card definitions and the board.
 	var ids = ["HERO_08","HERO_01","CS2_179","CS2_189","CS2_120","CS2_029","CS2_023","CS2_024","CS2_179","CS2_189","EX1_015","EX1_556","CS2_124","CS2_182","CS2_120","skele21","CS2_023","HERO_09","HERO_05","CS1h_001","DS1h_292","CS2_034","CS2_102","CS1_112","EX1_396","CS1_129","GAME_005","CS2_236","EX1_561","EX1_531","CS2_125","CS1_113","NEW1_034","CS2_172","CS2_200","CS2_186"]
 	ids.append_array(preload("res://scripts/classic_flow_cards.gd").extra_portrait_ids())
 	# Consumers only bind/draw these textures; no later texture updates occur.
@@ -545,10 +545,9 @@ func _load_portraits():
 			portraits.append(cached.cropped)
 			continue
 		var missing:=false
-		var path = "res://assets/original_classic_v13/art/" + id + ".png"
-		if not ResourceLoader.exists(path): path="res://assets/original_classic_v13/art/"+id+".webp"
+		var artwork: Texture2D = preload("res://assets/card_art/collection.tres").texture(id)
 		var cell: Image
-		if ResourceLoader.exists(path): cell=(load(path) as Texture2D).get_image()
+		if artwork != null: cell=artwork.get_image()
 		else:
 			missing=true
 			missing_portrait_indices.append(raw_portraits.size())
@@ -557,7 +556,7 @@ func _load_portraits():
 			push_warning("Missing original portrait: "+id)
 
 		cell.convert(Image.FORMAT_RGBA8)
-		raw_portraits.append(ImageTexture.create_from_image(cell.duplicate()))
+		raw_portraits.append(artwork if artwork != null else ImageTexture.create_from_image(cell))
 		preload("res://scripts/portrait_circle_mask.gd").apply(cell)
 		portraits.append(ImageTexture.create_from_image(cell))
 		by_id[id]={"raw":raw_portraits.back(),"cropped":portraits.back(),"missing":missing}

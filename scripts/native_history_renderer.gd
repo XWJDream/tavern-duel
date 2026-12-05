@@ -56,12 +56,9 @@ func _mesh(id:String,flipped_surfaces:Array=[])->ArrayMesh:
   a[Mesh.ARRAY_INDEX]=indices;mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
  mesh_cache[cache_key]=mesh;return mesh
 func _portrait(key:String):
- var source_key=_portrait_material_key(key)
- if not source.get("portrait_pixels",{}).has(source_key):
-  blockers.append("No verified history portrait: "+key);return null
- var cache_key="portrait:"+source_key
- if not texture_cache.has(cache_key):texture_cache[cache_key]=load(BASE+source.portrait_pixels[source_key].file)
- return texture_cache[cache_key]
+ var portrait: Texture2D=preload("res://assets/card_art/collection.tres").texture(key)
+ if portrait==null:blockers.append("Missing history portrait: "+key)
+ return portrait
 func _portrait_material_key(key:String)->String:
  return {"CS2_034":"HERO_08bp","CS2_056":"HERO_07bp"}.get(key,key)
 func _material(record:Dictionary,portrait:Texture2D=null,frame_color:Color=Color.WHITE)->Material:

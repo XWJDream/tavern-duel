@@ -142,9 +142,8 @@ func set_hero_body_visible(side: int,visible: bool,moment: float):
 
 func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
  var side: int=effect.context.side
- var label: String="guldan_portrait" if str(result.hero_cards[side])=="HERO_07" else "jaina_portrait"
- var texture_key: String=assets.manifest.root_labels[label]
- var texture: Texture2D=assets.load_texture(texture_key)
+ var card_id: String=str(result.hero_cards[side])
+ var texture: Texture2D=preload("res://assets/card_art/collection.tres").texture(card_id)
  var count:=0
  if not game.headless:
   for key in effects._descendants(root_key):
@@ -156,7 +155,7 @@ func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
     if str(record.get("name","")).contains("portrait"):
      material.set_shader_parameter("_MainTex",texture)
      assets.endgame_textures.bind_source_sampler(material,"_MainTex",texture,assets);count+=1
- history.append({"event":"source_assign_portrait","side":side,"texture":texture_key,"materials":count,"source_scaled_age":moment})
+ history.append({"event":"source_assign_portrait","side":side,"texture":card_id,"materials":count,"source_scaled_age":moment})
 
 func on_source_audio_action(effect: Dictionary,action: Dictionary,moment: float):
  if str(action.class_name)!="AudioPlaythroughAction":return

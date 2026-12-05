@@ -143,7 +143,7 @@ func _setup_actor(component: Dictionary):
   var mi: MeshInstance3D=actor.renderers.get(portrait_key)
   if mi!=null:
    var original_key: String=binding.portrait_renderer.refs.get(".m_Materials[1]","")
-   var mat: Material=assets.material(original_key,assets.load_texture(row.portrait_texture))
+   var mat: Material=assets.material(original_key,preload("res://assets/card_art/collection.tres").texture(card_id))
    mi.set_surface_override_material(1,mat);actor.materials[portrait_key][1]=mat
  history.append({"event":"hero_actor_attached","actor":binding.actor_root,"bone":bone_key,"card":card_id,"health_hidden":true,"at":age})
 
