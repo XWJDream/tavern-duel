@@ -1,6 +1,6 @@
 extends Resource
 
-@export_enum("mixed", "claude", "deepseek") var edition: String = "mixed"
+@export_enum("mixed", "claude", "deepseek", "gpt") var edition: String = "mixed"
 
 const ROOT := "res://assets/card_art/"
 # These cards belonged to DeepSeek in the original mixed collection.
