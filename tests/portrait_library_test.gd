@@ -46,7 +46,7 @@ func _initialize():
 	assert(first.get_image().get_size()!=Vector2i.ZERO,"Previously loaded art remains valid across a new catalog")
 	var artwork: CardArt = preload("res://assets/card_art/collection.tres").duplicate()
 	var first_by_edition: Dictionary = {}
-	for edition in ["mixed", "claude", "deepseek", "gpt", "gemini", "glm", "kimi"]:
+	for edition in ["mixed", "claude", "deepseek", "gpt", "gemini", "glm", "kimi", "qwen"]:
 		artwork.edition = edition
 		library.load_catalog(catalog, artwork)
 		assert(library.raw_portraits.size() == 58 and library.missing_portrait_indices.is_empty())
@@ -65,5 +65,5 @@ func _initialize():
 	artwork.edition = "mixed"
 	library.load_catalog(catalog, artwork)
 	assert(library.raw_portraits[0] == first_by_edition.mixed)
-	print("PORTRAIT_LIBRARY_PASS 58 slots, 54 portraits in all seven editions, immutable cache and original pixel/fallback checks")
+	print("PORTRAIT_LIBRARY_PASS 58 slots, 54 portraits in all eight editions, immutable cache and original pixel/fallback checks")
 	quit()
