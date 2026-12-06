@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/launch.gd" id="launch"]
+[ext_resource type="PackedScene" path="res://scenes/ui/startup_splash.tscn" id="splash"]
+
+[node name="TavernLaunch" type="Node"]
+script = ExtResource("launch")
+
+[node name="StartupSplash" parent="." instance=ExtResource("splash")]

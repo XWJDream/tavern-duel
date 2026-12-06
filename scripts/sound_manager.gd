@@ -93,7 +93,6 @@ func _ready():
 	set_sfx_volume(sfx_volume)
 	set_music_volume(music_volume)
 	set_sfx_enabled(sfx_enabled)
-	start_music()
 
 func get_event_catalog() -> Dictionary:
 	return EVENTS.duplicate(true)
@@ -331,7 +330,7 @@ func _play_definition(event_name: String, definition: Dictionary, details: Dicti
 	if play_history.size() > 2048: play_history.pop_front()
 	return chosen
 
-func start_music() -> bool:
+func start_music(fade_in_seconds: float = 0.0) -> bool:
 	if shutdown_pending: return false
 	# Singleton-owned player survives mode/match changes. Repeated start never seeks.
 	if music_player == null:return false
@@ -360,10 +359,15 @@ func start_music() -> bool:
 	else:music_error='unsupported_loop_stream';return false
 	music_track=track.duplicate(true)
 	_track_playback(music_player)
-	music_player.stream=stream;music_player.volume_db=float(track.get('gain_db',-6.0));music_player.pitch_scale=1.0
+	var track_gain := float(track.get('gain_db', -6.0))
+	music_player.stream = stream
+	music_player.volume_db = track_gain if fade_in_seconds <= 0.0 else track_gain - 36.0
+	music_player.pitch_scale = 1.0
 	music_player.play();music_start_count+=1
 	_track_playback(music_player)
 	music_player.stream_paused=not music_enabled
+	if fade_in_seconds > 0.0:
+		create_tween().tween_property(music_player, "volume_db", track_gain, fade_in_seconds).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	return true
 
 func set_music_enabled(value:bool):

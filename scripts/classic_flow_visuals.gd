@@ -272,14 +272,24 @@ func _prepare_next_opening() -> bool:
 	_standby_ready=true
 	return false
 
+const STARTUP_OPENING_STEPS := 6
+var startup_opening_steps := 0
+
 func prepare_opening_step()->bool:
+	startup_opening_steps = 0
 	if not is_instance_valid(source_opening):source_opening=_acquire_opening()
 	if not source_opening.prepare_step():return false
+	startup_opening_steps = 1
 	if not source_opening.prepare_card_step():return false
+	startup_opening_steps = 2
 	if not source_opening.prepare_deal_particle_step():return false
+	startup_opening_steps = 3
 	if not _prepare_source_coin_step():return false
+	startup_opening_steps = 4
 	if not source_opening.weld.prepare_instance_step():return false
+	startup_opening_steps = 5
 	if not source_opening.prepare_generated_mirror_shader_step():return false
+	startup_opening_steps = STARTUP_OPENING_STEPS
 	return true
 
 func _tick_source_opening(dt:float):

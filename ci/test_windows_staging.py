@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from prepare_windows_export import prepare, release_project
+from prepare_windows_export import LAUNCH_SCENE, prepare, release_project
 
 
 class WindowsReleaseConfigurationTest(unittest.TestCase):
@@ -17,17 +17,17 @@ class WindowsReleaseConfigurationTest(unittest.TestCase):
         self.assertIn('renderer/rendering_method.mobile="gl_compatibility"', release)
         self.assertEqual(release.count("[editor_plugins]"), 1)
         self.assertEqual(release.count("res://addons/raw_runtime_export/plugin.cfg"), 1)
-        self.assertIn('run/main_scene="res://main.tscn"', release)
+        self.assertIn(f'run/main_scene="{LAUNCH_SCENE}"', release)
         self.assertIn('[native_rope]', release)
         self.assertEqual(release_project(release), release)
         self.assertEqual(path.read_text(encoding="utf-8"), development)
 
     def test_a_fixture_scene_cannot_silently_become_the_production_release(self):
-        with self.assertRaisesRegex(ValueError, "production main.tscn"):
+        with self.assertRaisesRegex(ValueError, "production launch scene"):
             release_project('config_version=5\n[application]\nrun/main_scene="res://tests/fixture.tscn"\n')
-        with self.assertRaisesRegex(ValueError, "production main.tscn"):
+        with self.assertRaisesRegex(ValueError, "production launch scene"):
             release_project('[application]\nrun/main_scene="res://tests/fixture.tscn"\n'
-                            '[wrong_section]\nrun/main_scene="res://main.tscn"\n')
+                            f'[wrong_section]\nrun/main_scene="{LAUNCH_SCENE}"\n')
 
     def test_staging_obeys_git_inventory_for_plugins_and_deleted_runtime_code(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -35,7 +35,8 @@ class WindowsReleaseConfigurationTest(unittest.TestCase):
             source = root / "source"
             source.mkdir()
             fixture = {
-                "project.godot": 'config_version=5\n[application]\nrun/main_scene="res://main.tscn"\n',
+                "project.godot": f'config_version=5\n[application]\nrun/main_scene="{LAUNCH_SCENE}"\n',
+                "scenes/ui/launch.tscn": '[gd_scene format=3]\n[node name="Launch" type="Node"]\n',
                 "main.tscn": '[gd_scene format=3]\n[node name="Main" type="Node"]\n',
                 "assets/runtime.json": "{}",
                 "scripts/retired.gd": "extends Node\n",

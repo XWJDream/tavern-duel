@@ -1,32 +1,136 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=9 format=3]
 
-[ext_resource type="Texture2D" path="res://assets/godot/splash.png" id="logo"]
+[ext_resource type="Script" path="res://scripts/startup_splash.gd" id="splash"]
+[ext_resource type="Texture2D" path="res://assets/startup/tavern.png" id="art"]
+[ext_resource type="FontFile" path="res://assets/title.ttf" id="title"]
+[ext_resource type="FontFile" path="res://assets/native_cards/OriginalCards/Fonts/BlizzardGlobal__2407746389514081280.ttf" id="body"]
+[ext_resource type="Shader" path="res://shaders/startup_hearth.gdshader" id="hearth"]
+
+[sub_resource type="ShaderMaterial" id="fire"]
+shader = ExtResource("hearth")
+
+[sub_resource type="StyleBoxFlat" id="track"]
+bg_color = Color(0.11, 0.066, 0.045, 0.98)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.59, 0.37, 0.19, 0.8)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
+
+[sub_resource type="StyleBoxFlat" id="fill"]
+bg_color = Color(0.94, 0.68, 0.34, 1)
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_right = 4
+corner_radius_bottom_left = 4
 
 [node name="StartupSplash" type="CanvasLayer"]
 layer = 90
-visible = false
+script = ExtResource("splash")
 
-[node name="Backdrop" type="ColorRect" parent="."]
+[node name="Backdrop" type="TextureRect" parent="."]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.14, 0.14, 0.14, 1)
-
-[node name="Logo" type="TextureRect" parent="Backdrop"]
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -400.0
-offset_top = -300.0
-offset_right = 400.0
-offset_bottom = 300.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-texture = ExtResource("logo")
+texture = ExtResource("art")
 expand_mode = 1
-stretch_mode = 5
+stretch_mode = 6
+
+[node name="Hearth" type="ColorRect" parent="Backdrop"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+mouse_filter = 2
+material = SubResource("fire")
+
+[node name="Title" type="Label" parent="Backdrop"]
+layout_mode = 0
+anchor_top = 0.42
+anchor_right = 1.0
+anchor_bottom = 0.42
+offset_top = -82.0
+offset_bottom = 82.0
+theme_override_colors/font_color = Color(1, 0.86, 0.61, 1)
+theme_override_colors/font_outline_color = Color(0.14, 0.062, 0.025, 1)
+theme_override_colors/font_shadow_color = Color(0.066, 0.026, 0.014, 0.8)
+theme_override_constants/outline_size = 7
+theme_override_constants/shadow_offset_y = 5
+theme_override_fonts/font = ExtResource("title")
+theme_override_font_sizes/font_size = 108
+text = "Tavern Duel"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Status" type="Label" parent="Backdrop"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_top = 0.82
+anchor_right = 1.0
+anchor_bottom = 0.82
+offset_top = -26.0
+offset_bottom = 26.0
+theme_override_colors/font_color = Color(1, 0.92, 0.77, 1)
+theme_override_colors/font_outline_color = Color(0.13, 0.055, 0.025, 0.98)
+theme_override_constants/outline_size = 7
+theme_override_fonts/font = ExtResource("body")
+theme_override_font_sizes/font_size = 32
+text = "正在打开酒馆…"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Progress" type="ProgressBar" parent="Backdrop"]
+unique_name_in_owner = true
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.82
+anchor_right = 0.5
+anchor_bottom = 0.82
+offset_left = -146.0
+offset_top = 33.0
+offset_right = 146.0
+offset_bottom = 41.0
+mouse_filter = 2
+theme_override_styles/background = SubResource("track")
+theme_override_styles/fill = SubResource("fill")
+max_value = 6.0
+step = 0.01
+show_percentage = false
+
+[node name="Tip" type="Label" parent="Backdrop"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+anchor_top = 0.82
+anchor_right = 1.0
+anchor_bottom = 0.82
+offset_top = 58.0
+offset_bottom = 102.0
+theme_override_colors/font_color = Color(0.97, 0.8, 0.59, 1)
+theme_override_colors/font_outline_color = Color(0.10, 0.04, 0.02, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("body")
+theme_override_font_sizes/font_size = 25
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Retry" type="Button" parent="Backdrop"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+anchor_left = 0.5
+anchor_top = 0.82
+anchor_right = 0.5
+anchor_bottom = 0.82
+offset_left = -105.0
+offset_top = 30.0
+offset_right = 105.0
+offset_bottom = 86.0
+theme_override_fonts/font = ExtResource("body")
+theme_override_font_sizes/font_size = 28
+text = "重试"

@@ -14,6 +14,7 @@ RAW_EXTENSIONS = {
 }
 PROJECT_FILES = {"main.tscn", "project.godot", "default_bus_layout.tres"}
 EXPORT_PLUGIN = "res://addons/raw_runtime_export/plugin.cfg"
+LAUNCH_SCENE = "res://scenes/ui/launch.tscn"
 
 
 def section_range(text: str, section: str):
@@ -46,8 +47,8 @@ def project_value(text: str, section: str, key: str, value: str) -> str:
 def release_project(text: str) -> str:
     bounds = section_range(text, "application")
     application = text[bounds[0]:bounds[1]] if bounds else ""
-    if not re.search(r'(?m)^run/main_scene="res://main.tscn"[ \t]*$', application):
-        raise ValueError("Windows release requires the production main.tscn")
+    if not re.search(rf'(?m)^run/main_scene="{re.escape(LAUNCH_SCENE)}"[ \t]*$', application):
+        raise ValueError("Windows release requires the production launch scene")
     # The development project uses Mobile. Windows release policy is explicit,
     # and only this disposable staging copy changes rendering methods.
     text = project_value(text, "rendering", "renderer/rendering_method", '"gl_compatibility"')
@@ -98,7 +99,7 @@ def prepare(source: Path, output: Path, include_untracked: bool = False) -> dict
     manifest = {
         "source_commit": commit, "source_dirty": dirty, "source_untracked_included": include_untracked,
         "godot_version": "4.7.1.stable",
-        "main_scene": "res://main.tscn", "renderer": "gl_compatibility",
+        "main_scene": LAUNCH_SCENE, "renderer": "gl_compatibility",
         "baseline_runtime_raw_count": sum(not key.startswith("references/") for key in entries),
         "expected_raw_count": len(entries), "raw_assets": entries,
     }

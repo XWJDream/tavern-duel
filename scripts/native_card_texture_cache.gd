@@ -9,9 +9,12 @@ var auto_bake:=true
 var draw_pending:=false
 var history: Array=[]
 var errors: Array=[]
+var pixel_audit_enabled := false
 
 func setup(owner_renderer: Node):
 	startup_timing.configure()
+	pixel_audit_enabled = bool(ProjectSettings.get_setting("diagnostics/card_cache_pixel_audit", false)) \
+		or OS.get_cmdline_user_args().has("--card-cache-pixel-audit")
 	renderer=owner_renderer
 	set_process(false)
 
@@ -102,13 +105,15 @@ func bake_card(key: String) -> bool:
 		var title: ImageTexture=_snapshot(title_image)
 		for consumer in consumers:consumer.set_shader_parameter("title_rt",title)
 		state.cached_title=title
-		title_record={"width":title_image.get_width(),"height":title_image.get_height(),"format":title_image.get_format(),"source_sha256":_digest(title_image),"cached_sha256":_digest(_timed_get_image(title,"title_cached_audit_readback",key)),"bindings":title_binds}
+		title_record={"width":title_image.get_width(),"height":title_image.get_height(),"format":title_image.get_format(),"bindings":title_binds}
+		_audit_pixels(title_record, title_image, title, "title_cached_audit_readback", key)
 		state.rt_cache_title_record=title_record
 	var output: ImageTexture=_snapshot(image,state.get("cached_output"))
 	state.cached_output=output
 	state.rt_cache_generation=int(state.get("rt_cache_generation",0))+1
 	state.rt_cache_dirty=false;state.rt_cache_baked=true
-	var record: Dictionary={"card":key,"generation":state.rt_cache_generation,"cost":state.cost,"draw_frame":Engine.get_frames_drawn(),"width":image.get_width(),"height":image.get_height(),"format":image.get_format(),"mipmaps":image.has_mipmaps(),"source_sha256":_digest(image),"cached_sha256":_digest(_timed_get_image(output,"card_cached_audit_readback",key)),"title":title_record.duplicate(true),"geometry_preserved":true,"dormant_viewport_size":[2,2]}
+	var record: Dictionary={"card":key,"generation":state.rt_cache_generation,"cost":state.cost,"draw_frame":Engine.get_frames_drawn(),"width":image.get_width(),"height":image.get_height(),"format":image.get_format(),"mipmaps":image.has_mipmaps(),"title":title_record.duplicate(true),"geometry_preserved":true,"dormant_viewport_size":[2,2]}
+	_audit_pixels(record, image, output, "card_cached_audit_readback", key)
 	state.rt_cache_record=record
 	# Rebind game/spatial consumers before discarding any viewport attachment.
 	# World-hand clones share the original title materials changed above; the
@@ -144,9 +149,14 @@ func get_audit() -> Dictionary:
 		var state: Dictionary=renderer.cards[key]
 		for view in _views(state,"card")+_views(state,"title"):pixels+=view.size.x*view.size.y
 		rows.append({"card":key,"baked":state.get("rt_cache_baked",false),"dirty":state.get("rt_cache_dirty",true),"generation":state.get("rt_cache_generation",0),"last":state.get("rt_cache_record",{})})
-	return {"enabled":enabled,"auto_bake":auto_bake,"cards":rows,"current_viewport_pixels":pixels,"history":history.duplicate(true),"errors":errors.duplicate(),"policy":"Actual completed source draw copied at identical dimensions and format; original source geometry retained; final sampled GPU parity requires QA"}
+	return {"enabled":enabled,"auto_bake":auto_bake,"pixel_audit_enabled":pixel_audit_enabled,"cards":rows,"current_viewport_pixels":pixels,"history":history.duplicate(true),"errors":errors.duplicate(),"policy":"Actual completed source draw copied at identical dimensions and format; original source geometry retained; final sampled GPU parity requires QA"}
 
-## Preserve all four original readbacks, including post-upload pixel audits.
+func _audit_pixels(record: Dictionary, source: Image, cached: Texture2D, stage: String, key: String) -> void:
+	if not pixel_audit_enabled:
+		return
+	record["source_sha256"] = _digest(source)
+	record["cached_sha256"] = _digest(_timed_get_image(cached, stage, key))
+
 ## Wall time includes a possible GPU synchronization; it is not GPU timer data.
 func _timed_get_image(texture:Texture2D,stage:String,key:String)->Image:
 	startup_timing.begin(stage,key)

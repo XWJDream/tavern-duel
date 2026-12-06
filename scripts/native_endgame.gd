@@ -36,6 +36,7 @@ var _refilling := false
 var _next_refill_us := 0
 var _audio_to_prepare: Array = []
 var _portraits_to_prepare: Array[String] = []
+var _initial_preparation_pending := false
 
 func setup(owner_game: Node):
  game=owner_game
@@ -44,6 +45,7 @@ func setup(owner_game: Node):
  assets=load("res://scripts/native_endgame_assets.gd").new();assets.setup(game.native_card_renderer)
  var routes: Dictionary=JSON.parse_string(FileAccess.get_file_as_string("res://references/endgame_v33/runtime_routes.json")).routes
  source_ready=HERO_DEATH_ROUTES.all(func(id):return routes.has(id) and assets.objects.has(str(routes[id].root_key)))
+ _initial_preparation_pending = source_ready and not game.headless
  effects=load("res://scripts/native_endgame_effects.gd").new();add_child(effects);effects.setup_endgame(game,assets,self,routes)
  if not game.headless:
   for label in ["guldan_portrait", "jaina_portrait"]:
@@ -72,7 +74,8 @@ func advance_preparation() -> bool:
   return false
  if not _audio_to_prepare.is_empty():
   audio.prepare_stream(_audio_to_prepare.pop_back())
- return _audio_to_prepare.is_empty() and assets.collect_prefetched_textures()
+ _initial_preparation_pending = not (_audio_to_prepare.is_empty() and assets.collect_prefetched_textures())
+ return not _initial_preparation_pending
 
 func prepare_next_match() -> void:
  if game.headless or not source_ready:return
@@ -86,7 +89,10 @@ func request(snapshot: Dictionary) -> bool:
  result=snapshot.duplicate(true);activation_count+=1
  state="waiting_source" if not source_ready else "heroes"
  history.append({"event":"terminal_result_accepted","generation":match_generation,"at":clock_seconds,"outcome":result.outcome,"dead_sides":result.dead_sides.duplicate()})
- if source_ready:_activate_heroes()
+ if _initial_preparation_pending:
+  state="preparing"
+ elif source_ready:
+  _activate_heroes()
  return true
 
 func _activate_heroes():
@@ -147,14 +153,23 @@ func visual_time_scale() -> float:return source_time_scale
 
 func advance(delta: float):
  frame_id+=1
+ if state=="preparing":
+  if advance_preparation():
+   state="heroes"
+   _activate_heroes()
+  return
  # On rematch the first draw starts on the same frame the opening hand seats.
- # Let the first turn entrance finish before rebuilding spent endgame scenes.
- if _refilling and state=="idle" and not game.busy and not game.game_over and game.flow.phase=="playing" \
+ # Wait for the first turn entrance before preparing.
+ if (_initial_preparation_pending or _refilling) and state=="idle" and not game.busy \
+   and not game.game_over and game.flow.phase=="playing" \
    and not (game.flow.mode=="normal" and game.turn==1 and game.banner_time>0.0):
   var now:=Time.get_ticks_usec()
   if now>=_next_refill_us:
    _next_refill_us=now+125000
-   if _refill_index<HERO_DEATH_ROUTES.size():
+   if _initial_preparation_pending:
+    if game.drag_index<0 and not game.mouse_down:
+     advance_preparation()
+   elif _refill_index<HERO_DEATH_ROUTES.size():
     if effects.prepare_hero_step(HERO_DEATH_ROUTES[_refill_index]):_refill_index+=1
    else:
     _refilling=is_instance_valid(screen) and not screen.refill_screen_step()

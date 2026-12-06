@@ -18,7 +18,7 @@ Third-party game artwork/audio retain their respective owners' rights. Keep priv
 
 ## Godot 开发入口
 
-直接打开 `project.godot`，运行 `main.tscn`。主场景现在实例化 `scenes/presentation/match_presentation.tscn`，不再由 `game.gd` 临时创建整套表现层。节点引用通过 Inspector 绑定；脚本实例化测试也复用同一套场景。
+打开 `project.godot` 后按 F6 可单独运行当前场景，按 F5 验证完整启动。项目入口 `scenes/ui/launch.tscn` 先显示酒馆加载页，再后台读取对局场景 `main.tscn`。对局场景实例化 `scenes/presentation/match_presentation.tscn`，节点引用通过 Inspector 绑定。传入 `-- --startup-timing` 可记录启动阶段耗时。卡面读回校验可用 `-- --card-cache-pixel-audit` 单独开启。
 
 | 要修改的内容 | 编辑入口 |
 | --- | --- |
@@ -33,6 +33,7 @@ Third-party game artwork/audio retain their respective owners' rights. Keep priv
 | 随从实例根和 Projection | `scenes/actors/minion_actor.tscn` |
 | 回合、战斗、死亡、瞄准等表现控制器组合 | `scenes/presentation/match_effects.tscn` |
 | 回合音频节点、音量和总线 | `scenes/presentation/flow_audio.tscn` |
+| 酒馆加载页 | `scenes/ui/startup_splash.tscn` |
 | 加载失败界面 | `scenes/ui/loading_error.tscn` |
 | 固定 HUD、名字、提示、悬浮信息、字体与样式 | `scenes/ui/match_hud.tscn` 及其 Theme |
 | 战场绘制与空间层后置合成 | Presentation 场景中的 `WorldPresentation` / `PostSpatialCanvas`，以及 `scripts/presentation/` 下对应 renderer |

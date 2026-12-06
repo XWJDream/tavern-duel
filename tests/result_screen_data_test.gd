@@ -6,6 +6,18 @@ const Endgame = preload("res://scripts/native_endgame.gd")
 const BackgroundPasses = preload("res://scripts/native_endgame_background_passes.gd")
 const ParticlePlayer = preload("res://scripts/native_combat_particles.gd")
 
+class DeferredEndgame extends Endgame:
+	var steps := 0
+	var starts := 0
+
+	func advance_preparation() -> bool:
+		steps += 1
+		_initial_preparation_pending = steps < 2
+		return not _initial_preparation_pending
+
+	func _activate_heroes() -> void:
+		starts += 1
+
 class CountedAssets extends Assets:
 	var built := 0
 	var slowest_node := {}
@@ -50,7 +62,7 @@ class Host extends Node:
 	var headless := false
 	var busy := false
 	var game_over := false
-	var flow := {"phase":"playing"}
+	var flow := {"phase":"playing", "mode":"practice"}
 	var presentation_size := Vector2(320,180)
 	var presentation_offset := Vector2.ZERO
 	var board_render_target_size := Vector2i(320,180)
@@ -77,6 +89,7 @@ func _initialize() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	_check_deferred_terminal_handoff()
 	var assets := CountedAssets.new()
 	assets.setup()
 	var host := Host.new()
@@ -125,6 +138,21 @@ func _run() -> void:
 	host.free()
 	print("RESULT_SCREEN_DATA_PASS")
 	quit()
+
+func _check_deferred_terminal_handoff() -> void:
+	var controller := DeferredEndgame.new()
+	controller.source_ready = true
+	controller._initial_preparation_pending = true
+	var snapshot := {"outcome": "win", "dead_sides": [1]}
+	assert(controller.request(snapshot))
+	assert(controller.state == "preparing" and controller.starts == 0)
+	controller.advance(1.0 / 60.0)
+	assert(controller.starts == 0 and controller.scaled_seconds == 0.0)
+	assert(not controller.request(snapshot))
+	controller.advance(1.0 / 60.0)
+	assert(controller.state == "heroes" and controller.starts == 1)
+	assert(controller.result == snapshot and controller.scaled_seconds == 0.0)
+	controller.free()
 
 ## Pass -- --measure-endgame to exercise the hero and result pipeline with the headless driver.
 ## Add --timing-only for frame timings without particle and effect instrumentation.
@@ -648,11 +676,14 @@ func _check_show_and_restart(host: Host, screen: Screen, assets: CountedAssets) 
 	controller.advance(0.0)
 	assert(assets.built == before)
 	host.flow.phase = "playing"
-	while controller._refilling:
+	for step in 600:
+		if not controller._refilling:
+			break
 		before = assets.built
 		controller._next_refill_us = 0
 		controller.advance(0.0)
 		assert(assets.built - before <= Screen.REFILL_NODES_PER_STEP)
+	assert(not controller._refilling)
 	before = assets.built
 	assert(screen.show({"outcome":"tie", "hero_cards":["HERO_07","HERO_08"]}))
 	assert(screen.background_effect.passes.stages.vignette.material.get_shader_parameter("_MaskTex") == mask)

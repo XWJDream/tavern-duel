@@ -90,6 +90,12 @@ func request_scene_load():
 func scene_load_ready() -> bool:
  return requested_path.is_empty() or ResourceLoader.load_threaded_get_status(requested_path)!=ResourceLoader.THREAD_LOAD_IN_PROGRESS
 
+func scene_loading_percent() -> int:
+ if requested_path.is_empty():return -1
+ var progress: Array = []
+ ResourceLoader.load_threaded_get_status(requested_path, progress)
+ return -1 if progress.is_empty() else roundi(float(progress[0]) * 100.0)
+
 func _take_requested_scene():
  if requested_path.is_empty():return
  var scene=ResourceLoader.load_threaded_get(requested_path) as PackedScene

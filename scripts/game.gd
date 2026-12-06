@@ -342,6 +342,8 @@ func _ready():
 	native_startup_timing.end("ready_cpu")
 	presentation.update_frame(self)
 	native_startup_timing.mark("ready_return",{"loading":native_initial_loading,"cards":definitions.size()})
+	if not headless or not Engine.get_write_movie_path().is_empty():
+		SoundManager.start_music(0.6)
 
 func shutdown_presentation_audio():
 	# WM_CLOSE/explicit shutdown only. Keep this scene and its audio sinks in
@@ -492,14 +494,21 @@ func _advance_initial_loading(dt:float):
 		if native_startup_timing.enabled and not had_probe and not original_board_bridge.waiting_for_cache:
 			native_startup_timing.mark("board_build_slice",{"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0})
 		if is_instance_valid(original_board_bridge.probe):native_startup_timing.once("board_probe_ready_observed",str(original_board_bridge.generation),{"created_this_advance":not had_probe,"advance_cpu_ms":(Time.get_ticks_usec()-board_advance_start)/1000.0 if native_startup_timing.enabled else 0.0})
-	if not audio_ready or native_card_loader.has_pending() or not is_instance_valid(original_board_bridge) or not is_instance_valid(original_board_bridge.probe):return
+	if native_card_loader.has_pending():
+		presentation.update_startup_cards(native_card_loader)
+		return
+	if not is_instance_valid(original_board_bridge.probe):
+		presentation.show_startup_board(original_board_bridge)
+		return
+	if not audio_ready:
+		presentation.show_startup_effects(0, 0, "准备音效")
+		return
 	if _phone_hand_enabled() and source_held_motion.game==null:
 		source_held_motion.setup(self)
 		return
 	if is_instance_valid(native_rope_host) and native_rope_host.prepare_for_loading():
 		native_startup_timing.mark("rope_session_prepared",{"cpu_ms":native_rope_host.setup_msec})
 		return
-	if is_instance_valid(native_endgame) and not native_endgame.advance_preparation():return
 	if preload("res://scripts/effect_material_preparer.gd").enabled and RenderingServer.get_current_rendering_method() in ["forward_plus", "mobile"]:
 		var was_done:bool=effect_material_preparer!=null and effect_material_preparer.done
 		if effect_material_preparer==null:
@@ -507,21 +516,30 @@ func _advance_initial_loading(dt:float):
 			effect_material_preparer=preload("res://scripts/effect_material_preparer.gd").new()
 			effect_material_preparer.setup(self)
 		if not effect_material_preparer.done:effect_material_preparer.advance()
-		if not effect_material_preparer.done:return
+		if not effect_material_preparer.done:
+			presentation.show_startup_effects(effect_material_preparer.progress(), effect_material_preparer.total)
+			return
 		if not was_done:
 			native_startup_timing.mark("effect_material_prepare_complete",effect_material_preparer.audit())
 			native_startup_timing.end("effect_material_prepare_wall")
-	if effect_material_preparer!=null and not effect_material_preparer.prepare_match_pipelines(self):return
+	if effect_material_preparer!=null and not effect_material_preparer.prepare_match_pipelines(self):
+		presentation.show_startup_effects(0, 0, "预热特效渲染")
+		return
 	if (OS.has_feature("macos") or OS.has_feature("android")) and RenderingServer.get_current_rendering_method()=="mobile" and is_instance_valid(native_screen_effects) and not native_screen_effects.pipelines_prepared:
 		if not is_instance_valid(native_screen_effects.pipeline_preview):spatial_scene.sync_from_game()
-		if not native_screen_effects.prepare_pipelines(spatial_scene.camera):return
+		if not native_screen_effects.prepare_pipelines(spatial_scene.camera):
+			presentation.show_startup_effects(0, 0, "预热画面特效")
+			return
 		native_startup_timing.mark("screen_effects_pipeline_prepare",{"wall_usec":native_screen_effects.pipeline_prepare_usec})
 	if flow.mode=="normal" and flow.phase=="intro":
 		if not is_instance_valid(flow.visuals.source_opening):
 			native_startup_timing.begin("opening_prepare_wall")
 			if is_instance_valid(spatial_scene):spatial_scene.sync_from_game()
-		if not flow.visuals.prepare_opening_step():return
+		if not flow.visuals.prepare_opening_step():
+			presentation.show_startup_opening(flow.visuals.startup_opening_steps, flow.visuals.STARTUP_OPENING_STEPS)
+			return
 		native_startup_timing.end("opening_prepare_wall")
+	presentation.show_startup_reveal()
 	if not presentation.prepare_startup_reveal(self):return
 	native_startup_timing.begin("reveal_sync_cpu")
 	native_initial_loading=false

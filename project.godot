@@ -11,10 +11,12 @@ config_version=5
 [application]
 
 config/name="Codex Tavern Acceptance 20261106"
-run/main_scene="res://main.tscn"
+run/main_scene="res://scenes/ui/launch.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
-boot_splash/stretch_mode=0
-boot_splash/image="res://assets/godot/splash.png"
+boot_splash/bg_color=Color(0.071, 0.036, 0.024, 1)
+boot_splash/stretch_mode=4
+boot_splash/image="res://assets/startup/tavern.png"
+config/icon="res://assets/startup/tavern_duel_icon.png"
 run/max_fps.android=60
 run/main_scene.renderer_benchmark="res://tests/windows_renderer_benchmark.tscn"
 

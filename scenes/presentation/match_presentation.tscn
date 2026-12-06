@@ -138,6 +138,7 @@ render_target_update_mode = 0
 [node name="Effects" parent="." instance=ExtResource("effects")]
 
 [node name="StartupSplash" parent="." instance=ExtResource("startup_splash")]
+visible = false
 
 [node name="LoadingError" parent="." instance=ExtResource("loading")]
 

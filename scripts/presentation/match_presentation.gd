@@ -30,7 +30,7 @@ var _startup_preview: Node
 var _startup_coin_preview: Node
 var _startup_banner_preview := false
 var _draw_world_fallback := true
-@onready var startup_splash: CanvasLayer = $StartupSplash
+@onready var startup_splash = $StartupSplash
 ## The match's authored scene composition. Game rules never create this hierarchy.
 ## Bind only after the scene has entered the tree; GPU services start on demand.
 
@@ -253,6 +253,9 @@ func show_loading_error(message: String, font: Font) -> void:
 
 func set_startup_splash(active: bool) -> void:
 	startup_splash.visible = active
+	if active:
+		startup_splash.reset_progress()
+		startup_splash.show_stage(startup_splash.Stage.CARDS)
 	if RenderingServer.frame_post_draw.is_connected(_on_startup_frame_drawn):
 		RenderingServer.frame_post_draw.disconnect(_on_startup_frame_drawn)
 	if is_instance_valid(_startup_preview):
@@ -266,6 +269,27 @@ func set_startup_splash(active: bool) -> void:
 	_startup_coin_preview = null
 	_startup_banner_preview = false
 	_startup_frames = 0
+
+func update_startup_cards(card_loader: RefCounted) -> void:
+	var total: int = card_loader.built.size() + card_loader.pending.size()
+	var completed: int = card_loader.built.size() - int(not card_loader.active.is_empty())
+	startup_splash.show_stage(startup_splash.Stage.CARDS, completed, total)
+
+func show_startup_board(bridge: Node) -> void:
+	if bridge.waiting_for_cache:
+		var percent: int = bridge.building_probe.scene_loading_percent() if is_instance_valid(bridge.building_probe) and bridge.building_probe.has_method("scene_loading_percent") else -1
+		startup_splash.show_stage(startup_splash.Stage.BOARD, maxi(0, percent), 100 if percent >= 0 else 0, "读取棋盘")
+	else:
+		startup_splash.show_stage(startup_splash.Stage.BOARD, 0, 0, "装配棋盘")
+
+func show_startup_effects(completed: int, total: int, detail: String = "") -> void:
+	startup_splash.show_stage(startup_splash.Stage.EFFECTS, completed, total, detail)
+
+func show_startup_opening(completed: int, total: int) -> void:
+	startup_splash.show_stage(startup_splash.Stage.OPENING, completed, total)
+
+func show_startup_reveal() -> void:
+	startup_splash.show_stage(startup_splash.Stage.REVEAL)
 
 func prepare_startup_reveal(game: Node) -> bool:
 	if RenderingServer.frame_post_draw.is_connected(_on_startup_frame_drawn):

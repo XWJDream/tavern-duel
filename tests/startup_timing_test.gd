@@ -45,5 +45,34 @@ func run():
  for forbidden in ["await ","force_draw(",".get_image(",".sync(","viewport_set_measure_render_time(","viewport_get_measured_render_time_gpu("]:
   assert(not helper_source.contains(forbidden))
  assert(load("res://scripts/game.gd")!=null)
- print("STARTUP_TIMING_TEST PASS disabled-no-records enabled-spans once game-parse")
+ ProjectSettings.set_setting("diagnostics/startup_timing", false)
+ var launch_path: String = ProjectSettings.get_setting("application/run/main_scene")
+ assert(launch_path == "res://scenes/ui/launch.tscn")
+ assert(change_scene_to_file(launch_path) == OK)
+ await scene_changed
+ var splash = current_scene.get_node("StartupSplash")
+ assert(splash.visible and splash.progress.value == 0.0 and not splash.tip.visible)
+ splash.show_stage(splash.Stage.CARDS, 3, 34)
+ assert(splash.status.text.contains("3 / 34") and splash.progress.value > 1.0 and splash.progress.value < 2.0)
+ splash.show_stage(splash.Stage.EFFECTS, 5, 10)
+ var warmed: float = splash.progress.value
+ splash.show_stage(splash.Stage.EFFECTS, 0, 0, "预热画面特效")
+ assert(splash.progress.value == warmed)
+ splash._started_ms -= 3600
+ splash._process(0.0)
+ assert(splash.tip.visible and splash.tip.text == splash.TIPS[0])
+ splash._started_ms -= 4500
+ splash._process(0.0)
+ assert(splash.tip.text == splash.TIPS[1])
+ splash.show_launch_error()
+ assert(splash.retry.visible and not splash.progress.visible and not splash.tip.visible)
+ splash.show_stage(splash.Stage.LAUNCH)
+ assert(not splash.retry.visible and splash.progress.visible)
+ await scene_changed
+ assert(current_scene.scene_file_path == "res://main.tscn" and current_scene.is_node_ready())
+ assert(not current_scene.native_initial_loading)
+ await root.get_node("SoundManager").shutdown_audio()
+ current_scene.queue_free()
+ await process_frame
+ print("STARTUP_TIMING_TEST PASS disabled-no-records enabled-spans once launch-handoff")
  quit()

@@ -1,6 +1,6 @@
 # Windows release packaging
 
-The Windows workflow is independent of Android. It uses Godot **4.7.1 stable**, the Windows x86_64 release template, production `main.tscn`, and GL Compatibility. The development project can use Forward+; preparation selects GL Compatibility only in the disposable Windows staging copy.
+The Windows workflow is independent of Android. It uses Godot **4.7.1 stable**, the Windows x86_64 release template, the production launch scene and match, and GL Compatibility. Preparation selects GL Compatibility in the disposable Windows staging copy.
 
 ## Build locally (after installing Python 3 and Godot 4.7.1)
 
