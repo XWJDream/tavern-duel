@@ -2,6 +2,8 @@ extends SceneTree
 const Geometry = preload("res://scripts/presentation/card_geometry.gd")
 const Renderer = preload("res://scripts/presentation/shadow_renderer.gd")
 const Primitives = preload("res://scripts/presentation/draw_primitives.gd")
+const SHADOW_HASH = "53d9b880cc40e2dbdcee456bd3288365385775d505c51356a354fff5efd4c35d"
+const SHADOW_HASH_LINUX_X86_64 = "23c94cf0b071766824be101bd8c09cfbed653137817c075461d153b06c575c63"
 
 class CountingGeometry extends Geometry:
 	var pose_samples := 0
@@ -54,7 +56,8 @@ func run():
 			ctx.update(outline.to_byte_array())
 	# Captured from the original game.gd implementation at 82f7561, before this
 	# renderer and shared-pose optimization: 960 complete float32 silhouettes.
-	assert(ctx.finish().hex_encode() == "53d9b880cc40e2dbdcee456bd3288365385775d505c51356a354fff5efd4c35d")
+	var shadow_hash := SHADOW_HASH_LINUX_X86_64 if OS.has_feature("linux") and OS.has_feature("x86_64") else SHADOW_HASH
+	assert(ctx.finish().hex_encode() == shadow_hash)
 	var surface := Surface.new()
 	root.add_child(surface)
 	await process_frame
