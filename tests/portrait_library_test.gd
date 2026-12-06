@@ -2,6 +2,7 @@ extends SceneTree
 const Catalog=preload("res://scripts/cards/card_catalog.gd")
 const PortraitLibrary=preload("res://scripts/cards/portrait_library.gd")
 const CircleMask=preload("res://scripts/portrait_circle_mask.gd")
+const CardArt = preload("res://scripts/card_art.gd")
 
 func _initialize():
 	var catalog=Catalog.new()
@@ -43,5 +44,24 @@ func _initialize():
 	assert(library.raw_portraits[0].get_image().get_pixel(0,0).a==1.0)
 	assert(library.portraits[0].get_image().get_pixel(0,0).a==0.0)
 	assert(first.get_image().get_size()!=Vector2i.ZERO,"Previously loaded art remains valid across a new catalog")
-	print("PORTRAIT_LIBRARY_PASS 58 slots, source deduplication, immutable reload cache, original raw/cropped pixels and per-slot missing fallback")
+	var artwork: CardArt = preload("res://assets/card_art/collection.tres").duplicate()
+	var first_by_edition: Dictionary = {}
+	for edition in ["mixed", "claude", "deepseek", "gpt", "gemini"]:
+		artwork.edition = edition
+		library.load_catalog(catalog, artwork)
+		assert(library.raw_portraits.size() == 58 and library.missing_portrait_indices.is_empty())
+		var paths: Dictionary = {}
+		for index in ids.size():
+			var selected := artwork.texture(ids[index])
+			assert(selected != null and library.raw_portraits[index] == selected)
+			paths[selected.resource_path] = true
+		assert(paths.size() == 54)
+		assert(library.raw_portraits[2] == library.raw_portraits[8] and library.portraits[2] == library.portraits[8])
+		assert(library.portraits[0].get_image().get_pixel(0, 0).a == 0.0)
+		first_by_edition[edition] = library.raw_portraits[0]
+	assert(first_by_edition.claude != first_by_edition.deepseek and first_by_edition.gpt != first_by_edition.gemini)
+	artwork.edition = "mixed"
+	library.load_catalog(catalog, artwork)
+	assert(library.raw_portraits[0] == first_by_edition.mixed)
+	print("PORTRAIT_LIBRARY_PASS 58 slots, 54 portraits in all five editions, immutable cache and original pixel/fallback checks")
 	quit()

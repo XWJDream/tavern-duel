@@ -7,6 +7,7 @@ static var shared_direct_dust_enabled := true
 static var baked_debris_enabled := true
 static var prepare_scenes_enabled := true
 const PREPARED_MINION_SCENES := 14 # Two full rows.
+const CardArt = preload("res://assets/card_art/collection.tres")
 const ACTOR="__death_actor"
 const BODY="__death_body"
 const MESH="__death_mesh"
@@ -254,7 +255,13 @@ func _action(effect: Dictionary,action: Dictionary,moment: float):
     if node_name!="":effect.variables[node_name]=pair[1]
   "GetCardPortraitTextureAction":
    var node_key: String=str(params.get("storedTexture",{}).get("name",""))
-   effect.variables[node_key]=assets.load_texture(str(assets.portrait_by_card[effect.card_id])) if assets.portrait_by_card.has(effect.card_id) and not game.headless else effect.get("portrait")
+   var portrait: Texture2D = effect.get("portrait")
+   if not game.headless:
+    var selected: Texture2D = CardArt.texture(effect.card_id)
+    if selected != null:portrait = selected
+    elif assets.portrait_by_card.has(effect.card_id):
+     portrait = assets.load_texture(str(assets.portrait_by_card[effect.card_id]))
+   effect.variables[node_key] = portrait
    effect.events.append({"event":"source_portrait_read","card_id":effect.card_id,"time":moment})
   "SetMaterial":
    if key!=MESH:effect.unsupported.append("SetMaterial target "+key);return

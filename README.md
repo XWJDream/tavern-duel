@@ -39,6 +39,7 @@ Third-party game artwork/audio retain their respective owners' rights. Keep priv
 | 战场绘制与空间层后置合成 | Presentation 场景中的 `WorldPresentation` / `PostSpatialCanvas`，以及 `scripts/presentation/` 下对应 renderer |
 | 输入路由、触摸/鼠标拖动阈值 | `scenes/input/input_router.tscn` |
 | 练习/参考卡牌定义、头像索引和 UI 纹理清单 | `resources/cards/classic_catalog.tres`（主场景 `card_catalog`） |
+| 手牌、棋盘、战斗历史和结算使用的卡面系列 | `assets/card_art/collection.tres` 的 `edition`，可选 `mixed`（默认）、`claude`、`deepseek`、`gpt` 或 `gemini`，保存后重新运行 |
 
 手机相机以 `camera_profile` 为唯一权威：棋盘渲染与输入投影共享同一个资源，保证宽高比变化、震屏后仍能准确命中。不要单独调整手机棋盘中的 Camera3D 来改变视角。`LayoutAnchors` 中的 Marker2D 用于兼容布局；启用原生手机投影后，应编辑 `phone_board_layout.tres`。
 

@@ -36,6 +36,7 @@ const CARD_FACE_OFFSET = CardGeometry.CARD_FACE_OFFSET
 @export_enum("normal", "practice") var startup_mode = "normal"
 @export var presentation: Node
 const CardCatalog = preload("res://scripts/cards/card_catalog.gd")
+const CardArt = preload("res://assets/card_art/collection.tres")
 @export var card_catalog: CardCatalog = preload("res://resources/cards/classic_catalog.tres")
 var portrait_library = preload("res://scripts/cards/portrait_library.gd").new()
 const InputRouter = preload("res://scripts/input/input_router.gd")
@@ -591,7 +592,7 @@ func _setup_spatial_presentation():
 		get_node("/root/AndroidFrameRate").bind_match_view(spatial_view)
 
 func _load_portraits():
-	portrait_library.load_catalog(card_catalog)
+	portrait_library.load_catalog(card_catalog, CardArt)
 	portraits.assign(portrait_library.portraits)
 	raw_portraits.assign(portrait_library.raw_portraits)
 	missing_portrait_indices.assign(portrait_library.missing_portrait_indices)

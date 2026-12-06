@@ -83,17 +83,18 @@ func _prepare_material_uniforms(material: Material) -> void:
   MaterialFrame.shader_uniforms(material.shader, _shader_uniforms)
 
 func _prepare_portrait_samplers(state: Dictionary):
+ var portraits: Array[Texture2D] = [controller.actor_portrait_texture("HERO_07"), controller.actor_portrait_texture("HERO_08")]
  for materials in state.materials.values():
   for material in materials:
    if not material is ShaderMaterial or not assets.is_portrait_material(material):continue
    game.native_damage._compensate_reflected_culling(material)
-   for label in ["guldan_portrait", "jaina_portrait"]:
-    var key: String = assets.manifest.root_labels.get(label, "")
-    if key.is_empty():continue
+   for texture in portraits:
+    if texture == null:continue
     # Prepare both sampler variants without changing the live portrait or its
     # per-instance uniforms. The source assignment still runs at its key.
     var preview: ShaderMaterial = material.duplicate()
-    assets.endgame_textures.bind_source_sampler(preview, "_MainTex", assets.load_texture(key), assets)
+    preview.set_shader_parameter("_MainTex", texture)
+    assets.endgame_textures.bind_source_sampler(preview, "_MainTex", texture, assets)
     _prepare_material_uniforms(preview)
     var capture: Node = game.native_transmission
     if is_instance_valid(capture):
