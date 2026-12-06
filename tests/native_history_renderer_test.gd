@@ -21,6 +21,9 @@ func run():
   assert(renderer._portrait(key)!=null)
  assert(renderer._portrait_material_key("CS2_034")=="HERO_08bp")
  assert(renderer._portrait_material_key("CS2_056")=="HERO_07bp")
+ var artwork = preload("res://assets/card_art/collection.tres")
+ assert(renderer._portrait("HERO_08bp") == artwork.texture("CS2_034"))
+ assert(renderer._portrait("HERO_07bp") == artwork.texture("CS2_056"))
  var jobs:Array[Dictionary]=renderer.preparation_jobs()
  assert(jobs.size()==renderer.source.profiles.size()+renderer.source.portrait_pixels.size())
  for job in jobs:assert(renderer.prepare_job(job))
@@ -112,5 +115,5 @@ func run():
  assert(renderer.shared_material_cache.size()==material_count)
  renderer.queue_free();host.queue_free()
  for i in range(3):await process_frame
- print("NATIVE_HISTORY_RENDERER_PASS: original three tile profiles, 35 original portrait textures, source CullBack winding adaptation, transforms, full/half sizes, source UV parameters, source height pruning (6 full / 11 half), latest-first placement, real immutable materials, reset/reenter/renderer teardown with bounded cache")
+ print("NATIVE_HISTORY_RENDERER_PASS: original three tile profiles, 35 selected portrait textures, source CullBack winding adaptation, transforms, full/half sizes, source UV parameters, source height pruning (6 full / 11 half), latest-first placement, real immutable materials, reset/reenter/renderer teardown with bounded cache")
  quit()

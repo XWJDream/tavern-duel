@@ -5,6 +5,7 @@ var _fade_materials: Array[ShaderMaterial]=[]
 const SourceProjection=preload("res://scripts/source_board_projection.gd")
 const Curves=preload("res://scripts/native_summon_curves.gd")
 const ParticlePlayer = preload("res://scripts/native_combat_particles.gd")
+const CardArt = preload("res://assets/card_art/collection.tres")
 const START_POSITION=Vector3(-7.8,8.2,-5.0)
 const PROJECTION_SCALE=0.702
 const VICTORY_ROOT := "cab-69c88b234dfa427e02d1fcee9337ae34:-1629742064369035632"
@@ -61,7 +62,8 @@ func prefetch_textures() -> void:
  if game.headless:return
  for key in [DEFEAT_ROOT, VICTORY_ROOT, binding.get("actor_root", "")]:
   if not key.is_empty():assets.prefetch_prefab_textures(key)
- for row in binding.get("portraits", []):assets.prefetch_texture(row.portrait_texture)
+ for row in binding.get("portraits", []):
+  if CardArt.texture(row.card_id) == null:assets.prefetch_texture(row.portrait_texture)
 
 func prepare_screen(victory: bool) -> bool:
  if game.headless:return false
@@ -278,7 +280,9 @@ func _setup_actor(component: Dictionary, prepared: Dictionary):
 
 func _portrait_material(row: Dictionary) -> Material:
  var key: String = binding.portrait_renderer.refs.get(".m_Materials[1]", "")
- return assets.material(key, assets.load_texture(row.portrait_texture))
+ var texture: Texture2D = CardArt.texture(row.card_id)
+ if texture == null:texture = assets.load_texture(row.portrait_texture)
+ return assets.material(key, texture)
 
 func _set_field(field: String,property: String,value):
  if not fields.has(field):return

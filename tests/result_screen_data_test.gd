@@ -412,7 +412,8 @@ func _check_hidden_portrait(host: Host, assets: Assets, hero: Dictionary) -> voi
 		if visible != null:break
 	assert(hidden != null and visible != null)
 	var visible_texture = visible.get_shader_parameter("_MainTex")
-	var portrait: Texture2D = assets.load_texture(assets.manifest.root_labels.guldan_portrait)
+	var portrait: Texture2D = preload("res://assets/card_art/collection.tres").texture("HERO_07")
+	assert(portrait != null)
 	assert(not controller.prepare_hidden_actor_portrait(effect, hero.source_key, 1))
 	assert(visible.get_shader_parameter("_MainTex") == visible_texture)
 	assert(not effect.prepared_portrait_shaders.is_empty() and effect.has("hidden_portrait_cursor"))

@@ -2,6 +2,7 @@ extends Node
 ## Source end-game presentation only. Historical rule results and RNG stay owned
 ## by the existing game. Source Time.timeScale is a local presentation clock.
 const BASE="res://assets/original_endgame_v33/"
+const CardArt = preload("res://assets/card_art/collection.tres")
 var game: Node
 var assets
 var effects: Node
@@ -48,8 +49,9 @@ func setup(owner_game: Node):
  _initial_preparation_pending = source_ready and not game.headless
  effects=load("res://scripts/native_endgame_effects.gd").new();add_child(effects);effects.setup_endgame(game,assets,self,routes)
  if not game.headless:
-  for label in ["guldan_portrait", "jaina_portrait"]:
-   var key: String = assets.manifest.root_labels.get(label, "")
+  for card_id in ["HERO_07", "HERO_08"]:
+   if CardArt.texture(card_id) != null:continue
+   var key := _source_portrait_key(card_id)
    if not key.is_empty():
     assets.prefetch_texture(key)
     _portraits_to_prepare.append(key)
@@ -200,13 +202,16 @@ func set_hero_body_visible(side: int,visible: bool,moment: float):
  hero_body_visible[side]=visible
  history.append({"event":"hero_root_visibility","side":side,"visible":visible,"source_scaled_age":moment,"wall_time":clock_seconds})
 
-func _actor_portrait_texture_key(effect: Dictionary) -> String:
- var side: int=effect.context.side
- var label: String="guldan_portrait" if str(result.hero_cards[side])=="HERO_07" else "jaina_portrait"
- return assets.manifest.root_labels[label]
+func _source_portrait_key(card_id: String) -> String:
+ var label := "guldan_portrait" if card_id == "HERO_07" else "jaina_portrait"
+ return assets.manifest.root_labels.get(label, "")
+
+func actor_portrait_texture(card_id: String) -> Texture2D:
+ var selected: Texture2D = CardArt.texture(card_id)
+ return selected if selected != null else assets.load_texture(_source_portrait_key(card_id))
 
 func prepare_hidden_actor_portrait(effect: Dictionary, root_key: String, renderers_per_step: int) -> bool:
- var texture: Texture2D = assets.load_texture(_actor_portrait_texture_key(effect))
+ var texture := actor_portrait_texture(str(result.hero_cards[effect.context.side]))
  var prepared: Dictionary = effect.get("prepared_portrait_shaders", {})
  var keys: Array = effects._descendants(root_key)
  var cursor: int = effect.get("hidden_portrait_cursor", 0)
@@ -244,8 +249,8 @@ func _bind_actor_portrait(material: ShaderMaterial, texture: Texture2D) -> void:
 
 func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
  var side: int=effect.context.side
- var texture_key := _actor_portrait_texture_key(effect)
- var texture: Texture2D=assets.load_texture(texture_key)
+ var card_id: String = str(result.hero_cards[side])
+ var texture := actor_portrait_texture(card_id)
  var count:=0
  var prepared: Dictionary = effect.get("prepared_portrait_shaders", {})
  if not game.headless:
@@ -263,7 +268,7 @@ func assign_actor_portrait(effect: Dictionary,root_key: String,moment: float):
  effect.erase("prepared_portrait_shaders")
  effect.erase("hidden_portrait_root")
  effect.erase("hidden_portrait_cursor")
- history.append({"event":"source_assign_portrait","side":side,"texture":texture_key,"materials":count,"source_scaled_age":moment})
+ history.append({"event":"source_assign_portrait","side":side,"texture":card_id,"materials":count,"source_scaled_age":moment})
 
 func on_source_audio_action(effect: Dictionary,action: Dictionary,_moment: float):
  if str(action.class_name)!="AudioPlaythroughAction":return

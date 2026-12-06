@@ -3,6 +3,8 @@ extends Node3D
 ## the shared source phone camera. No screenshot crops, panel drawing or name matching.
 ## Modern source client 37.0; Godot lighting/rasterization remain compatibility.
 const BASE="res://assets/native_history/"
+const CardArt = preload("res://assets/card_art/collection.tres")
+const HERO_POWER_ART := {"HERO_08bp":"CS2_034", "HERO_07bp":"CS2_056"}
 const SOURCE_REFLECTION=Basis(Vector3.RIGHT,Vector3.UP,-Vector3.BACK)
 const SHADER_PATHS = {
  "-5812771937585292081": "res://shaders/native_combat_diffuse_color.gdshader",
@@ -64,14 +66,18 @@ func _mesh(id:String,flipped_surfaces:Array=[])->ArrayMesh:
   a[Mesh.ARRAY_INDEX]=indices;mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,a)
  mesh_cache[cache_key]=mesh;return mesh
 func _portrait(key:String):
- var source_key=_portrait_material_key(key)
- if not source.get("portrait_pixels",{}).has(source_key):
-  blockers.append("No verified history portrait: "+key);return null
- var cache_key="portrait:"+source_key
- if not texture_cache.has(cache_key):texture_cache[cache_key]=load(BASE+source.portrait_pixels[source_key].file)
+ var portrait: Texture2D = CardArt.texture(HERO_POWER_ART.get(key, key))
+ if portrait != null:return portrait
+ var source_key := _portrait_material_key(key)
+ if not source.get("portrait_pixels", {}).has(source_key):
+  blockers.append("Missing history portrait: " + key)
+  return null
+ var cache_key := "portrait:" + source_key
+ if not texture_cache.has(cache_key):texture_cache[cache_key] = load(BASE + source.portrait_pixels[source_key].file)
  return texture_cache[cache_key]
 func _portrait_material_key(key:String)->String:
- return {"CS2_034":"HERO_08bp","CS2_056":"HERO_07bp"}.get(key,key)
+ var source_key: Variant = HERO_POWER_ART.find_key(key)
+ return key if source_key == null else source_key
 func _material(record:Dictionary,portrait:Texture2D=null,frame_color:Color=Color.WHITE)->Material:
  var portrait_key=""
  if portrait!=null:portrait_key=portrait.resource_path if portrait.resource_path!="" else "instance:"+str(portrait.get_instance_id())
