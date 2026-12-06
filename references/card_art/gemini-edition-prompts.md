@@ -1,16 +1,12 @@
 # Gemini 卡面
 
-本套用 54 张单独绘制的插画对应游戏现有的卡牌 ID。在 Godot 内打开 `assets/card_art/collection.tres`，将 `edition` 设为 `gemini`，保存并重新运行游戏即可预览。
+本套按 ZipZipPipe 的 Gemini 娘立绘重新绘制，包含 54 张与卡牌 ID 同名的插画。蓝紫渐变长发、猫耳下的小发髻、单条蓬松长尾和虹彩四芒星饰贯穿全套。正面看，画面左眼为玫红色，右眼为金黄色。英雄按职业换装，随从牌以生物或机械为主体。[作者原帖](https://www.bilibili.com/opus/1233069202138464289) · [立绘与 Q 版图源目录](https://github.com/HABAI182/ai-girls-atlas/blob/main/characters/gemini/README.md)
 
-Gemini 在本套中是原创的双星观测师。短发从靛蓝渐变到淡紫，冰蓝与蜜桃色星芒发夹对应双星，随身携带黄铜星盘。随从以各自的生物或机械形态出镜。
+在 `perf/release-baked-card-rts` 分支的 Godot 项目内打开 `assets/card_art/collection.tres`，将 `edition` 设为 `gemini`，保存并重新运行。插画放在 `assets/card_art/gemini/`。
 
 ## 绘制记录
 
-使用 imagegen 独立绘制每张卡面，共用以下画风和角色设定。
-
-Square full-bleed original fantasy collectible card illustration, single scene, polished warm luminous hand-painted chibi anime storybook, 2.4-head proportions, delicate colored outlines, expressive large jewel eyes, painted depth and tightly grouped subject for a small central oval crop. No words, letters, numbers, border, watermark, logo, UI or existing game character designs.
-
-Gemini is our original twin-star astronomer: midnight-indigo bob fading to periwinkle at the tips, two four-point hairpins (one peach, one ice-blue), violet eyes, short navy cape lined with peach silk, cream blouse, sky-blue neck ribbon, a brass pocket star compass. Recognizable heroine with no animal ears, wings or horns. On creature cards put the named creature in the foreground and keep the astronomer smaller; vary framing, lighting and location according to the card.
+使用 imagegen，逐张参照同一份角色立绘绘制新的方形场景。构图时把人物脸部、随从或施法动作留在游戏可见的中央区域。
 
 - HERO_08　Mage hero: in an open midnight observatory she spins a palm-sized prism between two orbiting stars; waist-up, lifted brow, brass celestial globe behind.
 - HERO_07　Warlock hero: turning toward us with a knowing smile in an eclipse-lit archive, she opens a violet glass inkwell and greets a mischievous smoky imp.
@@ -44,25 +40,25 @@ Gemini is our original twin-star astronomer: midnight-indigo bob fading to periw
 - CS2_236　Divine spirit: a translucent pale-gold crane unfurls its wings above her hands against a sapphire stained-glass window; delicate trailing threads of light, peaceful face.
 - CS1h_001　Lesser heal power: she mends a young kestrel's folded wing with a flowing pearl-pink light while it perches on her wrist. Quiet sunlit observatory window.
 - EX1_277　Arcane missiles: three individually readable, sharp four-point violet comets arc away from her raised wand in three separate trails toward a deep blue sky.
-- CS2_mirror　Mirror image token: one entirely translucent pale-blue spectral reflection of the Gemini astronomer stands alone bracing a faceted oval prism shield, reflected stone arches behind.
+- CS2_mirror　Mirror image token: one entirely translucent pale-blue spectral reflection of Gemini catgirl stands alone bracing a faceted oval prism shield, reflected stone arches behind.
 - CS2_tk1　Sheep token: a single curious cream sheep with an enormous wool coat nibbles a tiny star-shaped paper scrap. The heroine kneels and gently offers real clover instead, sunlit paddock.
-- CS2_179　Sen'jin shield minion role, original design: a tall moss-green forest guardian with lavender braids takes cover behind a huge slab of carved bark, while the little astronomer shelters beside it. Woodcut silhouette.
+- CS2_179　Sen'jin shield minion role, original design: a tall moss-green forest guardian with lavender braids takes cover behind a huge slab of carved bark, while Gemini catgirl shelters beside it. Woodcut silhouette.
 - CS2_189　Elven archer: a copper-haired woodland elf with leaf-shaped ears draws a willow bow and a white-feathered arrow; heroine signals the direction across a fern-covered archery field at sunrise.
 - CS2_120　River crocolisk: a chunky olive freshwater crocodile with its broad snout and ridged back above the water pushes the heroine's little paper star-boat through lily pads, low waterline view.
-- CS2_182　Chillwind yeti: a large shaggy pale-blue mountain yeti and little astronomer share one round brass telescope, squinting in opposite directions among snowy firs. The yeti's face fills the center.
+- CS2_182　Chillwind yeti: a large shaggy pale-blue mountain yeti and Gemini catgirl share one round brass telescope, squinting in opposite directions among snowy firs. The yeti's face fills the center.
 - CS2_172　Bloodfen raptor: a scarlet-crested agile feathered raptor stretches its long tail for balance while bounding across two black basalt islets in mist; heroine follows on the farther shore.
 - EX1_066　Acidic swamp ooze: an emerald jelly creature dissolves half a discarded brass sextant in its belly; the heroine watches through a little magnifying glass from dry ground.
-- CS2_200　Boulderfist ogre: a towering terracotta-skinned ogre with huge granite fists gently cracks a blue geode in a quarry. The little astronomer holds up a glowing crystal splinter.
-- EX1_015　Novice engineer: a goggle-wearing apprentice turns a tiny gear on a brass clockwork orrery. The astronomer passes a wrench; prominent bright gearing, warm workshop lamplight.
-- EX1_556　Harvest golem: a broad brass-and-wood farm automaton with a straw collar and pumpkin lantern head carries ripe wheat at harvest moonrise, little astronomer walking at its side.
-- skele21　Damaged golem token: a small walking machine with one loose spring for an arm and a cracked pumpkin face limps along a field path while the astronomer offers it a replacement gear.
+- CS2_200　Boulderfist ogre: a towering terracotta-skinned ogre with huge granite fists gently cracks a blue geode in a quarry. Gemini catgirl holds up a glowing crystal splinter.
+- EX1_015　Novice engineer: a goggle-wearing apprentice turns a tiny gear on a brass clockwork orrery. Gemini catgirl passes a wrench; prominent bright gearing, warm workshop lamplight.
+- EX1_556　Harvest golem: a broad brass-and-wood farm automaton with a straw collar and pumpkin lantern head carries ripe wheat at harvest moonrise, Gemini catgirl walking at its side.
+- skele21　Damaged golem token: a small walking machine with one loose spring for an arm and a cracked pumpkin face limps along a field path while Gemini catgirl offers it a replacement gear.
 - CS2_124　Wolfrider: the heroine rides a large gray wolf leaping across a fallen pine in blue dusk; flowing violet scarf, both faces centrally grouped, low dynamic angle.
-- CS2_186　War golem: a gigantic blocky granite automaton with a bright square core raises a fallen stone arch like a bridge for the little astronomer. Mossy gorge, low perspective.
+- CS2_186　War golem: a gigantic blocky granite automaton with a bright square core raises a fallen stone arch like a bridge for Gemini catgirl. Mossy gorge, low perspective.
 - EX1_396　Temple enforcer: a formidable jade-and-ochre ceremonial guardian carries a towering bronze door-shield at the entrance to a lantern-lit shrine; heroine peers around the shield edge.
 - EX1_561　Life dragon: an original small ruby dragon with magnolia-shaped horns breathes a single healing ember onto a wilted moonflower in the heroine's hands. Large dragon face, rosy dawn.
-- EX1_531　Scavenging hyena: a cinnamon-spotted hyena with round ears proudly presents a sun-bleached bone at a campsite. The little astronomer folds her star chart to greet it, honey-colored grass.
-- CS2_125　Ironfur grizzly: an immense silver-brown grizzly with iron-gray guard hairs shelters a sleepy cub and the stargazer under its broad paw; strong silhouette, cedar forest after rain.
-- NEW1_034　Boar token: a russet wild boar with curled ivory tusks bursts through fallen leaves bearing a small paper star on its brow, astronomer running along behind, low autumn sunlight.
+- EX1_531　Scavenging hyena: a cinnamon-spotted hyena with round ears proudly presents a sun-bleached bone at a campsite. Gemini catgirl folds her star chart to greet it, honey-colored grass.
+- CS2_125　Ironfur grizzly: an immense silver-brown grizzly with iron-gray guard hairs shelters a sleepy cub and Gemini catgirl under its broad paw; strong silhouette, cedar forest after rain.
+- NEW1_034　Boar token: a russet wild boar with curled ivory tusks bursts through fallen leaves bearing a small paper star on its brow, Gemini catgirl running along behind, low autumn sunlight.
 - GAME_005　Coin: a single large gold coin with an engraved twin-star constellation flips above her open palm in a close view against her delighted eyes. Clear circular silhouette.
 - DS1h_292　Steady shot power: she draws a short yew bow and sends one focused emerald arrow cleanly through the center of a dangling ring of reeds, side profile in a clear forest dawn.
 - CS2_102　Armor up power: overlapping cobalt shield plates click into place before her braced forearm in the glow of a warm forge; compass-shaped central boss, confident eyes above the edge.
